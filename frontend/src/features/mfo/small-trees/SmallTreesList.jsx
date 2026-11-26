@@ -7,13 +7,21 @@
  * - Hỗ trợ lọc CHO_GHEP.
  * 
  * CHANGE LOGS:
- * - FE-02: thêm SmallTreesList.
+ * - 2026-11-26: Tạo mới SmallTreesList.jsx với chức năng lọc và hiển thị danh sách cây nhỏ.
+ * - 2026-11-27: Cập nhật chức năng lọc và hiển thị danh sách cây nhỏ.
  * QX: Tuân thủ chặt chẽ Q1–Q4. Không phỏng đoán.
  */
 
 import React, { useState } from 'react';
 import { getStatusLabel } from './constants';
 import { useSmallTreesList, usePendingSmallTrees } from './hooks/useSmallTrees';
+
+function normalizeList(data) {
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.items)) return data.items;
+  if (data && Array.isArray(data.data)) return data.data;
+  return [];
+}
 
 export function SmallTreesList({ tenantId, onSelect }) {
   const [filter, setFilter] = useState('ALL');
@@ -23,8 +31,8 @@ export function SmallTreesList({ tenantId, onSelect }) {
   const { data: pendingData, isLoading: loadingPending } = usePendingSmallTrees(listParams);
 
   const items = filter === 'CHO_GHEP'
-    ? (pendingData?.items || pendingData || [])
-    : (allData?.items || allData || []);
+    ? normalizeList(pendingData)
+    : normalizeList(allData);
 
   const isLoading = filter === 'CHO_GHEP' ? loadingPending : loadingAll;
 
