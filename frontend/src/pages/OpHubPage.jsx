@@ -1,7 +1,7 @@
 /**
  * PATH       : src/pages/OpHubPage.jsx
  * DATETIME   : 2026-11-23T16:30:00+07:00
- * VERSION    : 1.8.0-ISO29148-RPOP-NO-TOAST
+ * VERSION    : 1.9.0-WP-U5L-03-UNIFIED-5L-HUB
  * DESCRIPTION: Hub /op. DU_BI / chưa đủ field → /op/base-profile.
  *              Không gọi /me/profile khi member chưa CHINH_THUC.
  *              C1: thêm mục việc «Khai năm đời» — không đổi form hồ sơ.
@@ -512,6 +512,43 @@ export default function MemberProfilePage() {
 
           {/* TỜ KHAI 5 ĐỜI — cùng kiểu Mục hồ sơ */}
           <MyMfoPlans declarantName={form.full_name} />
+
+          {/* [Phase 1.5 - V2.0 Mục 1] Điểm xuất phát điều hướng sang chuỗi màn hình Small Tree & Admin MFO */}
+          <section className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black text-emerald-950">
+                  Đóng góp nhánh phả đồ (Cây nhỏ)
+                </h2>
+                <p className="mt-1 text-sm text-emerald-900 leading-relaxed">
+                  Soạn nhánh vợ/chồng, con cháu nối vào người thân trên sổ Họ và
+                  gửi Trưởng chi thẩm định ghép vào phả đồ chính.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/op/mfo/plan')}
+                className="min-h-[48px] w-full rounded-2xl bg-emerald-700 px-4 py-3 text-base font-black text-white shadow-sm hover:bg-emerald-800 active:scale-[0.99] transition"
+              >
+                Lập & Đóng góp nhánh phả đồ 5 đời →
+              </button>
+
+              {['SYSTEM_ADMIN', 'CLAN_ADMIN', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI', 'ELDER', 'BRANCH_HEAD'].includes(
+                String(user?.roleInTenant || user?.role || '').toUpperCase()
+              ) && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin')}
+                  className="min-h-[44px] w-full rounded-2xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-800 hover:bg-indigo-50 transition"
+                >
+                  Vào khu vực Quản trị &amp; Thẩm định 2 Cửa (/admin)
+                </button>
+              )}
+            </div>
+          </section>
 
           {/* MENU CHỌN MỤC HỒ SƠ (DROPDOWN) */}
           <label className="block">

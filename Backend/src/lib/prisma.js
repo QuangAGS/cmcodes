@@ -2,7 +2,7 @@
  * ============================================================================
  * PATH       : src/lib/prisma.js
  * DATETIME   : 2026-11-11T11:30:00+07:00
- * VERSION    : 23.4.1-V250-MULTIHOME-AMEND02-V12-FINAL
+ * VERSION    : 23.4.2-V250-TRANSIENT-RECONNECT-HARDENED
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 1/7 Prisma Layer hoàn chỉnh:
  *   + withTransaction rẽ nhánh an toàn: Nghiệp vụ dòng họ qua prisma.$transaction;
@@ -12,6 +12,9 @@
  *   + assertSameTenantLink hỗ trợ Multi-Home: kiểm tra qua user_member_links nếu khác họ gốc.
  *   + GLOBAL_MODELS loại trừ hoàn toàn bảng Identity khỏi auto-inject tenant_id.
  *   + Cung cấp helper updateMemberInTenant (trả về Record Object, không trả { count }).
+ * CHANGE LOGS:
+ * - [2026-11-27T16:18:00+07:00] Nhận diện lỗi rớt kết nối PostgreSQL tạm thời từ Prisma Engine
+ *   (P1017: Server has closed the connection, P1001/P1002/P1008/P2024, ECONNRESET, socket hang up).
  * ============================================================================
  */
 
@@ -49,6 +52,66 @@ const basePrisma = globalForPrisma.__egalPrisma || new PrismaClient({
 
 if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.__egalPrisma = basePrisma;
+}
+
+/**
+ * [2026-11-27T16:18:00+07:00] Nhận diện lỗi rớt kết nối PostgreSQL tạm thời từ Prisma Engine
+ * (P1017: Server has closed the connection, P1001/P1002/P1008/P2024, ECONNRESET, socket hang up).
+ * Mục đích: Phục vụ cơ chế tự phục hồi kết nối an toàn cho background workers (sandboxLifecycleWorker).
+ */
+const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+
+function isTransientConnectionError(err) {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  if (TRANSIENT_PRISMA_CODES.has(code)) return true;
+  const msg = String(err.message || '');
+  return (
+    msg.includes('Server has closed the connection') ||
+    msg.includes("Can't reach database server") ||
+    msg.includes('Connection terminated unexpectedly') ||
+    msg.includes('ECONNRESET') ||
+    msg.includes('ETIMEDOUT') ||
+    msg.includes('socket hang up')
+  );
+}
+
+/**
+ * Thực thi truy vấn / tác vụ idempotent với cơ chế tự động kết nối lại Prisma ($connect)
+ * khi pooled connection phía PostgreSQL/PgBouncer bị đóng do nhàn rỗi (idle timeout).
+ *
+ * @template T
+ * @param {() => Promise<T>} operationFn - Hàm thực thi query Prisma
+ * @param {{ retries?: number, baseDelayMs?: number, label?: string }} [options]
+ * @returns {Promise<T>}
+ */
+async function withPrismaRetry(operationFn, options = {}) {
+  const maxRetries = Number.isInteger(options.retries) ? options.retries : 2;
+  const baseDelayMs = Number.isFinite(options.baseDelayMs) ? options.baseDelayMs : 250;
+  const label = options.label || 'prisma.query';
+
+  let lastError;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      return await operationFn();
+    } catch (err) {
+      lastError = err;
+      if (!isTransientConnectionError(err) || attempt === maxRetries) {
+        throw err;
+      }
+      const waitMs = baseDelayMs * (attempt + 1);
+      console.warn(
+        `[prisma.retry] ${label} gặp lỗi ngắt kết nối (${err.code || 'CONN_CLOSED'}), thử kết nối lại lần ${attempt + 1}/${maxRetries} sau ${waitMs}ms...`
+      );
+      try {
+        await basePrisma.$connect();
+      } catch (_) {
+        /* Bỏ qua nếu engine đang tự mở lại pool */
+      }
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+  throw lastError;
 }
 
 /* ====================== TENANT GUARDRAIL (AMEND-02 V1.2) ====================== */
@@ -305,7 +368,10 @@ async function withTransaction(contextInput, callback, options = {}) {
   const txClient = allowUnscoped ? basePrisma : prisma;
 
   return tenantContext.run(store, () =>
-    txClient.$transaction(async (tx) => callback(tx, context), { maxWait, timeout })
+    withPrismaRetry(
+      () => txClient.$transaction(async (tx) => callback(tx, context), { maxWait, timeout }),
+      { retries: 1, baseDelayMs: 250, label: 'withTransaction' }
+    )
   );
 }
 
@@ -380,6 +446,8 @@ const egalPrisma = Object.assign(prisma, {
 module.exports = {
   prisma,
   basePrisma,
+  isTransientConnectionError,
+  withPrismaRetry,
   tenantContext,
   tenantStorage,
   runWithTenantContext,

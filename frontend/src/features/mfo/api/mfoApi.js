@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/features/mfo/api/mfoApi.js
  * DATETIME   : 2026-10-26T12:25:00+07:00
- * VERSION    : 5.1.8-MOT-LAY-TO
+ * VERSION    : 5.2.0-WP-U5L-03-UNIFIED-5L-API
  * DESCRIPTION: Giữ toàn bộ exports; tách API trả sửa và không duyệt cửa 2.
  * RULE       : Q1 bảo tồn ngoài phạm vi; Q2 metadata và chú thích thời gian.
  */
@@ -329,4 +329,18 @@ export async function adminRejectPlan(ticketId, payload) {
 export async function adminGetReviewQueue(params = {}) {
   const res = await apiClient.get('/mfo/plans', { params });
   return res.data;
+}
+
+/* =========================================================================
+ * 5. CÁC HÀM QUẢN LÝ QUYỀN LẬP LÔ 5L CHƯA GẮN ĐIỂM NEO (UNANCHORED_GRANT)
+ * ========================================================================= */
+
+/** <2026-11-29T20:25:00+07:00> Lấy trạng thái & hạn mức UNANCHORED_GRANT của phiên hiện tại */
+export function getMyUnanchoredGrantStatus(params = {}) {
+  return apiClient.get('/mfo/grants/unanchored/me', { params });
+}
+
+/** <2026-11-29T20:25:00+07:00> Admin cấp hoặc thu hồi UNANCHORED_GRANT cho thành viên EEU */
+export function setUnanchoredGrant(body = {}) {
+  return apiClient.post('/mfo/grants/unanchored', body);
 }

@@ -2,7 +2,7 @@
  * =============================================================================
  * PATH        : frontend/src/App.jsx
  * DATETIME    : 2026-11-26T11:40:00+07:00
- * VERSION     : 3.9.1-FE-PHASE-1-INTEGRATED
+ * VERSION     : 3.9.4-FE-PHASE-1.5-NAV-CONNECTED
  * DESCRIPTION : Định tuyến ứng dụng Gia Phả Số chuẩn AMEND-RP-OP-2026-02 V1.5.0
  *               & IMPL-PLAN-FE-PHASE2-V1.8-ISO29148:
  *               - AdminProtectedRoute: Thẩm định quyền theo activeContext.roleInTenant
@@ -36,6 +36,7 @@ import { ClanSetupPage } from './features/membership/pages/ClanSetupPage';
 // --- Entity Resolution & Small Trees integrated ---
 import { EntityResolutionWizardPage } from './features/mfo/entity-resolution/EntityResolutionWizardPage';
 import { SmallTreesPage } from './features/mfo/small-trees/SmallTreesPage';
+import { SmallTreeEditPage, SmallTreeEditRouteGuard } from './features/mfo/small-trees/SmallTreeEditPage';
 
 // --- Lazy pages ---
 const HomePage = lazy(() => import('./pages/HomePage.jsx'));
@@ -325,6 +326,25 @@ const AppRouter = () => {
               <SmallTreesPage />
             </OpProtectedRoute>
           }
+        />
+        <Route
+          path="/op/mfo/small-trees/:id/edit"
+          element={
+            <OpProtectedRoute>
+              <SmallTreeEditRouteGuard>
+                <SmallTreeEditPage />
+              </SmallTreeEditRouteGuard>
+            </OpProtectedRoute>
+          }
+        />
+        {/* Alias tương thích đường dẫn ngắn /op/small-trees -> /op/mfo/small-trees */}
+        <Route
+          path="/op/small-trees"
+          element={<Navigate to="/op/mfo/small-trees" replace />}
+        />
+        <Route
+          path="/op/small-trees/*"
+          element={<Navigate to="/op/mfo/small-trees" replace />}
         />
         <Route
           path="/op/mfo/plans/:id/work"

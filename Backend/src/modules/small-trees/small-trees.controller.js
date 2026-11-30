@@ -1,7 +1,7 @@
 /**
  * PATH       : src/modules/small-trees/small-trees.controller.js
  * DATETIME   : 2026-11-25T16:03:00+07:00
- * VERSION    : 1.0.0-WP04
+ * VERSION    : 2.0.0-WP-U5L-01-DEPRECATED-WRITE-LOCK
  * DESCRIPTION:
  * - Controller cho CRUD & duyệt ghép Small Trees (Path B - WP-04).
  * CHANGE LOGS:
@@ -28,7 +28,18 @@ function sendError(res, err) {
   });
 }
 
+function sendDeprecatedGone(res, actionLabel) {
+  return res.status(410).json({
+    ok: false,
+    code: 'SMALL_TREES_DEPRECATED',
+    message: `Phân hệ Cây nhỏ độc lập đã hợp nhất về luồng Tờ khai 5 đời (/api/mfo/plans). Không hỗ trợ thao tác ${actionLabel}.`,
+    redirectTo: '/op/mfo/plan',
+  });
+}
+
 async function createSmallTreeHandler(req, res) {
+  return sendDeprecatedGone(res, 'tạo cây nhỏ mới');
+  // [LEGACY PRESERVED BELOW]
   try {
     const body = req.body || {};
     const tenantId = body.tenant_id || body.tenantId || req.tenantId || req.user?.tenant_id;
@@ -81,6 +92,8 @@ async function getSmallTreeHandler(req, res) {
 }
 
 async function updateSmallTreeStatusHandler(req, res) {
+  return sendDeprecatedGone(res, 'cập nhật trạng thái cây nhỏ');
+  // [LEGACY PRESERVED BELOW]
   try {
     const body = req.body || {};
     const tenantId = body.tenant_id || body.tenantId || req.tenantId || req.user?.tenant_id;
@@ -102,6 +115,8 @@ async function updateSmallTreeStatusHandler(req, res) {
 }
 
 async function mergeSmallTreeHandler(req, res) {
+  return sendDeprecatedGone(res, 'ghép cây nhỏ cũ');
+  // [LEGACY PRESERVED BELOW]
   try {
     const body = req.body || {};
     const tenantId = body.tenant_id || body.tenantId || req.tenantId || req.user?.tenant_id;

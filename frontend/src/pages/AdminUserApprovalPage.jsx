@@ -2,7 +2,7 @@
  * =============================================================================
  * PATH       : frontend/src/pages/AdminUserApprovalPage.jsx
  * DATETIME   : 2026-11-23T16:30:00+07:00
- * VERSION    : 25.8.0-ISO29148-RPOP-NO-TOAST
+ * VERSION    : 25.9.1-PHASE15-FE01-BRIDGE-HARDENED
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 4] Trang danh sách & điều phối xét duyệt hồ sơ Admin:
  *   + Gắn 4 nhãn phân loại hồ sơ: [NHẬN NGƯỜI TRÊN CÂY - EM], [KHAI BÁO MỚI - 21 TRƯỜNG],
@@ -30,7 +30,9 @@ import {
   UserCheck, 
   UserX, 
   ShieldAlert, 
-  RefreshCw 
+  RefreshCw,
+  GitMerge,
+  CheckCircle2
 } from 'lucide-react';
 import UserApprovalForm from '../features/admin/components/UserApprovalForm.jsx';
 import AdminClanLookupDrawer from '../features/admin/components/AdminClanLookupDrawer.jsx';
@@ -176,6 +178,71 @@ const AdminUserApprovalPage = () => {
     page: 1,
     limit: 10
   });
+
+  // [Phase 1.5 - BPMN V1.4 Mục 3.2] Nhận callback quay lại từ Entity Resolution Wizard (FE-01)
+  // Xử lý cả joinRequestId lẫn mergedTargetId: tự động điền sẵn canonicalId vào userData & memberData
+  // của yêu cầu gia nhập (giữ nguyên trạng thái CHO_DUYET để Admin hoàn tất gắn user_member_links).
+  useEffect(() => {
+    const returnedJoinReqId = searchParams.get('joinRequestId');
+    const mergedTargetId = searchParams.get('mergedTargetId');
+    if (!returnedJoinReqId && !mergedTargetId) return;
+
+    const patchCanonicalMember = (record) => {
+      if (!record || !mergedTargetId) return record;
+      return {
+        ...record,
+        memberId: mergedTargetId,
+        targetMemberId: mergedTargetId,
+        mergedCanonicalMemberId: mergedTargetId,
+        claimCategory: 'CLAIM_EM',
+        userData: {
+          ...(record.userData || {}),
+          member_id: mergedTargetId,
+          target_member_id: mergedTargetId,
+        },
+        memberData: {
+          ...(record.memberData || {}),
+          id: mergedTargetId,
+          branch_name:
+            record.memberData?.branch_name || 'Hồ sơ chuẩn sau hợp nhất',
+          generation: record.memberData?.generation || 1,
+        },
+      };
+    };
+
+    if (returnedJoinReqId) {
+      setUsersList((prev) =>
+        prev.map((u) =>
+          String(u.caseId || '') === String(returnedJoinReqId) ||
+          String(u.id || '') === String(returnedJoinReqId)
+            ? patchCanonicalMember(u)
+            : u
+        )
+      );
+
+      const matched = usersList.find(
+        (u) =>
+          String(u.caseId || '') === String(returnedJoinReqId) ||
+          String(u.id || '') === String(returnedJoinReqId)
+      );
+
+      if (matched) {
+        setSelectedUser((prev) => patchCanonicalMember(prev || matched));
+      }
+    } else if (mergedTargetId && selectedUser) {
+      setSelectedUser((prev) => patchCanonicalMember(prev));
+    }
+
+    if (mergedTargetId) {
+      setBannerState({
+        type: 'success',
+        mode: 'inline',
+        title: 'Đã hợp nhất hồ sơ trùng trên phả đồ',
+        message: `Hồ sơ trùng đã được gộp vào bản chuẩn (Canonical ID: ${mergedTargetId}). Trường liên kết thành viên đã được điền sẵn bên dưới để bạn hoàn tất phê duyệt gia nhập.`,
+        correlationId: 'Không có',
+      });
+    }
+  }, [searchParams, usersList]);
 
   // Hàm gọi API truy vấn động
   const fetchReviewableUsers = useCallback(async (currentFilters) => {
@@ -592,6 +659,55 @@ const AdminUserApprovalPage = () => {
                 actionButton={bannerState.actionButton}
                 onClose={() => setBannerState(null)}
               />
+            )}
+
+            {/* [Phase 1.5 - V2.0 Mục 2.2] Liên thông 2 chiều Join Clan <-> Entity Resolution (FE-01) */}
+            {!isSelectedClanSetup && (
+              <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
+                {selectedUser.mergedCanonicalMemberId ? (
+                  <div className="flex items-start gap-2 text-sm sm:text-base font-medium text-emerald-950 rounded-xl border border-emerald-300 bg-emerald-50 p-3">
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
+                    <div>
+                      Đã nhận hồ sơ chuẩn sau hợp nhất:{' '}
+                      <strong>{selectedUser.mergedCanonicalMemberId}</strong>. Vui
+                      lòng kiểm tra bút phê và bấm phê duyệt bên dưới để gắn liên
+                      kết tài khoản.
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm sm:text-base font-medium text-amber-950">
+                    Nếu phát hiện người xin gia nhập bị trùng hồ sơ thành viên
+                    trên Cây Chính, hãy kiểm tra và gộp hồ sơ trước khi duyệt
+                    liên kết:
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const reqId = selectedUser.caseId || selectedUser.id || '';
+                    const srcId =
+                      selectedUser.draftMemberId ||
+                      selectedUser.sourceMemberId ||
+                      '';
+                    const tgtId =
+                      selectedUser.mergedCanonicalMemberId ||
+                      selectedUser.matchedMemberId ||
+                      selectedUser.memberData?.id ||
+                      selectedUser.memberId ||
+                      '';
+                    const qp = new URLSearchParams();
+                    if (srcId) qp.set('sourceId', srcId);
+                    if (tgtId) qp.set('targetId', tgtId);
+                    if (reqId) qp.set('fromJoinRequest', reqId);
+                    navigate(`/admin/entity-resolution?${qp.toString()}`);
+                  }}
+                  className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-[15px] font-semibold text-white hover:bg-amber-700 transition"
+                >
+                  <GitMerge size={18} />
+                  <span>Kiểm tra &amp; Gộp hồ sơ trùng</span>
+                </button>
+              </div>
             )}
 
             <UserApprovalForm

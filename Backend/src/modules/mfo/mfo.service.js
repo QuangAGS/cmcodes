@@ -1,7 +1,7 @@
 /**
  * PATH       : Backend/src/modules/mfo/mfo.service.js
  * DATETIME   : 2026-11-11T17:50:00+07:00
- * VERSION    : 4.8.2-MULTIHOME-SAFE-MUTATE-FINAL
+ * VERSION    : 4.9.1-WP-U5L-REVIEW-FIX-SERVICE
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 3/7 MFO Service hoàn chỉnh:
  *   + tenantIdOf ưu tiên activeTenantId; memberIdOf ưu tiên activeMemberId; isClanOrSys đọc roleInTenant.
@@ -20,7 +20,9 @@ const { normalizePlanBody, fail } = require('./mfo.payload.js');
 const { mfoWriteBpl, mfoSilentEmit } = require('./mfo.ledger.js');
 const { collectHoldMemberIds, findHoldConflict } = require('./mfo.hold.js');
 const { expiresAtFor } = require('./mfo.ttl.js');
-const { normalizeStaging } = require('./mfo.smp.js');
+const { normalizeStaging, evaluateConcretizationCompleteness } = require('./mfo.smp.js');
+const { assertCanCreateUnanchoredLot } = require('./mfo.grant.js');
+const { assertEarlyNoCycleWithProposedAnchor } = require('../genealogy/topology.guard.js');
 
 const OPEN = ['DRAFT', 'PENDING', 'UNDER_REVIEW', 'NEEDS_REVISION'];
 
@@ -1069,9 +1071,20 @@ const mfoService = {
     const tenantId = tenantIdOf(user);
     if (!tenantId) fail('Thiếu tenant.', 400, 'TENANT_REQUIRED');
 
-    const targetMemberId = body.target_member_id || body.origin_member_id;
-    if (!targetMemberId) {
+    const lotMode = String(body.lot_mode || 'ANCHORED').toUpperCase();
+    const targetMemberId = body.target_member_id || body.origin_member_id || null;
+    if (lotMode === 'CLAN_SETUP' && !isClanOrSys(user)) {
+      fail('Chỉ CLAN_ADMIN hoặc SYSTEM_ADMIN mới được lập lô CLAN_SETUP.', 403, 'FORBIDDEN');
+    }
+    if (lotMode === 'ANCHORED' && !targetMemberId) {
       fail('Lưu nháp bắt buộc chọn Thành viên mốc M (target_member_id).', 400, 'MFO_TARGET_REQUIRED');
+    }
+    if (lotMode === 'UNANCHORED') {
+      await assertCanCreateUnanchoredLot({
+        tenantId,
+        userId: actor,
+        ignoreTicketId: body.ticket_id || body.ticketId || null,
+      });
     }
 
     const started = Date.now();
@@ -1093,7 +1106,8 @@ const mfoService = {
       SELECT m.id AS member_id, m.tenant_id, m.deleted_at,
              t.id, t.status, t.updated_at, t.correlation_id, t.expires_at, t.plan_ok, t.result_submitted, t.result_ok, t.next_attempt,
              h.id AS hold_id, h.expires_at AS hold_expires
-      FROM members m
+      FROM (SELECT 1) AS _seed
+      LEFT JOIN members m ON (${targetMemberId}::text IS NOT NULL AND m.id = ${targetMemberId})
       LEFT JOIN LATERAL (
         SELECT id, status, updated_at, correlation_id, expires_at,
                (payload->>'plan_ok')::boolean AS plan_ok,
@@ -1127,7 +1141,6 @@ const mfoService = {
           )
         LIMIT 1
       ) h ON true
-      WHERE m.id = ${targetMemberId}
       LIMIT 1
     `;
     times.read_ms = Date.now() - readStarted;
@@ -1137,11 +1150,13 @@ const mfoService = {
     const existingDraft = currentProposal;
     const draftConflict = row && row.hold_id ? { id: row.hold_id, expires_at: row.hold_expires } : null;
 
-    if (!targetMember || targetMember.deleted_at) {
-      fail('Thành viên mốc M không tồn tại trên sổ.', 404, 'MFO_TARGET_NOT_FOUND');
-    }
-    if (String(targetMember.tenant_id) !== String(tenantId)) {
-      fail('Thành viên mốc M không thuộc dòng họ này.', 403, 'TENANT_MISMATCH');
+    if (targetMemberId) {
+      if (!targetMember || targetMember.deleted_at) {
+        fail('Thành viên mốc M không tồn tại trên sổ.', 404, 'MFO_TARGET_NOT_FOUND');
+      }
+      if (String(targetMember.tenant_id) !== String(tenantId)) {
+        fail('Thành viên mốc M không thuộc dòng họ này.', 403, 'TENANT_MISMATCH');
+      }
     }
     if (currentProposal) {
       const st = currentProposal.status;
@@ -1154,6 +1169,10 @@ const mfoService = {
     const kept = currentProposal || {};
     const payloadToSave = {
       kind: 'PLAN',
+      lot_mode: lotMode,
+      lot_title: body.lot_title || kept.lot_title || null,
+      source_citation: body.source_citation || kept.source_citation || null,
+      line0_draft_node: body.line0_draft_node || kept.line0_draft_node || null,
       target_member_id: targetMemberId,
       origin_member_id: targetMemberId,
       selected_canvas_depth: selectedCanvasDepth,
@@ -1658,12 +1677,29 @@ const mfoService = {
     const payload = normalizePlanBody(body);
     const corr = correlationId || crypto.randomUUID();
 
-    // AMEND-02 V1.2: Ràng buộc tenant_id trực tiếp để trả về 404 (chống dò UUID)
-    const origin = await prisma.members.findFirst({
-      where: { id: payload.origin_member_id, tenant_id: tenantId, deleted_at: null },
-    });
-    if (!origin) {
-      fail('Không tìm thấy Origin trên sổ.', 404, 'MFO_ORIGIN_NOT_FOUND');
+    // [WP-U5L-02] Kiểm tra chế độ lot_mode (ANCHORED | UNANCHORED | CLAN_SETUP)
+    if (payload.lot_mode === 'CLAN_SETUP' && !isClanOrSys(user)) {
+      fail('Chỉ CLAN_ADMIN hoặc SYSTEM_ADMIN mới được lập lô CLAN_SETUP.', 403, 'FORBIDDEN');
+    }
+    if (payload.lot_mode === 'UNANCHORED') {
+      await assertCanCreateUnanchoredLot({
+        tenantId,
+        userId: actor,
+        ignoreTicketId: body.ticket_id || body.ticketId || null,
+      });
+    }
+
+    if (payload.origin_member_id) {
+      // INV-01: Cấm gối đầu vào nút tạm thuộc một proposal chưa APPROVED
+      if (String(payload.origin_member_id).startsWith('draft-child-') || String(payload.origin_member_id).startsWith('line-')) {
+        fail('Không được gối đầu lô 5L vào nút tạm của lô chưa được duyệt lên Cây Chính.', 400, 'UNANCHORED_CHAINING_FORBIDDEN');
+      }
+      const origin = await prisma.members.findFirst({
+        where: { id: payload.origin_member_id, tenant_id: tenantId, deleted_at: null },
+      });
+      if (!origin) {
+        fail('Không tìm thấy Origin trên sổ (hoặc nút thuộc lô chưa được duyệt lên Cây Chính).', 404, 'MFO_ORIGIN_NOT_FOUND');
+      }
     }
 
     payload.founder_user_id = actor;
@@ -2020,8 +2056,28 @@ const mfoService = {
   },
 
   approvePlan: async ({ user, ticketId, body }) => {
-    if (!isClanOrSys(user)) {
-      fail('Chỉ CLAN_ADMIN / SYSTEM_ADMIN phê PLAN.', 403, 'FORBIDDEN');
+    const roleUpper = String(user?.roleInTenant || user?.role || '').toUpperCase();
+    const memberRoleUpper = String(user?.memberRole || user?.member_role || '').toUpperCase();
+    const GATE1_ROLES = ['CLAN_ADMIN', 'SYSTEM_ADMIN', 'ELDER', 'BRANCH_HEAD', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI'];
+    let hasGate1Authority = GATE1_ROLES.includes(roleUpper) || GATE1_ROLES.includes(memberRoleUpper);
+
+    // Kiểm tra chức danh trong bảng members / member_offices nếu token chỉ mang role USER
+    if (!hasGate1Authority && user) {
+      const mId = memberIdOf(user);
+      const tId = tenantIdOf(user);
+      if (mId && tId && typeof prisma.members?.findFirst === 'function') {
+        const mRow = await prisma.members.findFirst({
+          where: { id: mId, tenant_id: tId, deleted_at: null },
+          select: { role: true },
+        });
+        if (mRow && GATE1_ROLES.includes(String(mRow.role || '').toUpperCase())) {
+          hasGate1Authority = true;
+        }
+      }
+    }
+
+    if (!hasGate1Authority) {
+      fail('Chỉ Trưởng chi / Elder / CLAN_ADMIN mới có quyền thẩm định Cửa 1.', 403, 'FORBIDDEN');
     }
     const row = await mfoService.assertLot({
       user,
@@ -2030,10 +2086,22 @@ const mfoService = {
     });
 
     const b = body || {};
+    const lotMode = String(row.payload?.lot_mode || 'ANCHORED').toUpperCase();
     const genRaw = b.granted_generation != null ? b.granted_generation : b.generation;
-    const grantedGeneration = Number(genRaw);
-    if (!Number.isFinite(grantedGeneration)) {
-      fail('Phê PLAN bắt buộc granted_generation.', 422, 'MFO_GENERATION_REQUIRED');
+    const grantedGeneration = genRaw != null && genRaw !== '' ? Number(genRaw) : (lotMode === 'UNANCHORED' ? 1 : NaN);
+    if (!Number.isFinite(grantedGeneration) || grantedGeneration < 1) {
+      fail('Phê PLAN bắt buộc granted_generation (>= 1).', 422, 'MFO_GENERATION_REQUIRED');
+    }
+
+    // [INV-06] Early DFS Cycle Check ngay tại Cửa 1 khi đề xuất điểm neo hoặc điểm gốc
+    const proposedAnchorId = b.proposed_anchor_member_id || b.proposedAnchorMemberId || row.payload?.origin_member_id || null;
+    const completeness = evaluateConcretizationCompleteness(row.payload);
+    if (proposedAnchorId) {
+      await assertEarlyNoCycleWithProposedAnchor(prisma, {
+        tenantId: row.tenant_id,
+        anchorMemberId: proposedAnchorId,
+        reusedExistingMemberIds: completeness.reusedExistingMembers.map((r) => r.existingMemberId),
+      });
     }
 
     const grantedBranchId =
@@ -2467,9 +2535,19 @@ const mfoService = {
     if (row.payload.result_ok) {
       fail('RESULT đã nghiệm thu hoàn tất.', 409, 'MFO_RESULT_DONE');
     }
+    // [INV-05] Chốt chặn Cửa 2: Không bao giờ trình nếu còn nút khung chưa đủ thông tin
+    const completeness = evaluateConcretizationCompleteness(row.payload);
+    if (!completeness.isComplete) {
+      fail(
+        `Còn ${completeness.missingKeys.length} nút khung chưa điền đủ thông tin định danh. Vui lòng hoàn tất trước khi trình Cửa 2.`,
+        422,
+        'INCOMPLETE_SKELETON_NODES',
+        { missingKeys: completeness.missingKeys }
+      );
+    }
     assertClanConfirmed(row.payload);
 
-    return { ticket: row };
+    return { ticket: row, completeness };
   },
 
   approveResult: async ({ user, ticketId, body }) => {
@@ -2485,9 +2563,50 @@ const mfoService = {
     if (!row.payload || !row.payload.result_submitted) {
       fail('Chưa nộp Tờ khai Nghiệm thu kết quả xưởng.', 409, 'MFO_RESULT_NOT_SUBMITTED');
     }
+
+    // [INV-05] Chốt chặn cứng Cửa 2: Không duyệt nếu còn nút khung chưa đủ thông tin
+    const completeness = evaluateConcretizationCompleteness(row.payload);
+    if (!completeness.isComplete) {
+      fail(
+        `Không thể phê duyệt Cửa 2 vì còn ${completeness.missingKeys.length} nút khung chưa cụ thể hóa thông tin.`,
+        422,
+        'INCOMPLETE_SKELETON_NODES',
+        { missingKeys: completeness.missingKeys }
+      );
+    }
+
+    const b = body || {};
+    const lotMode = String(row.payload.lot_mode || 'ANCHORED').toUpperCase();
+    if (lotMode === 'UNANCHORED') {
+      const resolvedAnchorId = b.resolved_anchor_member_id || b.resolvedAnchorMemberId || null;
+      const relationType = String(b.anchor_relation_type || b.anchorRelationType || '').toUpperCase();
+      const VALID_ANCHOR_RELATIONS = new Set([
+        'AS_CHILD_OF_ANCHOR',
+        'AS_SPOUSE_OF_ANCHOR',
+        'AS_SIBLING_OF_ANCHOR',
+        'SAME_PERSON_AS_ANCHOR',
+      ]);
+      if (!resolvedAnchorId) {
+        fail('Lô 5L chưa gắn điểm neo bắt buộc chọn điểm neo chính thức (resolvedAnchorMemberId) khi duyệt Cửa 2.', 400, 'ANCHOR_MEMBER_REQUIRED');
+      }
+      if (!VALID_ANCHOR_RELATIONS.has(relationType)) {
+        fail('Kiểu quan hệ gắn neo (anchorRelationType) không hợp lệ.', 400, 'ANCHOR_RELATION_INVALID');
+      }
+      // [INV-07] Bắt buộc giải trình >= 15 ký tự nếu chọn khác đề xuất Cửa 1
+      const proposedAnchorId = row.payload.proposed_anchor_member_id || null;
+      const overrideNote = String(b.anchor_override_note || b.anchorOverrideNote || '').trim();
+      if (proposedAnchorId && String(proposedAnchorId) !== String(resolvedAnchorId) && overrideNote.length < 15) {
+        fail(
+          'Điểm neo chính thức khác với đề xuất của Cửa 1. Quản trị viên bắt buộc nhập ghi chú giải trình tối thiểu 15 ký tự.',
+          400,
+          'ANCHOR_OVERRIDE_REASON_REQUIRED'
+        );
+      }
+    }
+
     assertClanConfirmed(row.payload);
 
-    return { ticket: row };
+    return { ticket: row, completeness };
   },
 
   rejectResult: async ({ user, ticketId, body }) => {

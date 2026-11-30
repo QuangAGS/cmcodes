@@ -1,23 +1,32 @@
 /**
- * PATH: src/pages/TreePage.jsx
- * DATETIME: 07-04-2026 17:40
- * VERSION: 1.0.0
- * DESCRIPTION: Trang hiển thị Sơ đồ Phả hệ chính thức.
- * - Đã loại bỏ 'React' import thừa.
- * - Kết nối AuthContext để hiển thị thông tin User đã duyệt.
- * - Sử dụng ReactFlowProvider bao bọc từ App.jsx nên không cần khai báo lại ở đây.
+ * =============================================================================
+ * PATH        : src/pages/TreePage.jsx
+ * DATETIME    : 2026-11-27T15:52:00+07:00
+ * VERSION     : 1.2.0-WP-U5L-03-UNIFIED-5L-TREE
+ * DESCRIPTION : Trang hiển thị Sơ đồ Phả hệ chính thức (/tree).
+ *               - Bảo toàn nguyên trạng header, tìm kiếm, nút cài đặt và ReactFlow canvas.
+ *               - [Phase 1.5 - V2.0 Mục 1]: Bổ sung nút "+ Đóng góp nhánh" trên thanh công cụ
+ *                 để thành viên điều hướng trực tiếp sang /op/mfo/small-trees.
+ * CHANGELOGS  :
+ * - 2026-04-07T17:40:00+07:00 | v1.0.0 | Khởi tạo TreePage.
+ * - 2026-11-27T15:52:00+07:00 | v1.1.0-PHASE15-NAV-CONNECTED | Gắn nút điều hướng
+ *   "+ Đóng góp nhánh" -> /op/mfo/small-trees.
+ * =============================================================================
+ * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
 
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, Settings, Share2, Search } from 'lucide-react';
+import { LogOut, Settings, Share2, Search, GitBranch } from 'lucide-react';
 
 const TreePage = () => {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
 
   return (
     <div className="h-screen w-full bg-slate-50 flex flex-col font-sans overflow-hidden">
       {/* Header điều khiển */}
-      <header className="h-20 bg-white border-b border-slate-200 flex items-center justify-between px-8 z-10 shadow-sm">
+      <header className="min-h-[80px] bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-8 py-2 z-10 shadow-sm">
         <div className="flex items-center gap-4">
           <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center text-white font-black italic">
             GP
@@ -32,25 +41,44 @@ const TreePage = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="relative mr-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative hidden md:block mr-2">
             <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
             <input 
               placeholder="Tìm thành viên..." 
               className="pl-10 pr-4 py-2 bg-slate-100 border-none rounded-xl text-sm font-medium w-64 focus:ring-2 focus:ring-blue-500 transition-all"
             />
           </div>
+
+          {/* [Phase 1.5 - V2.0 Mục 1] Nút xuất phát điều hướng sang màn hình Đóng góp nhánh Cây nhỏ */}
+          <button
+            type="button"
+            onClick={() => navigate('/op/mfo/plan')}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+          >
+            <GitBranch size={18} />
+            <span>+ Đóng góp nhánh</span>
+          </button>
           
-          <button className="p-2.5 text-slate-500 hover:bg-slate-100 rounded-xl transition-colors">
+          <button
+            type="button"
+            aria-label="Chia sẻ phả đồ"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2.5 text-slate-500 hover:bg-slate-100 rounded-xl transition-colors"
+          >
             <Share2 size={20} />
           </button>
-          <button className="p-2.5 text-slate-500 hover:bg-slate-100 rounded-xl transition-colors">
+          <button
+            type="button"
+            aria-label="Cài đặt phả đồ"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center p-2.5 text-slate-500 hover:bg-slate-100 rounded-xl transition-colors"
+          >
             <Settings size={20} />
           </button>
-          <div className="w-px h-6 bg-slate-200 mx-2" />
+          <div className="w-px h-6 bg-slate-200 mx-1 hidden sm:block" />
           <button 
+            type="button"
             onClick={logout}
-            className="flex items-center gap-2 px-4 py-2 bg-rose-50 text-rose-600 rounded-xl font-bold text-sm hover:bg-rose-100 transition-all"
+            className="min-h-[44px] flex items-center gap-2 px-4 py-2 bg-rose-50 text-rose-600 rounded-xl font-bold text-sm hover:bg-rose-100 transition-all"
           >
             <LogOut size={16} /> Thoát
           </button>

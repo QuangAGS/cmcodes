@@ -1,7 +1,7 @@
 /**
  * PATH       : src/modules/mfo/mfo.gate2.js
  * DATETIME   : 2026-11-25T13:47:00+07:00
- * VERSION    : 1.8.0-SUPERSEDED-CREATOR-HARDENED
+ * VERSION    : 1.9.2-WP-U5L-ESLINT-FIX
  * DESCRIPTION:
  * - Giữ tối ưu load_cache_ms & dual_write_new_children_ms + bảo vệ OP/RP.
  * - Gán created_by_member_id đầy đủ cho members/spouses tạo mới khi có thông tin actorMemberId.
@@ -34,6 +34,7 @@ function layerOf(payload) {
 
 function ownerIdOf(ownerNodeId, memberMap) {
   if (!ownerNodeId) return null;
+  if (ownerNodeId === 'line-0' || ownerNodeId === 'line0') return memberMap.get(ownerNodeId) || null;
   if (String(ownerNodeId).startsWith('draft-child-')) return memberMap.get(ownerNodeId) || null;
   if (String(ownerNodeId).startsWith('st:')) {
     const parts = String(ownerNodeId).split(':');
@@ -106,11 +107,12 @@ async function resolveActorMemberId(tx, { tenantId, actorId, proposal }) {
   }
 
   if (typeof tx.users?.findUnique === 'function') {
-    const user = await tx.users.findUnique({
+    const userRow = await tx.users.findUnique({
       where: { id: actorId },
       select: { member_id: true },
     });
-    if (user?.member_id) return user.member_id;
+    // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1 fallback khi user_member_links chưa có bản ghi
+    if (userRow?.member_id) return userRow.member_id;
   }
 
   return null;
@@ -295,7 +297,7 @@ async function upsertParentageFast(tx, {
   return created;
 }
 
-async function executeGate2DbMutation(tx, { tenantId, actorId, proposal }) {
+async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewBody = {} }) {
   const tStart = Date.now();
   const timings = {};
 
@@ -383,6 +385,181 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal }) {
 
   const memberMap = new Map();
   const marriageMap = new Map();
+
+  // [AMEND-MFO-2026-01 V3.2 - WP02-T04] Xử lý Line 0 cho lô UNANCHORED / CLAN_SETUP
+  const rootPayload = proposal.payload && typeof proposal.payload === 'object' ? proposal.payload : {};
+  const lotMode = String(rootPayload.lot_mode || 'ANCHORED').toUpperCase();
+  const resolvedAnchorMemberId =
+    reviewBody.resolved_anchor_member_id ||
+    reviewBody.resolvedAnchorMemberId ||
+    rootPayload.origin_member_id ||
+    proposal.target_id ||
+    null;
+  const anchorRelationType = String(
+    reviewBody.anchor_relation_type || reviewBody.anchorRelationType || 'AS_CHILD_OF_ANCHOR'
+  ).toUpperCase();
+
+  let samePersonAttributeDiff = null;
+  if (lotMode === 'UNANCHORED' || lotMode === 'CLAN_SETUP') {
+    const line0Smp = rootPayload.line0_draft_node || staging['line-0'] || staging.line0 || {};
+    if (lotMode === 'UNANCHORED' && !resolvedAnchorMemberId) {
+      fail('Lô UNANCHORED bắt buộc có resolvedAnchorMemberId khi duyệt Cửa 2.', 400, 'ANCHOR_MEMBER_REQUIRED');
+    }
+
+    if (lotMode === 'UNANCHORED' && anchorRelationType === 'SAME_PERSON_AS_ANCHOR') {
+      // Nút đỉnh Line 0 trùng chính người neo trên Cây Chính -> ánh xạ trực tiếp Line 0 về resolvedAnchorMemberId
+      const anchorMember = await tx.members.findFirst({
+        where: { id: resolvedAnchorMemberId, tenant_id: tenantId, deleted_at: null },
+        select: { id: true, full_name: true, gender: true, birth_year: true, generation: true, father_id: true, mother_id: true, parent_union_id: true, sibling_seq: true },
+      });
+      if (!anchorMember) {
+        fail('Không tìm thấy thành viên điểm neo chính thức trên Cây Chính.', 404, 'MFO_ANCHOR_NOT_FOUND');
+      }
+      if (line0Smp.gender && anchorMember.gender && String(line0Smp.gender) !== String(anchorMember.gender)) {
+        fail('Giới tính của nút Line 0 không khớp với người neo trên Cây Chính (SAME_PERSON_AS_ANCHOR).', 422, 'GENDER_MISMATCH');
+      }
+      const hasNameDiff = line0Smp.full_name && String(line0Smp.full_name).trim() !== String(anchorMember.full_name || '').trim();
+      const hasBirthDiff = line0Smp.birth_year && anchorMember.birth_year && Number(line0Smp.birth_year) !== Number(anchorMember.birth_year);
+      if (hasNameDiff || hasBirthDiff) {
+        samePersonAttributeDiff = {
+          anchorMemberId: anchorMember.id,
+          canonicalName: anchorMember.full_name,
+          draftName: line0Smp.full_name || null,
+          canonicalBirthYear: anchorMember.birth_year || null,
+          draftBirthYear: line0Smp.birth_year || null,
+          wizardUrl: `/admin/entity-resolution?targetId=${anchorMember.id}`,
+        };
+      }
+      memberMap.set('line-0', anchorMember.id);
+      memberMap.set('line0', anchorMember.id);
+      memberCache.set(anchorMember.id, anchorMember);
+    } else {
+      // Tạo mới nút Line 0 trên Cây Chính và nối quan hệ với resolvedAnchorMemberId (nếu có)
+      let anchorMember = null;
+      if (resolvedAnchorMemberId) {
+        anchorMember = await tx.members.findFirst({
+          where: { id: resolvedAnchorMemberId, tenant_id: tenantId, deleted_at: null },
+          select: { id: true, full_name: true, gender: true, generation: true, father_id: true, mother_id: true, parent_union_id: true },
+        });
+        if (!anchorMember) {
+          fail('Không tìm thấy thành viên điểm neo chính thức trên Cây Chính.', 404, 'MFO_ANCHOR_NOT_FOUND');
+        }
+        memberCache.set(anchorMember.id, anchorMember);
+      }
+
+      const grantedGen = Number(rootPayload.granted_generation || 1);
+      let line0Gen = grantedGen;
+      let line0FatherId = null;
+      let line0MotherId = null;
+
+      if (anchorMember) {
+        if (anchorRelationType === 'AS_CHILD_OF_ANCHOR') {
+          line0Gen = anchorMember.generation != null ? Number(anchorMember.generation) + 1 : grantedGen;
+          if (anchorMember.gender === 'NU') line0MotherId = anchorMember.id;
+          else line0FatherId = anchorMember.id;
+        } else if (anchorRelationType === 'AS_SIBLING_OF_ANCHOR') {
+          line0Gen = anchorMember.generation != null ? Number(anchorMember.generation) : grantedGen;
+          line0FatherId = anchorMember.father_id || null;
+          line0MotherId = anchorMember.mother_id || null;
+        } else if (anchorRelationType === 'AS_SPOUSE_OF_ANCHOR') {
+          line0Gen = anchorMember.generation != null ? Number(anchorMember.generation) : grantedGen;
+        }
+      }
+
+      const createdLine0 = await tx.members.create({
+        data: {
+          tenant_id: tenantId,
+          full_name: String(line0Smp.full_name || 'Thành viên gốc').trim(),
+          alias: line0Smp.alias || null,
+          gender: line0Smp.gender || 'NAM',
+          generation: line0Gen,
+          is_clan: anchorRelationType !== 'AS_SPOUSE_OF_ANCHOR',
+          branch_id: rootPayload.granted_branch_id || null,
+          status: 'CHINH_THUC',
+          is_alive: line0Smp.is_alive !== false,
+          birth_year: line0Smp.birth_year || null,
+          death_year: line0Smp.death_year || null,
+          father_id: line0FatherId,
+          mother_id: line0MotherId,
+          note: line0Smp.note || null,
+          created_by: actorId || null,
+          created_by_member_id: creatorMemberId || null,
+          changed_by: actorId,
+        },
+      });
+
+      memberMap.set('line-0', createdLine0.id);
+      memberMap.set('line0', createdLine0.id);
+      memberCache.set(createdLine0.id, createdLine0);
+
+      auditQueue.push({
+        tableName: 'members',
+        recordId: createdLine0.id,
+        action: 'THEM_MOI',
+        tenantId,
+        changedBy: actorId,
+        correlationId,
+        oldData: null,
+        newData: {
+          id: createdLine0.id,
+          full_name: createdLine0.full_name,
+          generation: createdLine0.generation,
+          lot_mode: lotMode,
+          anchor_relation_type: anchorRelationType,
+        },
+        changeReason: `Tạo nút đỉnh Line 0 từ lô ${lotMode} (Ticket #${ticketId})`,
+      });
+
+      // Tạo cạnh phụ mẫu hoặc hôn phối nối Line 0 vào anchorMember
+      if (anchorMember && anchorRelationType === 'AS_CHILD_OF_ANCHOR') {
+        await assertNoCycle(tx, { tenantId, parentId: anchorMember.id, childId: createdLine0.id, pendingEdges, isNewChild: true });
+        await upsertParentageFast(tx, {
+          tenantId,
+          parentId: anchorMember.id,
+          childId: createdLine0.id,
+          relationshipType: 'BIOLOGICAL',
+          unionId: null,
+          actorId,
+          ticketId,
+          correlationId,
+          isNewChild: true,
+          relativeLevel: 0,
+          auditQueue,
+        });
+        pendingEdges.push({ parentId: anchorMember.id, childId: createdLine0.id });
+      } else if (anchorMember && anchorRelationType === 'AS_SIBLING_OF_ANCHOR') {
+        for (const pId of [anchorMember.father_id, anchorMember.mother_id].filter(Boolean)) {
+          await assertNoCycle(tx, { tenantId, parentId: pId, childId: createdLine0.id, pendingEdges, isNewChild: true });
+          await upsertParentageFast(tx, {
+            tenantId,
+            parentId: pId,
+            childId: createdLine0.id,
+            relationshipType: 'BIOLOGICAL',
+            unionId: anchorMember.parent_union_id || null,
+            actorId,
+            ticketId,
+            correlationId,
+            isNewChild: true,
+            relativeLevel: 0,
+            auditQueue,
+          });
+          pendingEdges.push({ parentId: pId, childId: createdLine0.id });
+        }
+      } else if (anchorMember && anchorRelationType === 'AS_SPOUSE_OF_ANCHOR') {
+        const anchorIsMale = anchorMember.gender !== 'NU';
+        const anchorMarriage = await tx.marriages.create({
+          data: {
+            tenant_id: tenantId,
+            husband_id: anchorIsMale ? anchorMember.id : createdLine0.id,
+            wife_id: anchorIsMale ? createdLine0.id : anchorMember.id,
+            status: 'DANG_KET_HON',
+            changed_by: actorId,
+          },
+        });
+        marriageCache.set(anchorMarriage.id, anchorMarriage);
+      }
+    }
+  }
 
   const createMarriageIfReady = async (spouse) => {
     if (marriageMap.has(spouse.union_id)) return marriageCache.get(marriageMap.get(spouse.union_id));
@@ -754,7 +931,9 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal }) {
   });
 
   return {
-    created_member_ids: Array.from(memberMap.values()),
+    resolved_anchor_member_id: resolvedAnchorMemberId,
+    same_person_attribute_diff: samePersonAttributeDiff,
+    created_member_ids: Array.from(new Set(memberMap.values())),
     created_marriage_ids: Array.from(marriageMap.values()),
   };
 }

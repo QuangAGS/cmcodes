@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/features/mfo/lib/mfoLifecycleMapper.js
  * DATETIME   : 2026-10-09T09:25:00+07:00
- * VERSION    : 2.0.0-LIFECYCLE-MAPPER-SRPF
+ * VERSION    : 2.2.0-WP-U5L-03-REVIEW-FIX
  * DESCRIPTION:
  * - Mapper giải mã Vòng đời 2 Cổng MFO (Gate 1 PLAN <-> Workbench <-> Gate 2 RESULT).
  * - Chuyển đổi trạng thái ticket/proposal từ Backend thành chế độ UI/UX nhất quán.
@@ -37,6 +37,7 @@ export function resolveMfoLifecycle(ticket) {
   const planOk = Boolean(payload.plan_ok);
   const resultSubmitted = Boolean(payload.result_submitted);
   const resultOk = Boolean(payload.result_ok);
+  const lotMode = String(payload.lot_mode || 'ANCHORED').toUpperCase();
 
   // ---------------------------------------------------------------------------
   // GIAI ĐOẠN 1: THẨM ĐỊNH KHUNG HÌNH HỌC (PLAN - GATE 1)
@@ -73,11 +74,27 @@ export function resolveMfoLifecycle(ticket) {
       };
     }
 
+    if (status === 'WITHDRAWN' || status === 'CANCELLED') {
+      const isGrantExpired = payload.cancel_reason === 'GRANT_EXPIRED';
+      return {
+        stage: 'PLAN',
+        mode: 'VIEW_CANVAS_FROZEN',
+        statusLabel: isGrantExpired ? 'Đã tự động hủy do hết hạn ủy quyền' : 'Người gửi đã rút yêu cầu',
+        isReadOnly: true,
+        isWorkbench: false,
+        canEditCanvas: false,
+        canSubmitPlan: false,
+        canSubmitResult: false,
+        afContext: 'DISABLED',
+        badgeClass: 'bg-slate-200 text-slate-800',
+      };
+    }
+
     // 1.2 Đang chờ thẩm định (SUBMITTED / PENDING / UNDER_REVIEW) -> Đóng băng Read-Only
     return {
       stage: 'PLAN',
       mode: 'VIEW_CANVAS_FROZEN',
-      statusLabel: 'Nhánh phả hệ chờ phê duyệt',
+      statusLabel: lotMode === 'UNANCHORED' ? 'Lô 5 đời chưa gắn neo chờ Cửa 1' : 'Nhánh phả hệ chờ phê duyệt',
       isReadOnly: true,
       isWorkbench: false,
       canEditCanvas: false,

@@ -2,7 +2,7 @@
  * PATH       : src/modules/mfo/mfo.payload.js
  * DATETIME   : 2026-10-24T15:49:00+07:00
  * 2026-10-17T15:04:00+07:00
- * VERSION    : 1.3.3-COUPLE-BY-IDS
+ * VERSION    : 1.4.0-WP-U5L-02-UNIFIED-LOT-MODE
  * DESCRIPTION: Lát 2. Sanitize Payload & Cắt lọc tinh gọn graph_snapshot / canvas_delta.
  *              Đã vá bảo tồn isAnonymous, originSource, fallback stroke, và viewport null.
  *
@@ -207,10 +207,44 @@ function sanitizeCanvasDelta(raw) {
   };
 }
 
+const LOT_MODES = new Set(['ANCHORED', 'UNANCHORED', 'CLAN_SETUP']);
+const DECLARATION_MODES = new Set(['SELF', 'PROXY']);
+
+function normalizeLine0DraftNode(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const fullName = String(raw.full_name || '').trim();
+  const gender = String(raw.gender || '').toUpperCase();
+  return {
+    full_name: fullName || null,
+    gender: ['NAM', 'NU', 'KHAC'].includes(gender) ? gender : null,
+    is_alive: typeof raw.is_alive === 'boolean' ? raw.is_alive : null,
+    birth_year: raw.birth_year != null && raw.birth_year !== '' ? Number(raw.birth_year) : null,
+    death_year: raw.death_year != null && raw.death_year !== '' ? Number(raw.death_year) : null,
+    note: raw.note ? String(raw.note).trim() : null,
+    reused_existing_member_id: raw.reused_existing_member_id || null,
+    is_reused_existing_member: Boolean(raw.reused_existing_member_id || raw.is_reused_existing_member),
+  };
+}
+
 function normalizePlanBody(body) {
   const b = body || {};
-  const targetId = b.target_member_id || null;
-  if (!targetId) fail('Chưa chọn thành viên mốc M.', 400, 'MFO_TARGET_REQUIRED');
+  const lotMode = String(b.lot_mode || 'ANCHORED').toUpperCase();
+  if (!LOT_MODES.has(lotMode)) {
+    fail('lot_mode phải là ANCHORED | UNANCHORED | CLAN_SETUP.', 400, 'MFO_LOT_MODE_INVALID');
+  }
+  const declarationMode = String(b.declaration_mode || 'SELF').toUpperCase();
+  if (!DECLARATION_MODES.has(declarationMode)) {
+    fail('declaration_mode phải là SELF | PROXY.', 400, 'MFO_DECLARATION_MODE_INVALID');
+  }
+  // INV-03: PROXY bắt buộc đi kèm ANCHORED
+  if (declarationMode === 'PROXY' && lotMode !== 'ANCHORED') {
+    fail('Chế độ khai hộ (PROXY) bắt buộc phải gắn điểm neo trên Sổ Họ (ANCHORED).', 400, 'UNANCHORED_PROXY_FORBIDDEN');
+  }
+
+  const targetId = b.target_member_id || b.origin_member_id || null;
+  if (lotMode === 'ANCHORED' && !targetId) {
+    fail('Chưa chọn thành viên mốc M.', 400, 'MFO_TARGET_REQUIRED');
+  }
 
   const selectedCanvasDepth = depthOf(
     b.selected_canvas_depth != null ? b.selected_canvas_depth : b.k,
@@ -241,14 +275,21 @@ function normalizePlanBody(body) {
   if (!MODES.has(mode)) fail('mode phải là DEPTH | WIDTH.', 400, 'MFO_MODE');
 
   const reuse = Array.isArray(b.reuse_member_ids) ? b.reuse_member_ids.filter(Boolean) : [];
-  if (!reuse.includes(targetId)) reuse.unshift(targetId);
+  if (targetId && !reuse.includes(targetId)) reuse.unshift(targetId);
+
+  const line0DraftNode = normalizeLine0DraftNode(b.line0_draft_node || b.line0?.concretized_data || null);
 
   return {
     kind: 'PLAN',
+    lot_mode: lotMode,
+    declaration_mode: declarationMode,
+    lot_title: b.lot_title ? String(b.lot_title).trim() : null,
+    source_citation: b.source_citation ? String(b.source_citation).trim() : null,
+    line0_draft_node: line0DraftNode,
     target_member_id: targetId,
     selected_canvas_depth: selectedCanvasDepth,
     requester_user_id: b.requester_user_id || null,
-    origin_member_id: b.origin_member_id || null,
+    origin_member_id: targetId,
     k: selectedCanvasDepth,
     k_on_tree: true,
     proposed_generation:

@@ -1,7 +1,7 @@
 /**
  * PATH       : src/modules/genealogy/entity-resolution.controller.js
  * DATETIME   : 2026-11-25T19:20:00+07:00
- * VERSION    : 1.1.0-WP06
+ * VERSION    : 1.2.1-WP-U5L-ER-EXECUTE-GUARD-FIX
  * DESCRIPTION:
  * - Controller cho API / Wizard Entity Resolution của Admin (WP-03, WP-05, WP-06).
  * - Kiểm tra quyền Admin tenant / SYSTEM_ADMIN (hỗ trợ roleInTenant), validate input (chặn self-merge 422),
@@ -127,6 +127,24 @@ async function executeMergeHandler(req, res) {
         ok: false,
         code: 'ER_SELF_MERGE_FORBIDDEN',
         message: 'Không thể tự gộp một thực thể vào chính nó (self-merge).',
+      });
+    }
+
+    // [AMEND-MFO-2026-02 V2.2 - WP02-T05] Chốt chặn 2 Cửa: Bắt buộc xác nhận đã tham vấn Cửa 1 & ghi chú >= 15 ký tự
+    const gate1Confirmed = Boolean(req.body?.gate1Confirmed ?? req.body?.gate1_confirmed);
+    const gate1Note = String(req.body?.gate1Note ?? req.body?.gate1_note ?? '').trim();
+    if (!gate1Confirmed) {
+      return res.status(422).json({
+        ok: false,
+        code: 'ER_GATE1_CONFIRMATION_REQUIRED',
+        message: 'Bắt buộc xác nhận đã tham vấn Elder / Trưởng chi (Cửa 1) trước khi gộp hồ sơ.',
+      });
+    }
+    if (gate1Note.length < 15) {
+      return res.status(422).json({
+        ok: false,
+        code: 'ER_GATE1_NOTE_TOO_SHORT',
+        message: 'Ghi chú đối chứng tham vấn Cửa 1 bắt buộc có độ dài tối thiểu 15 ký tự.',
       });
     }
 

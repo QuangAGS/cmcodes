@@ -1,7 +1,7 @@
 /**
  * PATH       : src/modules/mfo/mfo.smp.js
 * DATETIME   : 2026-10-29T20:20:00+07:00
- * VERSION    : 1.1.0-ALLOW-CHILD-ORDER
+ * VERSION    : 1.2.0-WP-U5L-02-COMPLETENESS
  * DESCRIPTION: Schema SMP. Tiếp nhận child_order/sibling_seq từ Cửa 2. EU không gửi đời và cha mẹ.
  * TUÂN THỦ   : QX (Bảo tồn) & MFO-DOCTRINE-3.0-20261013 (Mục 7 & 10).
  *
@@ -123,11 +123,119 @@ function normalizeStaging(raw, delta) {
     if (!item || typeof item !== 'object') fail('SMP không đúng dạng.', 422, 'MFO_SMP_INVALID');
     if (index.children.has(key)) out[key] = childSmp(item);
     else if (index.spouses.has(key)) out[key] = spouseSmp(item);
+    else if (key === 'line-0' || key === 'line0') out[key] = baseSmp(item, true);
     else fail('SMP không thuộc người nháp của khung.', 422, 'MFO_SMP_UNKNOWN');
   });
   return out;
 }
 
+/**
+ * [AMEND-MFO-2026-01 V3.2 - WP02-T03] Đánh giá độ đầy đủ 100% thông tin định danh
+ * của toàn bộ nút trong lô 5L tại Backend (Single Source of Truth cho Adaptive Auto-Advance
+ * ở Cửa 1 và chốt chặn INV-05 ở Cửa 2).
+ *
+ * @param {object} payload - proposals.payload
+ * @returns {{
+ *   isComplete: boolean,
+ *   totalNodes: number,
+ *   concretizedCount: number,
+ *   missingKeys: string[],
+ *   reusedExistingMembers: Array<{ key: string, existingMemberId: string, fullName: string }>,
+ * }}
+ */
+function isMemberInfoComplete(smp) {
+  if (!smp || typeof smp !== 'object') return false;
+  const fullName = textOf(smp.full_name || smp.partner_full_name);
+  const gender = String(smp.gender || smp.partner_gender || '').toUpperCase();
+  const alive = boolOf(smp.is_alive != null ? smp.is_alive : smp.partner_is_alive);
+  return Boolean(fullName) && GENDERS.has(gender) && alive !== null;
+}
+
+function evaluateConcretizationCompleteness(payload = {}) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const lotMode = String(p.lot_mode || 'ANCHORED').toUpperCase();
+  const delta = p.canvas_delta && typeof p.canvas_delta === 'object' ? p.canvas_delta : {};
+  const staging = p.smp_staging_data && typeof p.smp_staging_data === 'object' ? p.smp_staging_data : {};
+
+  const missingKeys = [];
+  const reusedExistingMembers = [];
+  let totalNodes = 0;
+  let concretizedCount = 0;
+
+  // 1. Kiểm tra nút đỉnh Line 0 nếu là lô UNANCHORED hoặc CLAN_SETUP
+  if (lotMode === 'UNANCHORED' || lotMode === 'CLAN_SETUP') {
+    totalNodes += 1;
+    const line0Node = p.line0_draft_node || staging['line-0'] || staging.line0 || null;
+    if (isMemberInfoComplete(line0Node)) {
+      concretizedCount += 1;
+      const reusedId = line0Node?.reused_existing_member_id || line0Node?.existing_member_id || null;
+      if (reusedId) {
+        reusedExistingMembers.push({
+          key: 'line-0',
+          existingMemberId: String(reusedId),
+          fullName: textOf(line0Node.full_name),
+        });
+      }
+    } else {
+      missingKeys.push('line-0');
+    }
+  }
+
+  // 2. Kiểm tra toàn bộ con nháp trong canvas_delta.draft_children
+  const draftChildren = Array.isArray(delta.draft_children) ? delta.draft_children : [];
+  for (const child of draftChildren) {
+    if (!child || !child.id) continue;
+    const key = String(child.id);
+    totalNodes += 1;
+    const smp = staging[key];
+    const childType = String(smp?.child_type || '').toUpperCase();
+    if (isMemberInfoComplete(smp) && CHILD_TYPES.has(childType)) {
+      concretizedCount += 1;
+      const reusedId = smp?.reused_existing_member_id || smp?.existing_member_id || null;
+      if (reusedId) {
+        reusedExistingMembers.push({
+          key,
+          existingMemberId: String(reusedId),
+          fullName: textOf(smp.full_name),
+        });
+      }
+    } else {
+      missingKeys.push(key);
+    }
+  }
+
+  // 3. Kiểm tra toàn bộ hôn phối nháp trong canvas_delta.draft_spouses
+  const draftSpouses = Array.isArray(delta.draft_spouses) ? delta.draft_spouses : [];
+  for (const spouse of draftSpouses) {
+    if (!spouse || !spouse.union_id) continue;
+    const key = String(spouse.union_id);
+    totalNodes += 1;
+    const smp = staging[key];
+    if (isMemberInfoComplete(smp)) {
+      concretizedCount += 1;
+      const reusedId = smp?.reused_existing_member_id || smp?.existing_member_id || null;
+      if (reusedId) {
+        reusedExistingMembers.push({
+          key,
+          existingMemberId: String(reusedId),
+          fullName: textOf(smp.full_name || smp.partner_full_name),
+        });
+      }
+    } else {
+      missingKeys.push(key);
+    }
+  }
+
+  return {
+    isComplete: missingKeys.length === 0,
+    totalNodes,
+    concretizedCount,
+    missingKeys,
+    reusedExistingMembers,
+  };
+}
+
 module.exports = {
   normalizeStaging,
+  evaluateConcretizationCompleteness,
 };

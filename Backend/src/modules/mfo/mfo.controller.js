@@ -1,7 +1,7 @@
 /**
  * PATH       : backend/src/modules/mfo/mfo.controller.js
  * DATETIME   : 2026-10-18T17:35:00+07:00
- * VERSION    : 3.2.1-BUG10-L1-CONTROLLER
+ * VERSION    : 3.4.1-WP-U5L-SYNTAX-FIX
  * DESCRIPTION:
  * - Lát 3. Đưa payload service đã dựng sang SRPF, không chỉ vài trường lẻ.
  * - Bổ sung updatePlan phục vụ ghi đè trực tiếp Tờ trình/Nháp theo ticketId.
@@ -10,6 +10,7 @@
 'use strict';
 
 const mfoService = require('./mfo.service');
+const mfoGrantService = require('./mfo.grant');
 const { executeAction } = require('../../shared/frameworks/srpf/engine/ActionExecutor');
 const { SRPF_ACTIONS } = require('../../shared/frameworks/srpf/constants/actions');
 
@@ -37,7 +38,7 @@ function buildActorContext(req) {
   return {
     user_id: req.user?.id || req.user?.userId || null,
     actor_id: req.user?.id || req.user?.userId || null,
-    role: req.user?.role || 'MWL',
+    role: req.user?.roleInTenant || req.user?.role || 'MWL',
     tenant_id: req.user?.tenant_id || req.user?.tenantId || null,
     correlation_id: req.correlationId || req.headers['x-correlation-id'] || null,
   };
@@ -172,8 +173,9 @@ const mfoController = {
         instanceId: ticketId,
         action: SRPF_ACTIONS.APPROVE,
         payload: {
-          granted_generation: body.granted_generation || body.generation,
+          granted_generation: body.granted_generation || body.generation || 1,
           granted_branch_id: body.granted_branch_id || null,
+          proposed_anchor_member_id: body.proposed_anchor_member_id || body.proposedAnchorMemberId || null,
           review_scs: body.review_scs || null,
           admin_review: body.admin_review || null,
           note: body.note || body.admin_note || null,
@@ -181,16 +183,21 @@ const mfoController = {
         actorContext,
       });
 
-      // Trả về response tóm tắt gọn gàng, tránh serialize khối payload nặng
+      const finalStatus = srpfResult.instance?.status || 'APPROVED';
+      const autoAdvanced = finalStatus === 'UNDER_REVIEW';
+
       res.status(200).json({
         status: 'success',
-        message: 'Đã phê duyệt Khung 5L và cấp tem mở xưởng Workbench thành công.',
+        message: autoAdvanced
+          ? 'Đã duyệt khung Cửa 1 và tự động chuyển tiếp sang hàng đợi Cửa 2 (Adaptive Auto-Advance).'
+          : 'Đã phê duyệt Khung 5L (Cửa 1) và mở xưởng cụ thể hóa thành viên.',
         correlation_id: srpfResult.correlationId,
         data: {
           ticket_id: ticketId,
-          status: 'APPROVED',
+          status: finalStatus,
           plan_ok: true,
-          granted_generation: body.granted_generation || body.generation,
+          adaptive_auto_advanced: autoAdvanced,
+          granted_generation: body.granted_generation || body.generation || 1,
           updated_at: new Date().toISOString(),
         },
       });
@@ -519,6 +526,59 @@ const mfoController = {
         user: req.user,
         targetMemberId: req.params.targetMemberId || req.params.originId,
         selectedCanvasDepth: req.query.selected_canvas_depth ?? req.query.k,
+      });
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ status: 'success', data });
+    } catch (error) {
+      sendError(res, error);
+    }
+  },
+
+  /**
+   * [WP-U5L-01] Cấp hoặc thu hồi quyền lập lô 5L chưa gắn điểm neo (POST /api/mfo/grants/unanchored)
+   */
+  setUnanchoredGrant: async (req, res) => {
+    try {
+      const body = req.body || {};
+      const tenantId =
+        body.tenant_id ||
+        body.tenantId ||
+        req.user?.activeTenantId ||
+        req.user?.tenantId ||
+        req.user?.tenant_id;
+      const targetUserId = body.target_user_id || body.targetUserId;
+      const data = await mfoGrantService.setUnanchoredGrant({
+        actor: req.user,
+        tenantId,
+        targetUserId,
+        enabled: body.enabled !== undefined ? body.enabled : true,
+        maxOpenLots: body.max_open_lots ?? body.maxOpenLots ?? null,
+        durationDays: body.duration_days ?? body.durationDays ?? null,
+        reason: body.reason || '',
+        correlationId: req.correlationId,
+      });
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({ status: 'success', data });
+    } catch (error) {
+      sendError(res, error);
+    }
+  },
+
+  /**
+   * [WP-U5L-01] Kiểm tra trạng thái & hạn mức UNANCHORED_GRANT của phiên hiện tại
+   */
+  getMyUnanchoredGrantStatus: async (req, res) => {
+    try {
+      const tenantId =
+        req.query?.tenant_id ||
+        req.query?.tenantId ||
+        req.user?.activeTenantId ||
+        req.user?.tenantId ||
+        req.user?.tenant_id;
+      const userId = req.user?.userId || req.user?.id;
+      const data = await mfoGrantService.getUnanchoredGrantStatus({
+        tenantId,
+        userId,
       });
       res.set('Cache-Control', 'no-store');
       res.status(200).json({ status: 'success', data });

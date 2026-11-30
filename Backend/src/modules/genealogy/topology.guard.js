@@ -1,7 +1,7 @@
 /**
  * PATH       : backend/src/modules/genealogy/topology.guard.js
  * DATETIME   : 2026-11-25T13:32:00+07:00
- * VERSION    : 1.3.0-MULTI-OCCURRENCE-HARDENED
+ * VERSION    : 1.4.0-WP-U5L-02-EARLY-CYCLE
  * DESCRIPTION:
  * - Giữ pg_advisory_xact_lock (transaction-scoped, 3s timeout, fail-closed).
  * - Kiểm tra chu trình nội bộ trong bộ nhớ (assertNoInternalCycle) và fail-closed (assertNoCycle).
@@ -167,10 +167,91 @@ async function assertNoCycle(tx, { tenantId, parentId, childId, pendingEdges = [
   }
 }
 
+/**
+ * [AMEND-MFO-2026-01 V3.2 - WP02-T01] Kiểm tra vòng lặp sớm ngay tại Cửa 1
+ * khi Trưởng chi / Elder đề xuất điểm neo (proposedAnchorMemberId) cho lô UNANCHORED
+ * hoặc kiểm tra điểm gốc (originMemberId) cho lô ANCHORED.
+ * - Tự động phân giải merged_into_id sang Canonical ID (tối đa 10 cấp).
+ * - Nếu bất kỳ thành viên nào được tái sử dụng từ Sổ Họ (reusedExistingMemberIds)
+ *   nằm ở nhánh con của lô mà lại là tổ tiên của anchorMemberId trên Cây Chính ->
+ *   chặn ngay với HTTP 409 CYCLE_DETECTED_EARLY.
+ *
+ * @param {object} tx - Prisma Transaction / Client
+ * @param {{
+ *   tenantId: string,
+ *   anchorMemberId: string,
+ *   reusedExistingMemberIds?: string[],
+ * }} params
+ */
+async function assertEarlyNoCycleWithProposedAnchor(
+  tx,
+  { tenantId, anchorMemberId, reusedExistingMemberIds = [] }
+) {
+  if (!tenantId || !anchorMemberId) return { ok: true, resolvedAnchorId: anchorMemberId || null };
+
+  // Phân giải đệ quy nếu anchorMemberId đã được gộp (merged_into_id)
+  let resolvedAnchorId = String(anchorMemberId);
+  const visited = new Set([resolvedAnchorId]);
+  for (let i = 0; i < 10; i += 1) {
+    const row = await tx.members.findFirst({
+      where: { id: resolvedAnchorId, tenant_id: tenantId },
+      select: { id: true, deleted_at: true, merged_into_id: true },
+    });
+    if (!row) {
+      const err = new Error('Thành viên điểm neo đề xuất không tồn tại trong dòng họ.');
+      err.code = 'MFO_ANCHOR_NOT_FOUND';
+      err.statusCode = 404;
+      throw err;
+    }
+    if (row.merged_into_id && !visited.has(String(row.merged_into_id))) {
+      resolvedAnchorId = String(row.merged_into_id);
+      visited.add(resolvedAnchorId);
+      continue;
+    }
+    if (row.deleted_at) {
+      const err = new Error('Thành viên điểm neo đề xuất đã bị xóa hoặc ngừng hoạt động.');
+      err.code = 'MFO_ANCHOR_DELETED';
+      err.statusCode = 422;
+      throw err;
+    }
+    break;
+  }
+
+  const uniqueReused = Array.from(
+    new Set((reusedExistingMemberIds || []).map((id) => String(id || '').trim()).filter(Boolean))
+  );
+
+  for (const reusedId of uniqueReused) {
+    if (reusedId === resolvedAnchorId) {
+      const err = new Error(
+        `Phát hiện vòng lặp sớm (Early Cycle Check): Thành viên tái sử dụng [${reusedId}] trùng trực tiếp với điểm neo đề xuất.`
+      );
+      err.code = 'CYCLE_DETECTED_EARLY';
+      err.statusCode = 409;
+      err.details = { anchorMemberId: resolvedAnchorId, conflictingMemberId: reusedId };
+      throw err;
+    }
+
+    const cycleHit = await wouldCreateCycleInDb(tx, tenantId, resolvedAnchorId, reusedId);
+    if (cycleHit) {
+      const err = new Error(
+        `Phát hiện vòng lặp sớm (Early Cycle Check): Điểm neo đề xuất [${resolvedAnchorId}] đang là hậu duệ của thành viên [${reusedId}] trên Cây Chính.`
+      );
+      err.code = 'CYCLE_DETECTED_EARLY';
+      err.statusCode = 409;
+      err.details = { anchorMemberId: resolvedAnchorId, conflictingMemberId: reusedId };
+      throw err;
+    }
+  }
+
+  return { ok: true, resolvedAnchorId };
+}
+
 module.exports = {
   TOPOLOGY_LOCK_NAMESPACE,
   acquireTopologyLock,
   assertNoInternalCycle,
   wouldCreateCycleInDb,
   assertNoCycle,
+  assertEarlyNoCycleWithProposedAnchor,
 };

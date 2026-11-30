@@ -1,7 +1,7 @@
 /**
  * PATH       : src/modules/mfo/mfo.draft.js
  * DATETIME   : 2026-10-27T08:57:00+07:00
- * VERSION    : 2.4.2-LUU-NHE
+ * VERSION    : 2.5.0-WP-U5L-02-UNANCHORED-DRAFT
  * DESCRIPTION:
  * - Tuân thủ Q1 (Bảo tồn nghiệp vụ cũ) & Q2 (Code Format & Chú thích đầy đủ).
  * - Bổ sung Guardrail khóa cứng API saveDraft: Chặn không cho sửa bản nháp nếu ticket_id
@@ -15,6 +15,7 @@
 
 const { prisma, withTransaction } = require('../../lib/prisma.js');
 const { fail } = require('./mfo.payload.js');
+const { assertCanCreateUnanchoredLot } = require('./mfo.grant.js');
 const { mfoWriteBpl } = require('./mfo.ledger.js');
 
 function actorIdOf(user) {
@@ -34,9 +35,22 @@ async function saveDraft({ user, body, correlationId }) {
   const tenantId = tenantIdOf(user);
   if (!tenantId) fail('Thiếu tenant.', 400, 'TENANT_REQUIRED');
 
-  const targetMemberId = body.target_member_id || body.origin_member_id;
-  if (!targetMemberId) {
+  const lotMode = String(body.lot_mode || 'ANCHORED').toUpperCase();
+  const targetMemberId = body.target_member_id || body.origin_member_id || null;
+  const roleUpper = String(user?.roleInTenant || user?.role || '').toUpperCase();
+
+  if (lotMode === 'CLAN_SETUP' && !['CLAN_ADMIN', 'SYSTEM_ADMIN'].includes(roleUpper)) {
+    fail('Chỉ CLAN_ADMIN hoặc SYSTEM_ADMIN mới được lập lô CLAN_SETUP.', 403, 'FORBIDDEN');
+  }
+  if (lotMode === 'ANCHORED' && !targetMemberId) {
     fail('Lưu nháp bắt buộc chọn Thành viên mốc M (target_member_id).', 400, 'MFO_TARGET_REQUIRED');
+  }
+  if (lotMode === 'UNANCHORED') {
+    await assertCanCreateUnanchoredLot({
+      tenantId,
+      userId: actor,
+      ignoreTicketId: body.ticket_id || body.ticketId || null,
+    });
   }
 
   const started = Date.now();
@@ -48,10 +62,12 @@ async function saveDraft({ user, body, correlationId }) {
   // <2026-10-27T08:57:00+07:00> Mục đích: Đọc song song. Lý do: bốn câu nối tiếp làm lưu nháp hơn bốn giây.
   const readStarted = Date.now();
   const [targetMember, existingDraft, currentProposal] = await Promise.all([
-    prisma.members.findUnique({
-      where: { id: targetMemberId },
-      select: { id: true, tenant_id: true, deleted_at: true },
-    }),
+    targetMemberId
+      ? prisma.members.findUnique({
+          where: { id: targetMemberId },
+          select: { id: true, tenant_id: true, deleted_at: true },
+        })
+      : Promise.resolve(null),
     prisma.proposals.findFirst({
       where: {
         tenant_id: tenantId,
@@ -75,11 +91,13 @@ async function saveDraft({ user, body, correlationId }) {
   ]);
   times.read_ms = Date.now() - readStarted;
 
-  if (!targetMember || targetMember.deleted_at) {
-    fail('Thành viên mốc M không tồn tại trên sổ.', 404, 'MFO_TARGET_NOT_FOUND');
-  }
-  if (String(targetMember.tenant_id) !== String(tenantId)) {
-    fail('Thành viên mốc M không thuộc dòng họ này.', 403, 'TENANT_MISMATCH');
+  if (targetMemberId) {
+    if (!targetMember || targetMember.deleted_at) {
+      fail('Thành viên mốc M không tồn tại trên sổ.', 404, 'MFO_TARGET_NOT_FOUND');
+    }
+    if (String(targetMember.tenant_id) !== String(tenantId)) {
+      fail('Thành viên mốc M không thuộc dòng họ này.', 403, 'TENANT_MISMATCH');
+    }
   }
   if (currentProposal && !['DRAFT', 'NEEDS_REVISION'].includes(currentProposal.status)) {
     fail(
@@ -91,6 +109,10 @@ async function saveDraft({ user, body, correlationId }) {
 
   const payloadToSave = {
     kind: 'PLAN',
+    lot_mode: lotMode,
+    lot_title: body.lot_title || null,
+    source_citation: body.source_citation || null,
+    line0_draft_node: body.line0_draft_node || null,
     target_member_id: targetMemberId,
     origin_member_id: targetMemberId,
     selected_canvas_depth: selectedCanvasDepth,

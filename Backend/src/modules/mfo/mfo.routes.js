@@ -1,7 +1,7 @@
 /**
  * PATH       : backend/src/modules/mfo/mfo.routes.js
  * DATETIME   : 2026-11-11T12:25:00+07:00
- * VERSION    : 3.1.0-MFO-HEAVY-WRITE-GUARD
+ * VERSION    : 3.3.0-WP-U5L-REVIEW-FIX-GATE1-ROUTE
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 2/7:
  *   + Gắn assertActiveLink vào các thao tác trình, duyệt, trả sửa, bác bỏ Cửa 1 & Cửa 2.
@@ -28,6 +28,7 @@ const {
 const READ = ['USER', 'VIEWER', 'CLAN_ADMIN', 'SYSTEM_ADMIN'];
 const WRITE = ['USER', 'CLAN_ADMIN', 'SYSTEM_ADMIN'];
 const ADMIN = ['CLAN_ADMIN', 'SYSTEM_ADMIN'];
+const GATE1_REVIEWERS = ['USER', 'ELDER', 'BRANCH_HEAD', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI', 'CLAN_ADMIN', 'SYSTEM_ADMIN'];
 
 // =============================================================================
 // 1. NHÓM API TRUY VẤN CÂY PHẢ HỆ & FULL-SET (CANVAS 5L) - READ-ONLY
@@ -63,7 +64,7 @@ router.post(
 router.post(
   '/plans/:id/approve',
   verifyToken,
-  checkRole(ADMIN),
+  checkRole(GATE1_REVIEWERS),
   assertActiveLink, // <-- Heavy-write
   mfoController.approvePlan
 );
@@ -117,6 +118,24 @@ router.post(
   checkRole(ADMIN),
   assertActiveLink, // <-- Heavy-write
   mfoController.rejectResult
+);
+
+// =============================================================================
+// 5. NHÓM API QUẢN LÝ ỦY QUYỀN LÔ 5L CHƯA GẮN NEO (UNANCHORED_GRANT - WP-U5L-01)
+// =============================================================================
+router.get(
+  '/grants/unanchored/me',
+  verifyToken,
+  checkRole(READ),
+  mfoController.getMyUnanchoredGrantStatus
+);
+
+router.post(
+  '/grants/unanchored',
+  verifyToken,
+  checkRole(ADMIN),
+  assertActiveLink,
+  mfoController.setUnanchoredGrant
 );
 
 module.exports = router;

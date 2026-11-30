@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/pages/AdminMfoPlanPage.jsx
  * DATETIME   : 2026-10-29T08:03:00+07:00   
- * VERSION    : 2.4.6-Change "Đời gốc trên sổ" - Của 1&2.
+ * VERSION    : 2.6.0-WP-U5L-03-REVIEW-FIX
  * DESCRIPTION:
  * - Vá dứt điểm Bug 3: Card 2 ở Cửa 2 (RESULT) tự động chuyển sang đọc Tóm tắt Tờ khai từ smp_staging_data (hiển thị rõ tên vợ/chồng, con đã kê khai).
  * - Xác nhận Event nút "Duyệt và ghi sổ" thực thi chính xác API Cửa 2 approveResult() qua SRPF Engine mfoResultProcess.
@@ -50,6 +50,7 @@ import TenantHeader from '../components/shell/TenantHeader.jsx';
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import AudioHelpButton from '../features/elder-doctrine/components/AudioHelpButton.jsx';
 import FamilyCoupleNode from '../features/genealogy/components/FamilyCoupleNode.jsx';
+import { searchMembers, unwrapMembers } from '../features/member/api/memberSearchApi.js';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
 import {
@@ -156,6 +157,11 @@ export function AdminMfoPlanPage() {
   const [grantedGeneration, setGrantedGeneration] = useState('');
   const [isGenConfirmed, setIsGenConfirmed] = useState(false); // 2026-10-29T08:03:00+07:00 Default = false
   const [globalAdminNote, setGlobalAdminNote] = useState('');
+  const [anchorQuery, setAnchorQuery] = useState('');
+  const [anchorResults, setAnchorResults] = useState([]);
+  const [selectedAnchorMember, setSelectedAnchorMember] = useState(null);
+  const [anchorRelationType, setAnchorRelationType] = useState('AS_CHILD_OF_ANCHOR');
+  const [anchorOverrideNote, setAnchorOverrideNote] = useState('');
 
   const loadQueue = async () => {
     try {
@@ -198,6 +204,11 @@ export function AdminMfoPlanPage() {
     setGrantedGeneration('');
     setIsGenConfirmed(false); // 2026-10-29T08:03:00+07:00: THÊM DÒNG NÀY ĐỂ RESET VỀ FALSE
     setGlobalAdminNote('');
+    setAnchorQuery('');
+    setAnchorResults([]);
+    setSelectedAnchorMember(null);
+    setAnchorRelationType('AS_CHILD_OF_ANCHOR');
+    setAnchorOverrideNote('');
 
     if (val === '') {
       void loadQueue();
@@ -309,7 +320,27 @@ export function AdminMfoPlanPage() {
     void hydrateAdminReview();
   }, [selectedTicketId, kind]);
 
+  useEffect(() => {
+    if (anchorQuery.trim().length < 2) {
+      setAnchorResults([]);
+      return undefined;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await searchMembers({ q: anchorQuery.trim(), limit: 8 });
+        setAnchorResults(unwrapMembers(res).filter((m) => m && !m.deleted_at && !m.merged_into_id));
+      } catch {
+        setAnchorResults([]);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [anchorQuery]);
+
   const selectedGate = Boolean(detail?.plan_ok) && Boolean(detail?.result_submitted) ? 'RESULT' : 'PLAN';
+  const detailPayload = detail?.payload || detail || {};
+  const isUnanchoredLot = String(detailPayload.lot_mode || 'ANCHORED').toUpperCase() === 'UNANCHORED';
+  const proposedAnchorId = detailPayload.proposed_anchor_member_id || null;
+  const reusedMembersList = Array.isArray(detailPayload.reused_existing_members) ? detailPayload.reused_existing_members : [];
   const selectedReviewable = Boolean(detail?.ticket_id === selectedTicketId);
   // 2026-10-29: Chiếu tên thật từ staging (Cửa 2) và lọc sạch ô rỗng ở đời đã có người
   const displayNodes = useMemo(() => {
@@ -378,6 +409,7 @@ export function AdminMfoPlanPage() {
       }));
       await adminApprovePlan(selectedTicketId, {
         granted_generation: Number(grantedGeneration),
+        proposed_anchor_member_id: selectedAnchorMember?.id || proposedAnchorId || null,
         review_scs: reviewScs,
         note: String(globalAdminNote || '').trim() || null,
       });
@@ -418,8 +450,36 @@ export function AdminMfoPlanPage() {
   const handleApproveResultGate2 = async () => {
     if (!beginReviewAction('RESULT', 'APPROVE_RESULT')) return;
     try {
-      await approveResult(selectedTicketId, { note: String(globalAdminNote || '').trim() || null });
-      setAlarm(MFO_USER_SUCCESS.APPROVE_RESULT);
+      const resolvedAnchorId = selectedAnchorMember?.id || proposedAnchorId || null;
+      if (isUnanchoredLot && !resolvedAnchorId) {
+        setAlarm('Lô 5 đời chưa gắn điểm neo bắt buộc phải chọn Điểm neo chính thức trên Cây Chính trước khi duyệt Cửa 2.');
+        return;
+      }
+      if (
+        isUnanchoredLot &&
+        proposedAnchorId &&
+        resolvedAnchorId &&
+        String(proposedAnchorId) !== String(resolvedAnchorId) &&
+        anchorOverrideNote.trim().length < 15
+      ) {
+        setAlarm('Bạn đang chọn điểm neo khác với đề xuất của Cửa 1. Vui lòng nhập ghi chú giải trình tối thiểu 15 ký tự.');
+        return;
+      }
+      const approveRes = await approveResult(selectedTicketId, {
+        note: String(globalAdminNote || '').trim() || null,
+        resolved_anchor_member_id: isUnanchoredLot ? resolvedAnchorId : undefined,
+        anchor_relation_type: isUnanchoredLot ? anchorRelationType : undefined,
+        anchor_override_note: isUnanchoredLot && anchorOverrideNote.trim() ? anchorOverrideNote.trim() : undefined,
+      });
+      const resPayload = approveRes?.data?.data || approveRes?.data || {};
+      const attrDiff = resPayload.same_person_attribute_diff || resPayload.ticket?.payload?.same_person_attribute_diff || null;
+      if (attrDiff && attrDiff.wizardUrl) {
+        setAlarm(
+          `Đã ghép nhánh thành công! Lưu ý: Nút gốc trùng người neo (${attrDiff.canonicalName}) có sai khác họ tên/năm sinh — vui lòng đối chiếu tại Entity Resolution.`
+        );
+      } else {
+        setAlarm(MFO_USER_SUCCESS.APPROVE_RESULT);
+      }
       setSelectedTicketId('');
       void loadQueue();
     } catch (error) {
@@ -607,6 +667,130 @@ export function AdminMfoPlanPage() {
               </div>
               )}
             </section>
+
+            {/* [WP-U5L-03] Cảnh báo tái sử dụng thành viên Sổ Họ (Member Reuse Alert) */}
+            {reusedMembersList.length > 0 && (
+              <section className="rounded-3xl border-2 border-amber-300 bg-amber-50 p-3.5 shadow-sm space-y-2">
+                <p className="text-xs font-black uppercase tracking-wider text-amber-950">
+                  Cảnh báo: Người khai dùng lại {reusedMembersList.length} thành viên có sẵn trên Sổ Họ
+                </p>
+                <ul className="space-y-1 text-sm text-amber-950">
+                  {reusedMembersList.map((r, i) => (
+                    <li key={r.key || i} className="rounded-xl bg-white/80 px-3 py-1.5 font-semibold">
+                      • {r.fullName || r.existingMemberName || r.existingMemberId} (ID: {r.existingMemberId})
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {/* [WP-U5L-03] Khối Đề xuất (Cửa 1) & Chốt Điểm Neo Chính Thức (Cửa 2) cho lô UNANCHORED */}
+            {isUnanchoredLot && ['Nhánh phả hệ chờ phê duyệt', 'Tờ khai chờ phê duyệt'].includes(dossierLabel(detail)) && (
+              <section className="rounded-3xl border border-indigo-200 bg-indigo-50/70 p-3.5 shadow-sm space-y-2.5 text-sm">
+                <p className="text-xs font-black uppercase tracking-wider text-indigo-950">
+                  {selectedGate === 'PLAN'
+                    ? 'Cửa 1: Đề xuất điểm neo trên Cây Chính (Nếu nhận ra)'
+                    : 'Cửa 2: Chốt Điểm Neo Chính Thức trên Cây Chính (Bắt buộc)'}
+                </p>
+                {detailPayload.lot_title ? (
+                  <p className="font-semibold text-slate-800">Tên nhánh: {detailPayload.lot_title}</p>
+                ) : null}
+                {detailPayload.source_citation ? (
+                  <p className="text-xs text-slate-600">Nguồn sử liệu: {detailPayload.source_citation}</p>
+                ) : null}
+                {proposedAnchorId ? (
+                  <p className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-indigo-900">
+                    Đề xuất từ Cửa 1: Thành viên ID #{proposedAnchorId}
+                  </p>
+                ) : null}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-800">
+                    Tìm thành viên trên Sổ Họ để {selectedGate === 'PLAN' ? 'gợi ý điểm neo' : 'chốt điểm neo chính thức'}
+                  </label>
+                  <input
+                    type="text"
+                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                    placeholder="Gõ tên thành viên trên Cây Chính..."
+                    value={anchorQuery}
+                    onChange={(e) => {
+                      setAnchorQuery(e.target.value);
+                      setSelectedAnchorMember(null);
+                    }}
+                  />
+                  {anchorResults.length > 0 && !selectedAnchorMember && (
+                    <ul className="mt-1.5 max-h-44 divide-y divide-slate-100 overflow-auto rounded-xl border border-slate-300 bg-white">
+                      {anchorResults.map((m) => (
+                        <li key={m.id}>
+                          <button
+                            type="button"
+                            className="min-h-[44px] w-full px-3 py-2 text-left text-sm font-semibold text-slate-900 hover:bg-indigo-50"
+                            onClick={() => {
+                              setSelectedAnchorMember(m);
+                              setAnchorQuery(`${m.full_name || m.name} (Đời ${m.generation ?? '?'})`);
+                              setAnchorResults([]);
+                            }}
+                          >
+                            {m.full_name || m.name} {m.birth_year ? `(${m.birth_year})` : ''} • Đời {m.generation ?? '?'}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {selectedAnchorMember && (
+                    <p className="mt-1.5 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900">
+                      Đã chọn điểm neo: {selectedAnchorMember.full_name || selectedAnchorMember.name} (Đời {selectedAnchorMember.generation ?? '?'})
+                    </p>
+                  )}
+                </div>
+
+                {selectedGate === 'RESULT' && (
+                  <>
+                    <label className="block text-xs font-bold text-slate-800">
+                      Kiểu quan hệ gắn nút gốc (Line 0) vào điểm neo
+                      <select
+                        className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold"
+                        value={anchorRelationType}
+                        onChange={(e) => setAnchorRelationType(e.target.value)}
+                      >
+                        <option value="AS_CHILD_OF_ANCHOR">Nối làm con của điểm neo</option>
+                        <option value="AS_SPOUSE_OF_ANCHOR">Nối làm vợ/chồng của điểm neo</option>
+                        <option value="AS_SIBLING_OF_ANCHOR">Nối làm anh/chị/em cùng cha mẹ với điểm neo</option>
+                        <option value="SAME_PERSON_AS_ANCHOR">Trùng chính người này trên Sổ Họ (Qua Entity Resolution nếu sai khác)</option>
+                      </select>
+                    </label>
+
+                    {anchorRelationType === 'SAME_PERSON_AS_ANCHOR' && selectedAnchorMember && (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-950 space-y-1.5">
+                        <p className="font-bold">
+                          Lưu ý đồng nhất thực thể: Nút đỉnh Line 0 sẽ hợp nhất trực tiếp vào hồ sơ chuẩn của {selectedAnchorMember.full_name || selectedAnchorMember.name}.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/admin/entity-resolution?targetId=${encodeURIComponent(selectedAnchorMember.id)}`)}
+                          className="min-h-[44px] w-full rounded-xl border border-amber-400 bg-white px-3 font-bold text-amber-900 active:bg-amber-100"
+                        >
+                          Mở Entity Resolution Wizard để đối chiếu trước →
+                        </button>
+                      </div>
+                    )}
+
+                    {proposedAnchorId && selectedAnchorMember && String(proposedAnchorId) !== String(selectedAnchorMember.id) && (
+                      <label className="block text-xs font-bold text-rose-900">
+                        Giải trình chọn điểm neo khác đề xuất Cửa 1 (Bắt buộc tối thiểu 15 ký tự)
+                        <textarea
+                          rows={2}
+                          className="mt-1 w-full rounded-xl border border-rose-300 bg-white p-2 text-sm"
+                          placeholder="Nhập lý do điều chỉnh điểm neo..."
+                          value={anchorOverrideNote}
+                          onChange={(e) => setAnchorOverrideNote(e.target.value)}
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
 
             {/* <2026-10-16T09:52:00+07:00> Mục đích: Chỉ thẩm định tờ đã trình. Lý do: tờ đang soạn chưa được trình, không được duyệt. */}
             {['Nhánh phả hệ chờ phê duyệt', 'Tờ khai chờ phê duyệt'].includes(dossierLabel(detail)) && (

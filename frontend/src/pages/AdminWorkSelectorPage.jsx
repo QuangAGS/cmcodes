@@ -1,10 +1,21 @@
 /**
- * PATH       : src/pages/AdminWorkSelectorPage.jsx
- * DATETIME   : 2026-08-26T08:55:00+07:00
- * VERSION    : 1.5.0-ELDER-FOOTER
- * DESCRIPTION:
+ * =============================================================================
+ * PATH        : src/pages/AdminWorkSelectorPage.jsx
+ * DATETIME    : 2026-11-27T15:52:00+07:00
+ * VERSION     : 1.7.0-WP-U5L-03-UNIFIED-5L-ADMIN-HUB
+ * DESCRIPTION :
  * - Work Selector + elder (AudioHelp / ZoneVoice) + AppFooterNav SSOT.
  * - Titles: Phê duyệt người dùng (RP) · Phê duyệt thành viên (OP).
+ * - [Phase 1.5 - V2.0 Mục 1]: Bổ sung điểm xuất phát điều hướng cho 2 chuỗi màn hình
+ *   MFO 2 Cửa ngay tại bảng chọn việc /admin:
+ *   1. Thẩm định & Ghép nhánh Cây nhỏ -> /op/mfo/small-trees
+ *   2. Gộp hồ sơ trùng lặp (Entity Resolution) -> /admin/entity-resolution
+ * CHANGELOGS  :
+ * - 2026-08-26T08:55:00+07:00 | v1.5.0-ELDER-FOOTER | Bản chuẩn Work Selector.
+ * - 2026-11-27T15:52:00+07:00 | v1.6.0-PHASE15-MFO-NAV-ENTRY | Gắn thẻ điều hướng
+ *   Small Trees (/op/mfo/small-trees) và Entity Resolution (/admin/entity-resolution).
+ * =============================================================================
+ * QX: Tuân thủ chặt chẽ Q1–Q4. Bảo toàn 100% danh sách công việc RP/OP cũ.
  */
 
 import { useNavigate } from 'react-router-dom';
@@ -16,6 +27,8 @@ import {
   Settings,
   ChevronRight,
   AlertCircle,
+  GitBranch,
+  GitMerge,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import {
@@ -39,7 +52,31 @@ const ICON_MAP = {
   UserCheck,
   ShieldCheck,
   Settings,
+  GitBranch,
+  GitMerge,
 };
+
+/** Danh sách các nghiệp vụ MFO 2 Cửa (Phase 1.5) gắn tại màn hình Chọn công việc /admin */
+const MFO_TWO_GATE_WORK_ITEMS = [
+  {
+    id: 'mfo-small-trees',
+    title: 'Thẩm định & Ghép nhánh Cây nhỏ',
+    description:
+      'Cửa 1 (Trưởng chi/Elder xác nhận vai vế) & Cửa 2 (Admin ghép nhánh vào phả đồ chính).',
+    path: '/admin/mfo/plans',
+    icon: 'GitBranch',
+    primary: true,
+  },
+  {
+    id: 'mfo-entity-resolution',
+    title: 'Gộp hồ sơ trùng lặp (Entity Resolution)',
+    description:
+      'Đối chiếu 2 hồ sơ thành viên trùng, xác nhận tham vấn Elder (Cửa 1) và hợp nhất bản chuẩn.',
+    path: '/admin/entity-resolution',
+    icon: 'GitMerge',
+    primary: false,
+  },
+];
 
 function getDisplayIdentity(user) {
   return user?.phone || user?.email || user?.name || 'Quản trị viên';
@@ -52,7 +89,7 @@ function WorkCard({ item, onClick }) {
       type="button"
       onClick={onClick}
       className={`
-        flex w-full items-center gap-4 rounded-3xl border p-5 text-left shadow-sm transition active:scale-[0.98]
+        flex min-h-[64px] w-full items-center gap-4 rounded-3xl border p-5 text-left shadow-sm transition active:scale-[0.98]
         ${
           item.primary
             ? 'border-indigo-300 bg-indigo-50 shadow-indigo-100'
@@ -78,22 +115,21 @@ function WorkCard({ item, onClick }) {
 }
 
 const AdminWorkSelectorPage = () => {
-  const { user, logout } = useAuth();
+  const { user, activeContext, logout } = useAuth();
   const navigate = useNavigate();
   const sessionTenant = resolveTenant(user);
   const displayIdentity = getDisplayIdentity(user);
-  const footerNav = resolveFooterNav(user, {
-    pageKey: 'admin',
-    showBack: false,
-  });
+  const footerNav = resolveFooterNav({ user, activeContext });
 
   const handleLogout = () => {
     logout();
     navigate('/auth', { replace: true });
   };
 
-  const isSystemAdmin = user?.role === 'SYSTEM_ADMIN';
-  const isClanAdmin = user?.role === 'CLAN_ADMIN';
+  const effectiveRole = String(
+    activeContext?.roleInTenant || user?.roleInTenant || user?.role || ''
+  ).toUpperCase();
+  const isSystemAdmin = effectiveRole === 'SYSTEM_ADMIN';
   const tenantStatus = user?.tenantStatus || user?.tenant_status || null;
 
   const clanItems = CLAN_ADMIN_WORK_ITEMS.filter((item) => {
@@ -126,7 +162,7 @@ const AdminWorkSelectorPage = () => {
           <div className="mb-6 space-y-3 px-4 sm:px-6">
             <div className="mb-1 flex items-center justify-between">
               <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
-                Công việc
+                Công việc hệ thống
               </h2>
               <ZoneVoiceButton visible text={ADMIN_ZONE_WORK} label="Nghe hướng dẫn" />
             </div>
@@ -139,15 +175,33 @@ const AdminWorkSelectorPage = () => {
             ))}
           </div>
 
+          <div className="mb-6 space-y-3 px-4 sm:px-6">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
+              Thẩm định &amp; Hợp nhất Phả đồ (2 Cửa)
+            </h2>
+            {MFO_TWO_GATE_WORK_ITEMS.map((item) => (
+              <WorkCard
+                key={item.id}
+                item={item}
+                onClick={() => navigate(item.path)}
+              />
+            ))}
+          </div>
+
           <div className="mt-8 px-4 pb-6 sm:px-6">
-            <AppFooterNav {...footerNav} onLogout={handleLogout} />
+            <AppFooterNav
+              backTo="/op"
+              homeTo="/op"
+              homeLabel="Cổng tác nghiệp"
+              onLogout={handleLogout}
+            />
           </div>
         </div>
       </div>
     );
   }
 
-  // CLAN_ADMIN
+  // CLAN_ADMIN / TRUONG_HO / TRUONG_CHI
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
       <div className="mx-auto w-full max-w-[480px]">
@@ -181,10 +235,23 @@ const AdminWorkSelectorPage = () => {
         <div className="space-y-3 px-4 sm:px-6">
           <div className="mb-1 flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
-              Công việc
+              Thẩm định &amp; Hợp nhất Phả đồ (2 Cửa)
             </h2>
             <ZoneVoiceButton visible text={ADMIN_ZONE_WORK} label="Nghe hướng dẫn" />
           </div>
+          {MFO_TWO_GATE_WORK_ITEMS.map((item) => (
+            <WorkCard
+              key={item.id}
+              item={item}
+              onClick={() => navigate(item.path)}
+            />
+          ))}
+        </div>
+
+        <div className="mt-6 space-y-3 px-4 sm:px-6">
+          <h2 className="text-sm font-bold uppercase tracking-wider text-slate-400">
+            Quản trị dòng họ &amp; Duyệt hồ sơ
+          </h2>
           {clanItems.map((item) => (
             <WorkCard
               key={item.id}
@@ -195,7 +262,12 @@ const AdminWorkSelectorPage = () => {
         </div>
 
         <div className="mt-8 px-4 pb-6 sm:px-6">
-          <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <AppFooterNav
+            backTo="/op"
+            homeTo="/op"
+            homeLabel="Cổng tác nghiệp"
+            onLogout={handleLogout}
+          />
         </div>
       </div>
     </div>

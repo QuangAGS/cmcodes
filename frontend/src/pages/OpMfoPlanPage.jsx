@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/pages/OpMfoPlanPage.jsx  
  * DATETIME   : 2026-10-30T23:15:00+07:00
- * VERSION    : 4.9.39-FIX-BUG19-COLLAPSE-GATE2
+ * VERSION    : 5.1.0-WP-U5L-03-REVIEW-FIX
  * DESCRIPTION:
  * - Vá dứt điểm Bug 19: Khôi phục nút +/- (thu/hiện con trực tiếp) trên Node Box sau khi duyệt Cửa 1 (khi mở Xưởng Cửa 2).
  * - Bổ sung hasChildren, collapsed, và onToggleChildren vào profileDisplayNodes khi isGate2 === true.
@@ -56,7 +56,7 @@ import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
 import { MFO_VOICE_SELF } from '../features/mfo/constants/mfoVoiceHelp.self.js';
 import { toMfoUserMessage, MFO_USER_SUCCESS } from '../features/mfo/constants/mfoUserErrors.js';
-import { saveStaging, submitResult, createPlan, getFullMfoSet, savePlanDraft, getDraftPayload } from '../features/mfo/api/mfoApi.js';
+import { saveStaging, submitResult, createPlan, getFullMfoSet, savePlanDraft, getDraftPayload, getMyUnanchoredGrantStatus } from '../features/mfo/api/mfoApi.js';
 import { buildMfoGraph } from '../features/mfo/lib/mfoGraphAdapter.js';
 import { fulfillViewFocus5L, getOriginMemberIdForSubmission } from '../shared/services/genealogyViewFocusService.js';
 import { sanitizeLines } from '../features/mfo/lib/sanitizeLines.js';
@@ -183,6 +183,11 @@ export function OpMfoPlanPage() {
   const [expiresAt, setExpiresAt] = useState(null);
   const [proposalStatus, setProposalStatus] = useState('DRAFT');
   const [adminNote, setAdminNote] = useState('');
+  const [lotMode, setLotMode] = useState('ANCHORED');
+  const [grantInfo, setGrantInfo] = useState({ canCreateUnanchored: false, remainingQuota: 0, grant: null });
+  const [lotTitle, setLotTitle] = useState('');
+  const [sourceCitation, setSourceCitation] = useState('');
+  const [line0Draft, setLine0Draft] = useState({ full_name: '', gender: 'NAM', is_alive: true, birth_year: '', note: '' });
 
   const [profileFlags, setProfileFlags] = useState({ plan_ok: false, result_submitted: false, result_ok: false });
   const [profileDelta, setProfileDelta] = useState({});
@@ -194,6 +199,25 @@ export function OpMfoPlanPage() {
   const hydratedDraftRef = useRef(null);
   const profileOpenRef = useRef(null);
   
+  useEffect(() => {
+    let cancelled = false;
+    if (!user) return undefined;
+    getMyUnanchoredGrantStatus()
+      .then((res) => {
+        if (cancelled) return;
+        const d = res?.data?.data || res?.data || {};
+        setGrantInfo({
+          canCreateUnanchored: Boolean(d.canCreateUnanchored),
+          remainingQuota: Number(d.remainingQuota || 0),
+          grant: d.grant || null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
   const urlGate = searchParams.get('gate');
   const isGate2 = urlGate === '2' || (proposalStatus === 'APPROVED' && profileFlags.plan_ok === true);
   
@@ -396,7 +420,7 @@ export function OpMfoPlanPage() {
 
           if (!draftData) { hydratedDraftRef.current = null; return; }
           
-          const isPlanApproved = draftData.plan_ok === true && String(draftData.status || '').toUpperCase() === 'APPROVED';
+          const isPlanApproved = draftData.plan_ok === true;
           setProfileFlags({
             plan_ok: isPlanApproved,
             result_submitted: draftData.result_submitted === true,
@@ -424,6 +448,20 @@ export function OpMfoPlanPage() {
           if (noteText) setAdminNote(noteText);
 
           if (draftData.target_member_id) setTargetMemberId(draftData.target_member_id);
+          const hydratedMode = String(draftData.lot_mode || draftData.payload?.lot_mode || 'ANCHORED').toUpperCase();
+          setLotMode(hydratedMode);
+          if (draftData.lot_title || draftData.payload?.lot_title) setLotTitle(draftData.lot_title || draftData.payload?.lot_title || '');
+          if (draftData.source_citation || draftData.payload?.source_citation) setSourceCitation(draftData.source_citation || draftData.payload?.source_citation || '');
+          const l0 = draftData.line0_draft_node || draftData.payload?.line0_draft_node;
+          if (l0 && typeof l0 === 'object') {
+            setLine0Draft({
+              full_name: l0.full_name || '',
+              gender: l0.gender || 'NAM',
+              is_alive: l0.is_alive !== false,
+              birth_year: l0.birth_year ?? '',
+              note: l0.note || '',
+            });
+          }
           if (draftData.selected_canvas_depth != null) setK(String(draftData.selected_canvas_depth));
           if (Array.isArray(draftData.lines)) setLines(draftData.lines);
 
@@ -1006,15 +1044,30 @@ export function OpMfoPlanPage() {
       mfoToast.warning('Khung ban đầu chưa có biến động mới để lưu nháp!');
       return;
     }
-    if (!targetMemberId) {
+    if (lotMode === 'ANCHORED' && !targetMemberId) {
       mfoToast.error('Hãy bấm một ô và chọn người từ sổ trước khi lưu.');
+      return;
+    }
+    if ((lotMode === 'UNANCHORED' || lotMode === 'CLAN_SETUP') && !String(line0Draft.full_name || '').trim()) {
+      mfoToast.error('Vui lòng nhập họ tên người đứng đầu nhánh (Line 0) trước khi lưu.');
       return;
     }
 
     try {
       setBusy(true);
       const payload = extractCurrentPayload();
-      const res = await savePlanDraft({ ...payload, ticket_id: currentDraftTicketId || searchParams.get('draft') || null });
+      const res = await savePlanDraft({
+        ...payload,
+        lot_mode: lotMode,
+        lot_title: lotTitle.trim() || null,
+        source_citation: sourceCitation.trim() || null,
+        line0_draft_node: lotMode === 'ANCHORED' ? null : {
+          ...line0Draft,
+          full_name: String(line0Draft.full_name || '').trim(),
+          birth_year: line0Draft.birth_year ? Number(line0Draft.birth_year) : null,
+        },
+        ticket_id: currentDraftTicketId || searchParams.get('draft') || null,
+      });
 
       const returnedTicket = res?.data?.ticket || res?.ticket;
       const returnedUpdatedAt = res?.data?.updated_at || res?.updated_at;
@@ -1046,19 +1099,24 @@ export function OpMfoPlanPage() {
       mfoToast.warning('Tờ trình ở trạng thái đóng băng. Không thể gửi lại!');
       return;
     }
-    if (!hasCanvasChanges) {
+    if (lotMode === 'ANCHORED' && !hasCanvasChanges) {
       mfoToast.warning('Khung ban đầu chưa có biến động mới để trình duyệt!');
       return;
     }
+    if ((lotMode === 'UNANCHORED' || lotMode === 'CLAN_SETUP') && !String(line0Draft.full_name || '').trim()) {
+      setErr('Vui lòng nhập họ tên người đứng đầu nhánh (Line 0) cho lô 5 đời chưa gắn điểm neo.');
+      return;
+    }
 
-    const effectiveOriginId =
-      getOriginMemberIdForSubmission(viewFocusResult) ||
-      originId ||
-      lines.find((line) => line?.member_id)?.member_id ||
-      myMemberId;
+    const effectiveOriginId = lotMode === 'ANCHORED'
+      ? (getOriginMemberIdForSubmission(viewFocusResult) ||
+        originId ||
+        lines.find((line) => line?.member_id)?.member_id ||
+        myMemberId)
+      : null;
 
     const parsedK = Number(k);
-    if (!effectiveOriginId || !Number.isInteger(parsedK) || parsedK < 0 || parsedK > 4) {
+    if ((lotMode === 'ANCHORED' && !effectiveOriginId) || !Number.isInteger(parsedK) || parsedK < 0 || parsedK > 4) {
       setErr('Chưa xác định đủ thành viên gốc hoặc đời đã chọn.');
       return;
     }
@@ -1068,15 +1126,26 @@ export function OpMfoPlanPage() {
       setErr('');
 
       const fullPayload = extractCurrentPayload();
+      const normalizedLine0Draft = lotMode === 'ANCHORED' ? null : {
+        ...line0Draft,
+        full_name: String(line0Draft.full_name || '').trim(),
+        birth_year: line0Draft.birth_year ? Number(line0Draft.birth_year) : null,
+      };
 
       const response = await createPlan({
         ticket_id: currentDraftTicketId || searchParams.get('draft') || null,
-        target_member_id: targetMemberId,
+        lot_mode: lotMode,
+        lot_title: lotTitle.trim() || null,
+        source_citation: sourceCitation.trim() || null,
+        line0_draft_node: normalizedLine0Draft,
+        target_member_id: lotMode === 'ANCHORED' ? targetMemberId : null,
         requester_user_id: user?.id || null,
         origin_member_id: effectiveOriginId,
         k: parsedK,
         note: null,
-        lines: sanitizeLines(lines, { originId: effectiveOriginId, k: parsedK }),
+        lines: lotMode === 'ANCHORED'
+          ? sanitizeLines(lines, { originId: effectiveOriginId, k: parsedK })
+          : empty5Lines(),
         canvas_delta: fullPayload.canvas_delta,
         hold_member_ids: fullPayload.hold_member_ids,
         graph_snapshot: fullPayload.graph_snapshot,
@@ -1298,7 +1367,130 @@ export function OpMfoPlanPage() {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
       <TenantHeader tenant={tenant} subtitle={isGate2 ? profileLabel : "Tạo nhánh phả hệ"} />
-      {!targetMemberId ? (
+      {!isGate2 && !isReadOnly && (grantInfo.canCreateUnanchored || lotMode !== 'ANCHORED' || ['CLAN_ADMIN', 'SYSTEM_ADMIN'].includes(String(user?.roleInTenant || user?.role || '').toUpperCase())) ? (
+        <section className="mx-3 mt-3 rounded-3xl border border-indigo-200 bg-white p-3.5 shadow-sm space-y-2.5">
+          <p className="text-sm font-black text-slate-900">Điểm khởi đầu nhánh 5 đời (Line 0)</p>
+          <div className="grid grid-cols-1 gap-2">
+            <label className={`flex min-h-[44px] items-center gap-2.5 rounded-2xl border px-3 py-2 text-sm font-bold cursor-pointer ${lotMode === 'ANCHORED' ? 'border-indigo-500 bg-indigo-50 text-indigo-950' : 'border-slate-200 text-slate-700'}`}>
+              <input
+                type="radio"
+                name="mfo-lot-mode"
+                checked={lotMode === 'ANCHORED'}
+                onChange={() => setLotMode('ANCHORED')}
+              />
+              <span>Chọn người gốc đã có trên Sổ Họ (Mặc định)</span>
+            </label>
+            {(grantInfo.canCreateUnanchored || lotMode === 'UNANCHORED') && (
+              <label className={`flex min-h-[44px] items-center gap-2.5 rounded-2xl border px-3 py-2 text-sm font-bold cursor-pointer ${lotMode === 'UNANCHORED' ? 'border-amber-500 bg-amber-50 text-amber-950' : 'border-slate-200 text-slate-700'}`}>
+                <input
+                  type="radio"
+                  name="mfo-lot-mode"
+                  checked={lotMode === 'UNANCHORED'}
+                  onChange={() => {
+                    setLotMode('UNANCHORED');
+                    setTargetMemberId(null);
+                  }}
+                />
+                <span>Cần xác định điểm nối (Lô 5L chưa neo • Còn {grantInfo.remainingQuota} lượt)</span>
+              </label>
+            )}
+          </div>
+
+          {lotMode === 'UNANCHORED' && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-3 space-y-2.5 text-sm">
+              <p className="font-semibold text-amber-950">
+                Lô 5 đời này chưa gắn điểm neo trên Cây Chính. Sau khi Cửa 2 gắn neo, bạn mới có thể mở lô gối đầu tiếp theo.
+              </p>
+              <label className="block font-semibold text-slate-800">
+                Tên gợi nhớ nhánh (Bắt buộc)
+                <input
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
+                  placeholder="VD: Nhánh Cụ Lê Văn X - Chi Ất"
+                  value={lotTitle}
+                  onChange={(e) => setLotTitle(e.target.value)}
+                />
+              </label>
+              <label className="block font-semibold text-slate-800">
+                Nguồn sử liệu / Căn cứ
+                <input
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
+                  placeholder="VD: Gia phả chép tay năm 1998"
+                  value={sourceCitation}
+                  onChange={(e) => setSourceCitation(e.target.value)}
+                />
+              </label>
+              <label className="block font-semibold text-slate-800">
+                Họ tên người đứng đầu nhánh — Line 0 (Bắt buộc)
+                <input
+                  className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
+                  placeholder="Nhập họ tên người cao nhất trong nhánh này"
+                  value={line0Draft.full_name}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setLine0Draft((old) => ({ ...old, full_name: nextName }));
+                    if (nextName.trim()) {
+                      isUserMutatedRef.current = true;
+                      setNodes((prev) => {
+                        const hasLine0 = prev.some((n) => n.id === 'line-0');
+                        const line0Node = {
+                          id: 'line-0',
+                          type: 'familyCouple',
+                          position: { x: 40, y: 0 },
+                          style: { width: 240 },
+                          data: {
+                            id: 'line-0',
+                            treeId: 'line-0',
+                            depth: 0,
+                            clanName: `${nextName.trim()} (Gốc chưa neo)`,
+                            partnerName: null,
+                            unassignedCount: 0,
+                            tabs: [],
+                            isAnonymous: false,
+                            originSource: 'from_unanchored_line0',
+                            onOpenActionForm: handleOpenActionForm,
+                          },
+                        };
+                        if (hasLine0) {
+                          return prev.map((n) => (n.id === 'line-0' ? line0Node : n));
+                        }
+                        return [
+                          line0Node,
+                          ...prev.filter((n) => !(n.type === 'emptyNode' && Number(n.data?.depth) === 0)),
+                        ];
+                      });
+                    }
+                  }}
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block font-semibold text-slate-800">
+                  Giới tính
+                  <select
+                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
+                    value={line0Draft.gender}
+                    onChange={(e) => setLine0Draft((old) => ({ ...old, gender: e.target.value }))}
+                  >
+                    <option value="NAM">Nam</option>
+                    <option value="NU">Nữ</option>
+                  </select>
+                </label>
+                <label className="block font-semibold text-slate-800">
+                  Năm sinh
+                  <input
+                    inputMode="numeric"
+                    className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
+                    placeholder="VD: 1910"
+                    value={line0Draft.birth_year}
+                    onChange={(e) => setLine0Draft((old) => ({ ...old, birth_year: e.target.value }))}
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {lotMode === 'ANCHORED' && !targetMemberId ? (
         <p className="mx-3 mt-3 rounded-2xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
           Bấm một ô trên cây, rồi chọn người từ sổ.
         </p>
@@ -1402,7 +1594,7 @@ export function OpMfoPlanPage() {
           
           <button
             type="button"
-            disabled={busy || (isGate2 ? profileLocked || !profileHasChanges : isReadOnly || !hasCanvasChanges)}
+            disabled={busy || (isGate2 ? profileLocked || !profileHasChanges : isReadOnly || (lotMode === 'ANCHORED' && !hasCanvasChanges))}
             className="min-h-12 flex-1 flex items-center justify-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50 px-3 text-sm font-extrabold text-indigo-800 hover:bg-indigo-100 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed"
             onClick={handleSaveDraft}
           >
@@ -1412,11 +1604,11 @@ export function OpMfoPlanPage() {
 
           <button
             type="button"
-            disabled={busy || (isGate2 ? profileLocked : isReadOnly || !hasCanvasChanges)}
+            disabled={busy || (isGate2 ? profileLocked : isReadOnly || (lotMode === 'ANCHORED' && !hasCanvasChanges))}
             className="min-h-12 flex-1 rounded-2xl bg-indigo-600 px-3 text-sm font-black text-white shadow-sm hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98]"
             onClick={handleSubmitPlan}
           >
-            {busy ? 'Đang gửi...' : isGate2 ? 'Trình tờ khai' : isReadOnly ? 'Đã trình' : 'Trình'}
+            {busy ? 'Đang gửi...' : isGate2 ? 'Trình tờ khai' : isReadOnly ? 'Đã trình' : 'Trình duyệt'}
           </button>
         </div>
       </main>
@@ -1476,7 +1668,7 @@ export function OpMfoPlanPage() {
 
       {activeActionNode && !isGate2 && !isReadOnly && (() => {
         const live = nodes.find((n) => n.id === activeActionNode.nodeId);
-        const catalogOpen = Boolean(targetMemberId) || String(proposalStatus).toUpperCase() === 'NEEDS_REVISION';
+        const catalogOpen = Boolean(targetMemberId) || (lotMode === 'UNANCHORED' && Boolean(String(line0Draft.full_name || '').trim())) || String(proposalStatus).toUpperCase() === 'NEEDS_REVISION';
         const depth = Number(activeActionNode.depth);
         const isEmpty = activeActionNode.isEmptyNode || live?.type === 'emptyNode';
         const isDraftChild = String(activeActionNode.nodeId || '').startsWith('draft-child-');

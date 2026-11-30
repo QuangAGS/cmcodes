@@ -1,7 +1,7 @@
 /**
  * PATH       : Backend/src/modules/mfo/definitions/mfoResultProcess.definition.js
  * DATETIME   : 2026-11-02T08:30:00+07:00
- * VERSION    : 3.2.0-OPTIMIZED-APPROVED
+ * VERSION    : 3.3.1-WP-U5L-REVIEW-FIX-OVERRIDE-GUARD
  * DESCRIPTION:
  * - Bước 2: Tinh giản payload khi update proposals ở Gate 2 (không duplicate các trường snapshot nặng thừa).
  * - Chuẩn hóa và làm gọn audit log cho sideEffect APPROVED.
@@ -21,6 +21,7 @@ const { SRPF_STATES } = require('../../../shared/frameworks/srpf/constants/state
 const { SRPF_ACTIONS } = require('../../../shared/frameworks/srpf/constants/actions');
 const { srpfError, SRPF_ERROR_CODES } = require('../../../shared/frameworks/srpf/errors/srpfCreateError');
 const { executeGate2DbMutation } = require('../mfo.gate2');
+const { evaluateConcretizationCompleteness } = require('../mfo.smp.js');
 
 const { recordSubmission, recordReview } = require('../mfo.history.js');
 
@@ -87,6 +88,40 @@ const mfoResultProcessDefinition = Object.freeze({
         'Khung 5L chưa được phê duyệt (chưa có plan_ok). Không thể thao tác Tờ khai Nghiệm thu!',
         { statusCode: 400 }
       );
+    }
+    if (action === SRPF_ACTIONS.SUBMIT || action === SRPF_ACTIONS.APPROVE) {
+      const completeness = evaluateConcretizationCompleteness(currentPayload);
+      if (!completeness.isComplete) {
+        throw srpfError(
+          SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+          `Còn ${completeness.missingKeys.length} nút khung chưa đủ thông tin định danh (INV-05).`,
+          { statusCode: 422, details: { missingKeys: completeness.missingKeys } }
+        );
+      }
+    }
+
+    if (action === SRPF_ACTIONS.APPROVE) {
+      const lotMode = String(currentPayload.lot_mode || 'ANCHORED').toUpperCase();
+      if (lotMode === 'UNANCHORED') {
+        const incoming = arguments[0]?.payload || {};
+        const resolvedAnchorId = incoming.resolved_anchor_member_id || incoming.resolvedAnchorMemberId || null;
+        const proposedAnchorId = currentPayload.proposed_anchor_member_id || null;
+        const overrideNote = String(incoming.anchor_override_note || incoming.anchorOverrideNote || '').trim();
+        if (!resolvedAnchorId) {
+          throw srpfError(
+            SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+            'Lô UNANCHORED bắt buộc chọn điểm neo chính thức (resolvedAnchorMemberId) ở Cửa 2.',
+            { statusCode: 400 }
+          );
+        }
+        if (proposedAnchorId && String(proposedAnchorId) !== String(resolvedAnchorId) && overrideNote.length < 15) {
+          throw srpfError(
+            SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+            'Điểm neo chính thức khác đề xuất Cửa 1 bắt buộc có giải trình tối thiểu 15 ký tự (INV-07).',
+            { statusCode: 400 }
+          );
+        }
+      }
     }
   },
 
@@ -157,16 +192,17 @@ const mfoResultProcessDefinition = Object.freeze({
 
       // 4.1. Thực hiện Dual-write và Cycle Check trong mfo.gate2.js
       const t0 = Date.now();
+      const incomingPayload = actorWithPayload._payload || {};
       const mutation = await executeGate2DbMutation(tx, {
         tenantId: instance.tenant_id,
         actorId,
         proposal: instance,
+        reviewBody: incomingPayload,
       });
       const mutation_ms = Date.now() - t0;
 
       // 4.2. Chuẩn bị payload cập nhật (Tinh giản - loại trừ các trường thừa từ incoming _payload)
       const t1 = Date.now();
-      const incomingPayload = actorWithPayload._payload || {};
       
       const updatedPayload = {
         ...currentPayload,
@@ -175,6 +211,10 @@ const mfoResultProcessDefinition = Object.freeze({
         result_submitted: true,
         result_ok: true,
         result_approved_at: new Date().toISOString(),
+        resolved_anchor_member_id: mutation.resolved_anchor_member_id || currentPayload.origin_member_id || null,
+        anchor_relation_type: incomingPayload.anchor_relation_type || incomingPayload.anchorRelationType || null,
+        anchor_override_note: incomingPayload.anchor_override_note || incomingPayload.anchorOverrideNote || null,
+        same_person_attribute_diff: mutation.same_person_attribute_diff || null,
         created_member_ids: mutation.created_member_ids || [],
         created_marriage_ids: mutation.created_marriage_ids || [],
       };

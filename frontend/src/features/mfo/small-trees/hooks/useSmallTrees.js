@@ -1,14 +1,16 @@
 /**
- * PATH       : features/mfo/small-trees/hooks/useSmallTrees.js
- * DATETIME   : 2026-11-26T08:00:00+07:00
- * VERSION    : 1.0.0-FE02
- * DESCRIPTION:
- * - Hooks cho Small Trees.
- * - Dùng react-query.
- * 
- * CHANGE LOGS:
- * - FE-02: thêm useSmallTrees.
- * QX: Tuân thủ chặt chẽ Q1–Q4. Không phỏng đoán.
+ * =============================================================================
+ * PATH        : src/features/mfo/small-trees/hooks/useSmallTrees.js
+ * DATETIME    : 2026-11-27T10:02:00+07:00
+ * VERSION     : 1.5.1-PHASE15-HARDENED
+ * DESCRIPTION : Custom hooks TanStack Query cho phân hệ Small Trees.
+ *               Bảo toàn 100% hooks cũ và bổ sung các hooks mới cho Phase 1.5.
+ * CHANGELOGS  :
+ * - 2026-11-26T08:00:00+07:00 | v1.0.0-FE02 | Khởi tạo hooks FE-02.
+ * - 2026-11-27T09:52:00+07:00 | v1.5.0-PHASE15 | Bổ sung hooks CRUD bản nháp NHAP & Cửa 1.
+ * - 2026-11-27T10:02:00+07:00 | v1.5.1-PHASE15-HARDENED | Đồng bộ gói bàn giao v2.
+ * =============================================================================
+ * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +19,11 @@ import {
   listPending,
   getSmallTreeById,
   createSmallTree,
+  updateSmallTree,
+  deleteSmallTree,
+  verifySmallTreeGate1,
   mergeSmallTree,
+  cancelSmallTree,
   updateSmallTreeStatus,
 } from '../api/smallTreesApi';
 
@@ -59,13 +65,72 @@ export function useCreateSmallTree() {
   });
 }
 
+export function useUpdateSmallTree() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }) => updateSmallTree(id, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['small-trees'] });
+      queryClient.invalidateQueries({ queryKey: ['small-trees-pending'] });
+      if (variables?.id) {
+        queryClient.invalidateQueries({ queryKey: ['small-tree', variables.id] });
+      }
+    },
+  });
+}
+
+export function useDeleteSmallTree() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id) => deleteSmallTree(id),
+    onSuccess: (_, id) => {
+      queryClient.invalidateQueries({ queryKey: ['small-trees'] });
+      queryClient.invalidateQueries({ queryKey: ['small-trees-pending'] });
+      if (id) {
+        queryClient.invalidateQueries({ queryKey: ['small-tree', id] });
+      }
+    },
+  });
+}
+
+export function useVerifySmallTreeGate1() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }) => verifySmallTreeGate1(id, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['small-trees'] });
+      queryClient.invalidateQueries({ queryKey: ['small-trees-pending'] });
+      if (variables?.id) {
+        queryClient.invalidateQueries({ queryKey: ['small-tree', variables.id] });
+      }
+    },
+  });
+}
+
 export function useMergeSmallTree() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, payload }) => mergeSmallTree(id, payload),
-    onSuccess: () => {
+    onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['small-trees'] });
       queryClient.invalidateQueries({ queryKey: ['small-trees-pending'] });
+      if (variables?.id) {
+        queryClient.invalidateQueries({ queryKey: ['small-tree', variables.id] });
+      }
+    },
+  });
+}
+
+export function useCancelSmallTree() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }) => cancelSmallTree(id, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['small-trees'] });
+      queryClient.invalidateQueries({ queryKey: ['small-trees-pending'] });
+      if (variables?.id) {
+        queryClient.invalidateQueries({ queryKey: ['small-tree', variables.id] });
+      }
     },
   });
 }

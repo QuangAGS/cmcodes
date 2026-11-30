@@ -2,7 +2,7 @@
  * ============================================================================
  * PATH       : src/modules/tenants/sandboxLifecycle.service.js
  * DATETIME   : 2026-11-22T23:10:00+07:00
- * VERSION    : 1.0.0-ISO29148-UAT-IMP6-SANDBOX
+ * VERSION    : 1.0.1-ISO29148-UAT-IMP6-RECONNECT-HARDENED
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-03-BASELINE v7.1 - UAT-IMP6]:
  *   Quản lý trọn vẹn vòng đời dùng thử Sandbox 30 ngày & hậu kiểm tenant_status:
@@ -16,6 +16,9 @@
  *      - TAM_NGUNG (isSandbox: true) quá 30 ngày đệm -> NGUNG_HAN & xóa cứng dữ liệu dùng thử.
  *   4. Thao tác điều phối dành cho SYSTEM_ADMIN:
  *      - Gia hạn Sandbox (`extendTenantSandbox`) và Đóng & Dọn dữ liệu (`closeAndCleanSandboxTenant`).
+ * CHANGE LOGS:
+ * - [2026-11-27T16:18:00+07:00] Bọc withPrismaRetry chống lỗi P1017 ("Server has closed the connection")
+ *   khi worker quét định kỳ sau khoảng thời gian DB pool idle timeout.
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -23,7 +26,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { basePrisma } = require('../../lib/prisma.js');
+const { basePrisma, withPrismaRetry } = require('../../lib/prisma.js');
 const businessLogger = require('../../services/ledger.service');
 const auditService = require('../../services/audit.service');
 const { createError } = require('../../shared/errors');
@@ -296,17 +299,23 @@ async function evaluateTenantSandboxLifecycle(tenantId, options = {}) {
   if (!tenantId) return { action: 'NONE' };
   const now = options.now instanceof Date ? options.now : new Date();
 
-  const tenant = await basePrisma.tenants.findFirst({
-    where: { id: tenantId, deleted_at: null },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      status: true,
-      social_configs: true,
-      created_at: true,
-    },
-  });
+  // [2026-11-27T16:18:00+07:00] Bọc withPrismaRetry chống lỗi P1017 ("Server has closed the connection")
+  // khi worker quét định kỳ sau khoảng thời gian DB pool idle timeout.
+  const tenant = await withPrismaRetry(
+    () =>
+      basePrisma.tenants.findFirst({
+        where: { id: tenantId, deleted_at: null },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          social_configs: true,
+          created_at: true,
+        },
+      }),
+    { retries: 2, baseDelayMs: 300, label: `sandboxLifecycle.findFirst(${tenantId})` }
+  );
 
   if (!tenant) return { action: 'NOT_FOUND' };
 
@@ -489,14 +498,19 @@ async function evaluateTenantSandboxLifecycle(tenantId, options = {}) {
 }
 
 async function runSandboxLifecycleSweep(options = {}) {
-  const candidates = await basePrisma.tenants.findMany({
-    where: {
-      deleted_at: null,
-      status: { in: ['HOAT_DONG', 'TAM_NGUNG'] },
-    },
-    select: { id: true, social_configs: true },
-    take: options.batchSize || 200,
-  });
+  // Làm ấm & tự phục hồi kết nối Prisma trước khi quét danh sách Sandbox Tenants
+  const candidates = await withPrismaRetry(
+    () =>
+      basePrisma.tenants.findMany({
+        where: {
+          deleted_at: null,
+          status: { in: ['HOAT_DONG', 'TAM_NGUNG'] },
+        },
+        select: { id: true, social_configs: true },
+        take: options.batchSize || 200,
+      }),
+    { retries: 2, baseDelayMs: 300, label: 'sandboxLifecycleSweep.findMany' }
+  );
 
   const sandboxTenants = candidates.filter(
     (t) =>
