@@ -1,7 +1,7 @@
 /**
  * PATH       : src/pages/OpHubPage.jsx
- * DATETIME   : 2026-11-23T16:30:00+07:00
- * VERSION    : 1.9.0-WP-U5L-03-UNIFIED-5L-HUB
+ * DATETIME   : 2026-11-30T12:45:00+07:00
+ * VERSION    : 1.9.1-WP-U5L-03-UNIFIED-5L-HUB-CLEAN
  * DESCRIPTION: Hub /op. DU_BI / chưa đủ field → /op/base-profile.
  *              Không gọi /me/profile khi member chưa CHINH_THUC.
  *              C1: thêm mục việc «Khai năm đời» — không đổi form hồ sơ.
@@ -513,16 +513,16 @@ export default function MemberProfilePage() {
           {/* TỜ KHAI 5 ĐỜI — cùng kiểu Mục hồ sơ */}
           <MyMfoPlans declarantName={form.full_name} />
 
-          {/* [Phase 1.5 - V2.0 Mục 1] Điểm xuất phát điều hướng sang chuỗi màn hình Small Tree & Admin MFO */}
+          {/* [WP-U5L-03 - Screen Design V2.3] Điểm xuất phát Single 5L Pipeline & Adaptive Two-Gate */}
           <section className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-black text-emerald-950">
-                  Đóng góp nhánh phả đồ (Cây nhỏ)
+                  Lập &amp; Đóng góp nhánh phả đồ 5 đời
                 </h2>
                 <p className="mt-1 text-sm text-emerald-900 leading-relaxed">
-                  Soạn nhánh vợ/chồng, con cháu nối vào người thân trên sổ Họ và
-                  gửi Trưởng chi thẩm định ghép vào phả đồ chính.
+                  Soạn khung phả đồ tối đa 5 đời trực hệ từ người gốc trên sổ Họ
+                  (hoặc lô chưa gắn điểm neo khi được ủy quyền) và gửi thẩm định 2 cửa.
                 </p>
               </div>
             </div>
@@ -533,7 +533,7 @@ export default function MemberProfilePage() {
                 onClick={() => navigate('/op/mfo/plan')}
                 className="min-h-[48px] w-full rounded-2xl bg-emerald-700 px-4 py-3 text-base font-black text-white shadow-sm hover:bg-emerald-800 active:scale-[0.99] transition"
               >
-                Lập & Đóng góp nhánh phả đồ 5 đời →
+                Mở xưởng lập khung phả đồ 5 đời →
               </button>
 
               {['SYSTEM_ADMIN', 'CLAN_ADMIN', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI', 'ELDER', 'BRANCH_HEAD'].includes(

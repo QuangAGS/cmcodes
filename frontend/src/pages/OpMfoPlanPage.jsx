@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/pages/OpMfoPlanPage.jsx  
- * DATETIME   : 2026-10-30T23:15:00+07:00
- * VERSION    : 5.1.0-WP-U5L-03-REVIEW-FIX
+ * DATETIME   : 2026-11-30T13:00:00+07:00
+ * VERSION    : 5.2.1-WP-U5L-03-STRICT-GRANT-V3
  * DESCRIPTION:
  * - Vá dứt điểm Bug 19: Khôi phục nút +/- (thu/hiện con trực tiếp) trên Node Box sau khi duyệt Cửa 1 (khi mở Xưởng Cửa 2).
  * - Bổ sung hasChildren, collapsed, và onToggleChildren vào profileDisplayNodes khi isGate2 === true.
@@ -1024,6 +1024,7 @@ export function OpMfoPlanPage() {
     if (isReadOnly) return false;
     if (isUserMutatedRef.current) return true;
     if (targetMemberId) return true;
+    if (lotMode !== 'ANCHORED' && String(line0Draft.full_name || '').trim()) return true;
 
     try {
       const payload = extractCurrentPayload();
@@ -1367,7 +1368,7 @@ export function OpMfoPlanPage() {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
       <TenantHeader tenant={tenant} subtitle={isGate2 ? profileLabel : "Tạo nhánh phả hệ"} />
-      {!isGate2 && !isReadOnly && (grantInfo.canCreateUnanchored || lotMode !== 'ANCHORED' || ['CLAN_ADMIN', 'SYSTEM_ADMIN'].includes(String(user?.roleInTenant || user?.role || '').toUpperCase())) ? (
+      {!isGate2 && !isReadOnly && ((grantInfo.canCreateUnanchored && Number(grantInfo.remainingQuota || 0) > 0) || lotMode !== 'ANCHORED') ? (
         <section className="mx-3 mt-3 rounded-3xl border border-indigo-200 bg-white p-3.5 shadow-sm space-y-2.5">
           <p className="text-sm font-black text-slate-900">Điểm khởi đầu nhánh 5 đời (Line 0)</p>
           <div className="grid grid-cols-1 gap-2">
@@ -1380,7 +1381,7 @@ export function OpMfoPlanPage() {
               />
               <span>Chọn người gốc đã có trên Sổ Họ (Mặc định)</span>
             </label>
-            {(grantInfo.canCreateUnanchored || lotMode === 'UNANCHORED') && (
+            {((grantInfo.canCreateUnanchored && Number(grantInfo.remainingQuota || 0) > 0) || lotMode === 'UNANCHORED') && (
               <label className={`flex min-h-[44px] items-center gap-2.5 rounded-2xl border px-3 py-2 text-sm font-bold cursor-pointer ${lotMode === 'UNANCHORED' ? 'border-amber-500 bg-amber-50 text-amber-950' : 'border-slate-200 text-slate-700'}`}>
                 <input
                   type="radio"

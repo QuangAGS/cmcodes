@@ -1,8 +1,10 @@
 /**
  * =============================================================================
  * PATH        : frontend/src/App.jsx
- * DATETIME    : 2026-11-26T11:40:00+07:00
- * VERSION     : 3.9.4-FE-PHASE-1.5-NAV-CONNECTED
+ * DATETIME    : 2026-11-30T12:45:00+07:00
+ * VERSION     : 3.10.0-WP-U5L-03-UNIFIED-5L-ROUTES
+ * CHANGELOGS  :
+ * - 2026-11-30T12:45:00+07:00 | 3.10.0 | Hợp nhất Single 5L Pipeline: chuyển hướng toàn bộ tuyến /op/mfo/small-trees* và /op/small-trees* sang /op/mfo/plan theo SSOT V2.3.
  * DESCRIPTION : Định tuyến ứng dụng Gia Phả Số chuẩn AMEND-RP-OP-2026-02 V1.5.0
  *               & IMPL-PLAN-FE-PHASE2-V1.8-ISO29148:
  *               - AdminProtectedRoute: Thẩm định quyền theo activeContext.roleInTenant
@@ -33,10 +35,8 @@ import { ClaimMemberPage } from './features/membership/pages/ClaimMemberPage';
 import { MembershipStatusPage } from './features/membership/pages/MembershipStatusPage';
 import { ClanSetupPage } from './features/membership/pages/ClanSetupPage';
 
-// --- Entity Resolution & Small Trees integrated ---
+// --- Entity Resolution integrated (Small Trees hợp nhất về Single 5L Pipeline /op/mfo/plan) ---
 import { EntityResolutionWizardPage } from './features/mfo/entity-resolution/EntityResolutionWizardPage';
-import { SmallTreesPage } from './features/mfo/small-trees/SmallTreesPage';
-import { SmallTreeEditPage, SmallTreeEditRouteGuard } from './features/mfo/small-trees/SmallTreeEditPage';
 
 // --- Lazy pages ---
 const HomePage = lazy(() => import('./pages/HomePage.jsx'));
@@ -318,33 +318,22 @@ const AppRouter = () => {
           }
         />
 
-        {/* --- Thêm vào nhóm OP routes --- */}
+        {/* Tuyến tương thích ngược Small Trees -> hợp nhất về Single 5L Pipeline (/op/mfo/plan) */}
         <Route
           path="/op/mfo/small-trees"
-          element={
-            <OpProtectedRoute>
-              <SmallTreesPage />
-            </OpProtectedRoute>
-          }
+          element={<Navigate to="/op/mfo/plan" replace />}
         />
         <Route
-          path="/op/mfo/small-trees/:id/edit"
-          element={
-            <OpProtectedRoute>
-              <SmallTreeEditRouteGuard>
-                <SmallTreeEditPage />
-              </SmallTreeEditRouteGuard>
-            </OpProtectedRoute>
-          }
+          path="/op/mfo/small-trees/*"
+          element={<Navigate to="/op/mfo/plan" replace />}
         />
-        {/* Alias tương thích đường dẫn ngắn /op/small-trees -> /op/mfo/small-trees */}
         <Route
           path="/op/small-trees"
-          element={<Navigate to="/op/mfo/small-trees" replace />}
+          element={<Navigate to="/op/mfo/plan" replace />}
         />
         <Route
           path="/op/small-trees/*"
-          element={<Navigate to="/op/mfo/small-trees" replace />}
+          element={<Navigate to="/op/mfo/plan" replace />}
         />
         <Route
           path="/op/mfo/plans/:id/work"

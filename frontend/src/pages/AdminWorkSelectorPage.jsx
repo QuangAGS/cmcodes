@@ -59,10 +59,10 @@ const ICON_MAP = {
 /** Danh sách các nghiệp vụ MFO 2 Cửa (Phase 1.5) gắn tại màn hình Chọn công việc /admin */
 const MFO_TWO_GATE_WORK_ITEMS = [
   {
-    id: 'mfo-small-trees',
-    title: 'Thẩm định & Ghép nhánh Cây nhỏ',
+    id: 'mfo-unified-5l-plans',
+    title: 'Thẩm định & Duyệt Nhánh Phả Đồ 5 Đời (2 Cửa)',
     description:
-      'Cửa 1 (Trưởng chi/Elder xác nhận vai vế) & Cửa 2 (Admin ghép nhánh vào phả đồ chính).',
+      'Cửa 1 (Trưởng chi/Elder thẩm định thế thứ & gợi ý điểm neo) & Cửa 2 (Admin chốt neo & ghi sổ chính thức).',
     path: '/admin/mfo/plans',
     icon: 'GitBranch',
     primary: true,

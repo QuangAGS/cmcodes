@@ -2,11 +2,11 @@
  * =============================================================================
  * PATH        : src/pages/TreePage.jsx
  * DATETIME    : 2026-11-27T15:52:00+07:00
- * VERSION     : 1.2.0-WP-U5L-03-UNIFIED-5L-TREE
+ * VERSION     : 1.2.1-WP-U5L-03-UNIFIED-5L-TREE
  * DESCRIPTION : Trang hiển thị Sơ đồ Phả hệ chính thức (/tree).
  *               - Bảo toàn nguyên trạng header, tìm kiếm, nút cài đặt và ReactFlow canvas.
  *               - [Phase 1.5 - V2.0 Mục 1]: Bổ sung nút "+ Đóng góp nhánh" trên thanh công cụ
- *                 để thành viên điều hướng trực tiếp sang /op/mfo/small-trees.
+ *                 để thành viên điều hướng trực tiếp sang /op/mfo/plan.
  * CHANGELOGS  :
  * - 2026-04-07T17:40:00+07:00 | v1.0.0 | Khởi tạo TreePage.
  * - 2026-11-27T15:52:00+07:00 | v1.1.0-PHASE15-NAV-CONNECTED | Gắn nút điều hướng
@@ -50,7 +50,7 @@ const TreePage = () => {
             />
           </div>
 
-          {/* [Phase 1.5 - V2.0 Mục 1] Nút xuất phát điều hướng sang màn hình Đóng góp nhánh Cây nhỏ */}
+          {/* [WP-U5L-03] Nút xuất phát điều hướng sang Single 5L Pipeline (/op/mfo/plan) */}
           <button
             type="button"
             onClick={() => navigate('/op/mfo/plan')}
