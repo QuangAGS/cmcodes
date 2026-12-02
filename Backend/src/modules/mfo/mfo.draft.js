@@ -1,7 +1,7 @@
 /**
  * PATH       : src/modules/mfo/mfo.draft.js
- * DATETIME   : 2026-10-27T08:57:00+07:00
- * VERSION    : 2.5.0-WP-U5L-02-UNANCHORED-DRAFT
+ * DATETIME   : 2026-12-01T23:05:00+07:00
+ * VERSION    : 2.6.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - Tuân thủ Q1 (Bảo tồn nghiệp vụ cũ) & Q2 (Code Format & Chú thích đầy đủ).
  * - Bổ sung Guardrail khóa cứng API saveDraft: Chặn không cho sửa bản nháp nếu ticket_id
@@ -17,13 +17,14 @@ const { prisma, withTransaction } = require('../../lib/prisma.js');
 const { fail } = require('./mfo.payload.js');
 const { assertCanCreateUnanchoredLot } = require('./mfo.grant.js');
 const { mfoWriteBpl } = require('./mfo.ledger.js');
+const { consumeRapSeedOnce } = require('./mfo.seed.js');
 
 function actorIdOf(user) {
   return user && (user.id || user.userId);
 }
 function tenantIdOf(user) {
   // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
-  return user && (user.tenant_id || user.tenantId || null);
+  return user && (user.activeTenantId || user.tenantId || user.tenant_id || null);
 }
 
 /**
@@ -184,6 +185,27 @@ async function saveDraft({ user, body, correlationId }) {
           },
           select: { id: true, updated_at: true, expires_at: true, correlation_id: true, requester_user_id: true, tenant_id: true, target_id: true },
         });
+
+        // [UNIFIED-E2E-V2.1 Lát 2] One-Time Atomic Seed Consumption khi tạo lô đầu tiên từ RAP seed
+        const sourceCaseId = body.source_onboarding_case_id || body.sourceOnboardingCaseId || null;
+        if (sourceCaseId) {
+          const seedResult = await consumeRapSeedOnce(tx, {
+            caseId: sourceCaseId,
+            proposalId: ticket.id,
+            consumedAt: now.toISOString(),
+          });
+          if (seedResult.consumed) {
+            await tx.proposals.update({
+              where: { id: ticket.id },
+              data: {
+                payload: {
+                  ...payloadToSave,
+                  source_onboarding_case_id: sourceCaseId,
+                },
+              },
+            });
+          }
+        }
       }
 
       // Ghi Sổ cái quy trình BPL

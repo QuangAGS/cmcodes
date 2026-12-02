@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/features/mfo/api/mfoApi.js
- * DATETIME   : 2026-10-26T12:25:00+07:00
- * VERSION    : 5.2.0-WP-U5L-03-UNIFIED-5L-API
+ * DATETIME   : 2026-12-01T23:20:00+07:00
+ * VERSION    : 5.4.0-UNIFIED-E2E-V2.1
  * DESCRIPTION: Giữ toàn bộ exports; tách API trả sửa và không duyệt cửa 2.
  * RULE       : Q1 bảo tồn ngoài phạm vi; Q2 metadata và chú thích thời gian.
  */
@@ -343,4 +343,48 @@ export function getMyUnanchoredGrantStatus(params = {}) {
 /** <2026-11-29T20:25:00+07:00> Admin cấp hoặc thu hồi UNANCHORED_GRANT cho thành viên EEU */
 export function setUnanchoredGrant(body = {}) {
   return apiClient.post('/mfo/grants/unanchored', body);
+}
+
+/* =========================================================================
+ * 6. CÁC HÀM KẾ THỪA HẠT GIỐNG RAP SEED & VÒNG LẶP CỬA 1 (UNIFIED E2E V2.1)
+ * ========================================================================= */
+
+/**
+ * <2026-12-01T23:05:00+07:00>
+ * Lấy ngữ cảnh khởi tạo từ RAP seed (GET /api/mfo/plans/seed-context)
+ * và ánh xạ snake_case từ BE sang camelCase chuẩn cho FE.
+ */
+export async function getSeedContext(params = {}) {
+  const res = await apiClient.get('/mfo/plans/seed-context', { params });
+  const raw = res?.data?.data || res?.data || {};
+  const line0 = raw.line0_prefill || raw.line0Prefill || {};
+  return {
+    ok: raw.ok !== false,
+    mode: raw.mode || 'MANUAL',
+    autoPassGate1: Boolean(raw.auto_pass_gate1 ?? raw.autoPassGate1),
+    drawingDirection: raw.drawing_direction || raw.drawingDirection || 'BIDIRECTIONAL_5L',
+    line0Prefill: {
+      fullName: line0.full_name ?? line0.fullName ?? null,
+      gender: line0.gender || 'NAM',
+      birthYear: line0.birth_year ?? line0.birthYear ?? null,
+      isAlive: line0.is_alive !== undefined ? Boolean(line0.is_alive) : true,
+      lotTitle: line0.lot_title ?? line0.lotTitle ?? null,
+      sourceCitation: line0.source_citation ?? line0.sourceCitation ?? null,
+      originMemberId: line0.origin_member_id ?? line0.originMemberId ?? null,
+    },
+    sourceOnboardingCaseId: raw.source_onboarding_case_id ?? raw.sourceOnboardingCaseId ?? null,
+    seedAvailable: Boolean(raw.seed_available ?? raw.seedAvailable),
+    seedConsumed: Boolean(raw.seed_consumed ?? raw.seedConsumed),
+    reason: raw.reason || null,
+  };
+}
+
+/**
+ * <2026-12-01T23:20:00+07:00>
+ * Cửa 2 trả lô MFO về hàng đợi thẩm định Cửa 1 (POST /api/mfo/plans/:id/result/return-to-gate1)
+ * khi chưa chốt được điểm neo, giữ nguyên proposed_anchor_member_id (Dotted Box).
+ */
+export async function returnToGate1(id, body = {}) {
+  const res = await apiClient.post(`/mfo/plans/${id}/result/return-to-gate1`, body);
+  return res?.data || res;
 }

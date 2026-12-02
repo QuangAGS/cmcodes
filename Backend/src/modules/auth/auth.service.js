@@ -1,26 +1,20 @@
 /**
  * PATH       : src/modules/auth/auth.service.js
- * DATETIME   : 2026-11-23T15:50:00+07:00
- * VERSION    : 20.14.0-ISO29148-UAT-BUG12
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 20.15.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
- * - [AMEND-RP-OP-2026-02 V1.5.0] Lát 0 + Lát 3 Multi-Home SSOT:
- *   + Lát 0 (C2 & C2-S): registerUser tạo users (CHO_DUYET) + onboarding_cases.metadata trong 1 TX atomic;
- *     processUserApproval tạo/nối member CHINH_THUC + user_member_links (DA_DUYET, is_default = true),
- *     tuyệt đối không tạo DU_BI và không ghi users.member_id; loginUser trả 423 kèm caseMetadata và 403 hard-lock.
- *   + Lát 3 (C1 & C1-S Multi-Home): getAvailableClans hợp nhất user_member_links với hồ sơ C1/C1-S chờ duyệt;
- *     switchContext hỗ trợ chuyển ngữ cảnh sang dòng họ B đang CHO_DUYET/TU_CHOI;
- *     queryReviewableUsers hiển thị hồ sơ C1/C1-S; processUserApproval & returnForRevision ủy quyền
- *     xử lý C1/C1-S sang membershipService (link DA_DUYET, is_default = false, giữ nguyên họ gốc A).
- *   + UAT Bug 2.1: queryReviewableUsers truy vấn is_clan, child_type và marriages trên members để
- *     xác định chính xác tư cách Nội tộc/Ngoại tộc và vai vế CON_RE / CON_DAU / CON_DE.
+ * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
+ *   + registerUser & submitRegistrationRevision: Đóng gói và lưu trữ SSOT `rap_seed`
+ *     (`rap_version: "2.1"`, `sp_core`, `sp_extended`, `needs_unanchored_grant`) vào `onboarding_cases.metadata.rap_seed`.
+ *   + queryReviewableUsers: Đánh giá điểm trùng đa tín hiệu (`dedupCheck`) và trả kèm `rapSeed` cho UI duyệt.
+ *   + processUserApproval: Chặn HTTP 422 (`DEDUP_CONFIRMATION_REQUIRED`) nếu `dedupScore >= 75` mà thiếu
+ *     `confirmDistinctPerson = true`; bọc toàn bộ duyệt `DA_DUYET`, cấp `UNANCHORED_GRANT` (Pre-checked Grant)
+ *     và ghi `source_onboarding_case_id` vào `user_member_links.metadata` trong 1 DB Transaction ACID.
+ * - [AMEND-RP-OP-2026-02 V1.5.0] Lát 0 + Lát 3 Multi-Home SSOT.
  * ============================================================================
  * CHANGELOGS:
- * - 2026-11-12T11:30:00+07:00 (v20.8.0-MULTIHOME-AMEND02-V15-LAT0-ATOMIC): Hoàn thiện Lát 0 Phương án A.
- * - 2026-11-13T10:30:00+07:00 (v20.9.1-MULTIHOME-AMEND02-V15-LAT3): Bổ sung hỗ trợ Multi-Home C1 / C1-S.
- * - 2026-11-13T16:30:00+07:00 (v20.9.2-MULTIHOME-UAT-BUG2-RELATIONSHIP): Select child_type trên members.
- * - 2026-11-13T17:15:00+07:00 (v20.9.3-MULTIHOME-UAT-BUG2-ISCLAN-MARRIAGE):
- *   + Bổ sung resolveMemberClanRelation (is_clan + child_type + marriages) trong queryReviewableUsers
- *     để không hiển thị nhầm CON_DE khi thành viên ngoại tộc (is_clan = false) mang default DB.
+ * - 2026-11-23 (20.14.0): UAT Bug 12 shared address.
+ * - 2026-12-01 (20.15.0): Triển khai Lát 1 (RAP Seed SSOT, Deduplication >= 75 gate, Pre-checked Grant).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -62,6 +56,13 @@ const {
   computeSandboxLifecycleInfo,
 } = require('../tenants/sandboxLifecycle.service');
 const { upsertAddress } = require('../profile/profile.service.js');
+const {
+  evaluateMemberDuplication,
+  assertNoUnconfirmedDuplicate,
+} = require('../onboarding/deduplication.service');
+const { buildRapSeedPayload } = require('../onboarding/rapSeed.helper');
+const { setUnanchoredGrant } = require('../mfo/mfo.grant');
+const { membershipLinkService } = require('../membership/membershipLink.service');
 
 const VALID_MEMBER_GENDERS = new Set(['NAM', 'NU', 'KHAC']);
 const VALID_MEMBER_ROLES = new Set([
@@ -82,9 +83,6 @@ const VALID_MEMBER_CHILD_TYPES = new Set([
   'KHAC',
 ]);
 
-/**
- * Helper hash cho password reset session security.
- */
 const hashResetSecret = (value) => {
   return crypto
     .createHash('sha256')
@@ -92,10 +90,6 @@ const hashResetSecret = (value) => {
     .digest('hex');
 };
 
-/**
- * Helper tính toán thời hạn sống (expiresIn) của Token mới khi switch context.
- * Kế thừa exp của token gốc, trần tối đa 12h, tối thiểu 60s, fallback 8h.
- */
 function resolveSwitchExpiresIn(authHeader) {
   const raw = (authHeader || '').replace(/^Bearer\s+/i, '').trim();
   const decoded = raw ? jwt.decode(raw) : null;
@@ -108,9 +102,6 @@ function resolveSwitchExpiresIn(authHeader) {
   return 8 * 3600;
 }
 
-/**
- * Chuẩn hóa payload đăng ký (21 trường / claimed_member_id) từ request đầu vào.
- */
 function normalizeIncomingRegistrationProfile(payload, logIdentifier) {
   const { registration_profile, ...userData } = payload || {};
   if (registration_profile && typeof registration_profile === 'object') {
@@ -178,16 +169,25 @@ function normalizeIncomingRegistrationProfile(payload, logIdentifier) {
       userData.agreed_clan_rules_version != null
         ? Number(userData.agreed_clan_rules_version)
         : undefined,
+    anchor_discovery_status: userData.anchor_discovery_status || undefined,
+    needs_unanchored_grant:
+      userData.needs_unanchored_grant !== undefined
+        ? Boolean(userData.needs_unanchored_grant)
+        : undefined,
+    suggested_lot_title: userData.suggested_lot_title || undefined,
+    source_citation: userData.source_citation || undefined,
+    rap_scope: userData.rap_scope || undefined,
+    sp_core:
+      userData.sp_core && typeof userData.sp_core === 'object'
+        ? userData.sp_core
+        : undefined,
+    sp_extended:
+      userData.sp_extended && typeof userData.sp_extended === 'object'
+        ? userData.sp_extended
+        : undefined,
   });
 }
 
-/**
- * Tổng hợp ghi chú phả hệ từ 21 trường để không thất lạc thông tin tiền nhân / địa chỉ khi tạo member chính thức.
- */
-/**
- * Suy diễn tư cách Nội tộc / Ngoại tộc (is_clan) và vai vế (child_type) từ members + marriages.
- * Khắc phục trường hợp schema.prisma đặt @default(CON_DE) cho thành viên ngoại tộc (is_clan = false).
- */
 function resolveMemberClanRelation(member) {
   if (!member) {
     return { isClan: null, childType: null };
@@ -302,9 +302,6 @@ const authService = {
     return { isLocked: false };
   },
 
-  /**
-   * Tiến trình xác thực đăng nhập + Assert Order + Multi-Home Context Token (V1.5.0).
-   */
   loginUser: async (identifier, password, extraData) => {
     const rawId = String(identifier || '').trim();
     const normalizedLoginPhone =
@@ -317,7 +314,6 @@ const authService = {
         : []),
     ];
 
-    // ─── Bước 0: Tìm user kèm danh sách liên kết user_member_links ───
     const user = await basePrisma.users.findFirst({
       where: {
         OR: loginOrClauses,
@@ -361,7 +357,6 @@ const authService = {
       throw error;
     }
 
-    // ─── Bước 1: Kiểm tra mật khẩu ───────────────────────────────────
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       const error = new Error('Thông tin tài khoản đăng nhập hoặc mật khẩu không chính xác.');
@@ -370,7 +365,6 @@ const authService = {
       throw error;
     }
 
-    // ─── Bước 2: Kiểm tra trạng thái an ninh / Khóa tài khoản ─────────
     const lockInfo = await authService.checkLockStatus(user);
     if (lockInfo.isLocked) {
       const error = new Error(
@@ -387,7 +381,6 @@ const authService = {
       throw error;
     }
 
-    // 2b. Lifecycle — CHO_DUYET (423 kèm trọn vẹn caseMetadata cho vòng lặp sửa đổi)
     const draftLink = user.user_member_links?.find((l) => l.status === 'DRAFT');
     const isSandboxAllowed = Boolean(draftLink);
 
@@ -468,7 +461,6 @@ const authService = {
       throw error;
     }
 
-    // 2c. Hard-lock (403 ACCOUNT_PERMANENTLY_REJECTED) vs Soft reject / Disabled (403)
     if (user.status === 'TU_CHOI') {
       let isFinalRejection = false;
       try {
@@ -518,7 +510,6 @@ const authService = {
       throw error;
     }
 
-    // ─── Bước 3: Kiểm tra trạng thái dòng họ (Tenant status) ─────────
     const activeLink =
       user.user_member_links?.find((l) => l.is_default && l.status === 'DA_DUYET') ||
       user.user_member_links?.find((l) => l.status === 'DA_DUYET') ||
@@ -550,7 +541,6 @@ const authService = {
       }
     }
 
-    // ─── Bước 4: Cấp Context Token (100% SSOT từ user_member_links) ───
     const secret = process.env.JWT_SECRET || securityConfig.JWT_SECRET;
     if (!secret) {
       throw new Error('Cấu hình thiếu JWT_SECRET tại tệp môi trường .env.');
@@ -603,7 +593,6 @@ const authService = {
       };
     }
 
-    // Tuyệt đối KHÔNG fallback sang user.member_id; SSOT duy nhất là activeLink
     // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
     const activeTenantId = activeLink ? activeLink.tenant_id : (user.tenant_id || null);
     const activeMemberId = activeLink ? activeLink.member_id : null;
@@ -714,9 +703,6 @@ const authService = {
     };
   },
 
-  /**
-   * Lấy danh sách dòng họ liên kết của user (Multi-Home).
-   */
   getAvailableClans: async (userId) => {
     const [links, pendingCases] = await Promise.all([
       basePrisma.user_member_links.findMany({
@@ -845,12 +831,6 @@ const authService = {
     );
   },
 
-  /**
-   * Đăng ký tài khoản mới (Luồng C2 & C2-S theo AMEND-RP-OP-2026-02 V1.5.0).
-   * - Chỉ tạo định danh trên bảng users (status = 'CHO_DUYET').
-   * - Không tạo members DU_BI, không ghi users.member_id, không rải phả hệ vào users.temp_*.
-   * - Toàn bộ registration_profile (21 trường / claimed_member_id) lưu vào onboarding_cases.metadata.
-   */
   registerUser: async (payload, extraData = {}) => {
     if (payload.isRevision === true) {
       return authService.submitRegistrationRevision(payload, extraData);
@@ -907,7 +887,6 @@ const authService = {
           const shortId = crypto.randomBytes(4).toString('hex');
           const technicalName = `${tenantSlug}_${shortId}`;
 
-          // Chỉ ghi trường định danh an ninh vào users; tuyệt đối không tạo member / không rải temp_*
           const newUser = await tx.users.create({
             data: {
               name: technicalName,
@@ -929,21 +908,29 @@ const authService = {
               phone: newUser.phone,
               status: newUser.status,
               role: newUser.role,
+              // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
               tenant_id: newUser.tenant_id,
             },
             rawUserData: userData,
             isNewClan,
           });
 
-          // [AMEND-02 V1.5.0] Đưa việc tạo onboarding_cases vào trong transaction để tránh sinh user mồ côi
           const C = incomingCorrelationId || crypto.randomUUID();
           const caseType = isNewClan ? 'CLAN_SETUP' : 'MEMBER_JOIN';
           const registrationType = isNewClan ? 'NEW_CLAN' : 'JOIN_CLAN';
-          
+
+          // [UNIFIED-E2E-V2.1 Lát 1] Đóng gói SSOT rap_seed vào onboarding_cases.metadata
+          const rapSeed = buildRapSeedPayload({
+            isClanSetup: Boolean(isNewClan),
+            rawPayload: payload,
+            validatedProfile,
+          });
+
           const caseMetadataPayload = {
             source: 'REGISTER',
             registrationType,
             registration_profile: validatedProfile,
+            rap_seed: rapSeed,
           };
 
           const newCase = await tx.onboarding_cases.create({
@@ -1004,7 +991,6 @@ const authService = {
         failure_reason: 'REGISTER_SUCCESS',
       });
 
-      // 2) BPL & Audit trong withTransaction
       try {
         const { withTransaction } = require('../../lib/prisma.js');
 
@@ -1115,7 +1101,6 @@ const authService = {
         console.error('[REGISTER_LEDGER][TX_WRAPPER_ERROR]', ledgerTxErr.message || ledgerTxErr);
       }
 
-      // 3) Notification Silent Emit
       try {
         const { runWithTenantContext } = require('../../lib/prisma.js');
 
@@ -1746,10 +1731,6 @@ const authService = {
     }
   },
 
-  /**
-   * Danh sách hồ sơ cho cổng Admin (/admin/approval).
-   * Đọc trọn vẹn 21 trường và claimed_member_id từ onboarding_cases.metadata.
-   */
   queryReviewableUsers: async (filters, actorRole, actorTenantId) => {
     try {
       const {
@@ -1855,9 +1836,8 @@ const authService = {
             rawCaseMeta.registration_profile &&
             typeof rawCaseMeta.registration_profile === 'object'
               ? rawCaseMeta.registration_profile
-              : rawCaseMeta; // Fallback to raw meta if directly stored
+              : rawCaseMeta;
 
-          // 1. Kiểm tra liên kết thực tế trên user_member_links (SSOT)
           // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           const activeLink = user.tenant_id
             ? await basePrisma.user_member_links.findFirst({
@@ -1871,7 +1851,6 @@ const authService = {
               })
             : null;
 
-          // 2. Nạp thông tin Member (từ link đã duyệt hoặc từ claimed_member_id đang xin nhận)
           const memberIdToInspect =
             activeLink?.member_id || profile.claimed_member_id || null;
 
@@ -1938,7 +1917,6 @@ const authService = {
           const isFinalRejection =
             user.status === 'TU_CHOI' && rawCaseMeta.is_final_rejection === true;
 
-          // Phân loại nhãn nghiệp vụ theo V1.5.0 Mục 7
           const isClanSetup =
             openCase?.case_type === 'CLAN_SETUP' || user.role === 'CLAN_ADMIN';
           const claimCategory = isClanSetup
@@ -1968,6 +1946,21 @@ const authService = {
             user.temp_relationship ||
             'CON_DE';
 
+          // [UNIFIED-E2E-V2.1 Lát 1] Chấm điểm trùng đa tín hiệu cho hồ sơ chờ duyệt
+          const dedupCheck =
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
+            user.status === 'CHO_DUYET' && !isClanSetup && !profile.claimed_member_id && user.tenant_id
+              ? await evaluateMemberDuplication(basePrisma, {
+                  // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
+                  tenantId: user.tenant_id,
+                  profile: {
+                    ...profile,
+                    sp_core: rawCaseMeta.rap_seed?.sp_core,
+                    sp_extended: rawCaseMeta.rap_seed?.sp_extended,
+                  },
+                })
+              : { maxScore: 0, requiresConfirmation: false, candidates: [] };
+
           return {
             id: user.id,
             name: user.name,
@@ -1982,6 +1975,8 @@ const authService = {
             caseStatus: openCase?.status || null,
             reviewNote: openCase?.review_note || null,
             caseMetadata: rawCaseMeta,
+            rapSeed: rawCaseMeta.rap_seed || null,
+            dedupCheck,
             agreedRules: {
               agreed: Boolean(openCase?.agreed_at || profile.agreed_rules),
               agreedAt: openCase?.agreed_at || null,
@@ -2050,7 +2045,6 @@ const authService = {
         })
       );
 
-      // Bổ sung hồ sơ Multi-Home C1 / C1-S (user đã DA_DUYET ở họ gốc, nộp đơn sang họ B hoặc lập họ B)
       const c1CaseWhere = {
         deleted_at: null,
         process_kind: 'REGISTER',
@@ -2188,6 +2182,18 @@ const authService = {
             rawCaseMeta.link_type ||
             'CON_DE';
 
+          const dedupCheck =
+            mappedStatus === 'CHO_DUYET' && !isClanSetup && !profile.claimed_member_id && c.tenant_id
+              ? await evaluateMemberDuplication(basePrisma, {
+                  tenantId: c.tenant_id,
+                  profile: {
+                    ...profile,
+                    sp_core: rawCaseMeta.rap_seed?.sp_core,
+                    sp_extended: rawCaseMeta.rap_seed?.sp_extended,
+                  },
+                })
+              : { maxScore: 0, requiresConfirmation: false, candidates: [] };
+
           return {
             id: u.id,
             caseId: c.id,
@@ -2204,6 +2210,8 @@ const authService = {
             caseStatus: c.status,
             reviewNote: c.review_note || null,
             caseMetadata: rawCaseMeta,
+            rapSeed: rawCaseMeta.rap_seed || null,
+            dedupCheck,
             agreedRules: {
               agreed: Boolean(c.agreed_at || profile.agreed_rules),
               agreedAt: c.agreed_at || null,
@@ -2283,15 +2291,6 @@ const authService = {
     }
   },
 
-  /**
-   * Duyệt hồ sơ đăng ký (Phương án A - AMEND-RP-OP-2026-02 V1.5.0):
-   * - Đọc registration_profile từ onboarding_cases.metadata.
-   * - Case 1 (Claim EM): Kiểm tra EM chính thức & chưa có chủ, gắn user_member_links -> EM.
-   * - Case 2 (No EM - 21 trường) & C2-S (CLAN_SETUP): Tạo member status = 'CHINH_THUC' từ metadata,
-   *   tạo user_member_links (DA_DUYET, is_default = true).
-   * - Tuyệt đối KHÔNG tạo DU_BI, KHÔNG ghi users.member_id.
-   * - Giữ role_in_tenant = 'CLAN_ADMIN' và kích hoạt tenant sang HOAT_DONG (kèm cờ isSandbox = true) cho C2-S.
-   */
   processUserApproval: async (payload) => {
     const {
       userId,
@@ -2306,6 +2305,10 @@ const authService = {
       correlationId: correlationIdCamel,
       isFinalRejection,
       targetMemberId,
+      confirmDistinctPerson,
+      grantUnanchored,
+      grantMaxOpenLots,
+      grantDurationDays,
     } = payload;
 
     const finalRejection =
@@ -2327,7 +2330,6 @@ const authService = {
       throw new Error('Không tìm thấy tài khoản yêu cầu phê duyệt.');
     }
 
-    // Lát 3 (Multi-Home C1 / C1-S): User đã DA_DUYET ở họ gốc A -> ủy quyền sang membershipService.approveMultiHomeCase
     if (sourceUser.status === 'DA_DUYET') {
       const targetMultiHomeCase = await basePrisma.onboarding_cases.findFirst({
         where: {
@@ -2365,6 +2367,10 @@ const authService = {
           actorStatus,
           isFinalRejection: finalRejection,
           targetMemberId: targetMemberId || null,
+          confirmDistinctPerson: confirmDistinctPerson === true,
+          grantUnanchored,
+          grantMaxOpenLots,
+          grantDurationDays,
           correlationId: correlation_id || correlationIdCamel || null,
         });
       }
@@ -2441,7 +2447,6 @@ const authService = {
           throw new Error('Không tìm thấy tài khoản yêu cầu phê duyệt.');
         }
 
-        // Nạp hồ sơ onboarding_cases (process_kind = REGISTER) để hỗ trợ cả C2/C2-S và Multi-Home C1/C1-S
         const openCase = await tx.onboarding_cases.findFirst({
           where: {
             ...(explicitCaseId ? { id: explicitCaseId } : {}),
@@ -2484,6 +2489,7 @@ const authService = {
           throw new Error('DENIED');
         }
 
+        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
         const effectiveTargetTenantId = openCase?.tenant_id || targetUser.tenant_id;
         const effectiveTargetTenant = effectiveTargetTenantId
           ? await tx.tenants.findUnique({
@@ -2522,6 +2528,7 @@ const authService = {
 
         let resolvedMemberId = null;
         let createdNewMember = false;
+        let grantedUnanchoredAccess = false;
 
         if (newStatus === 'DA_DUYET') {
           if (!effectiveTargetTenantId) {
@@ -2533,8 +2540,20 @@ const authService = {
           const claimedMemberId =
             targetMemberId || profile.claimed_member_id || null;
 
+          // [UNIFIED-E2E-V2.1 Lát 1] Chặn cứng HTTP 422 nếu trùng >= 75 điểm mà thiếu confirmDistinctPerson
+          await assertNoUnconfirmedDuplicate(tx, {
+            tenantId: effectiveTargetTenantId,
+            profile: {
+              ...profile,
+              sp_core: caseMeta.rap_seed?.sp_core,
+              sp_extended: caseMeta.rap_seed?.sp_extended,
+            },
+            claimedMemberId,
+            isClanSetup,
+            confirmDistinctPerson: confirmDistinctPerson === true,
+          });
+
           if (claimedMemberId && !isClanSetup) {
-            // ── CASE 1: CLAIM EM (Nối với thành viên CHINH_THUC đã có trên cây) ──
             const existingEm = await tx.members.findFirst({
               where: {
                 id: claimedMemberId,
@@ -2553,7 +2572,6 @@ const authService = {
               throw err;
             }
 
-            // Chặn tranh chấp: 1 EM chỉ có tối đa 1 liên kết DA_DUYET trong cùng dòng họ
             const existingActiveOwner = await tx.user_member_links.findFirst({
               where: {
                 tenant_id: effectiveTargetTenantId,
@@ -2576,7 +2594,6 @@ const authService = {
 
             resolvedMemberId = existingEm.id;
           } else {
-            // ── CASE 2 (No EM - 21 trường) & C2-S / C1-S (Founder dòng họ mới) ──
             const memberGender = VALID_MEMBER_GENDERS.has(profile.gender)
               ? profile.gender
               : 'NAM';
@@ -2639,7 +2656,6 @@ const authService = {
             resolvedMemberId = newMember.id;
             createdNewMember = true;
 
-            // [UAT-Bug 12] Vật chất hóa & dùng chung bản ghi addresses trong tenant mới
             try {
               let resAddrId = null;
               let originAddrId = null;
@@ -2713,7 +2729,7 @@ const authService = {
             );
           }
 
-          // Tạo / Cập nhật bản ghi SSOT user_member_links
+          // Tạo / Cập nhật bản ghi SSOT user_member_links + ghi source_onboarding_case_id
           const assignedRoleInTenant = isClanSetup ? 'CLAN_ADMIN' : 'USER';
           const resolvedLinkType =
             caseMeta.link_type ||
@@ -2738,41 +2754,48 @@ const authService = {
             select: { id: true, is_default: true },
           });
 
-          if (existingTenantLink) {
-            await tx.user_member_links.update({
-              where: { id: existingTenantLink.id },
-              data: {
-                member_id: resolvedMemberId,
-                status: 'DA_DUYET',
-                role_in_tenant: assignedRoleInTenant,
-                is_default: isMultiHomeCase
-                  ? false
-                  : existingTenantLink.is_default || !existingDefaultLink,
-                approved_by: actorId,
-                approved_at: new Date(),
-                changed_by: actorId,
-              },
+          const resolvedIsDefault = isMultiHomeCase
+            ? false
+            : existingTenantLink
+              ? existingTenantLink.is_default || !existingDefaultLink
+              : !existingDefaultLink;
+
+          await membershipLinkService.upsertLink(tx, {
+            userId,
+            tenantId: effectiveTargetTenantId,
+            memberId: resolvedMemberId,
+            linkType: resolvedLinkType,
+            roleInTenant: assignedRoleInTenant,
+            isDefault: resolvedIsDefault,
+            approvedBy: actorId,
+            sourceOnboardingCaseId: openCase?.id || null,
+          });
+
+          // [UNIFIED-E2E-V2.1 Lát 1] Cấp UNANCHORED_GRANT trong cùng DB Transaction nếu Admin chấp thuận
+          const seedWantsGrant = Boolean(caseMeta.rap_seed?.needs_unanchored_grant);
+          const shouldGrantUnanchored =
+            !isClanSetup &&
+            !claimedMemberId &&
+            (grantUnanchored !== undefined
+              ? Boolean(grantUnanchored)
+              : seedWantsGrant);
+
+          if (shouldGrantUnanchored) {
+            await setUnanchoredGrant({
+              actor: { id: actorId, role },
+              tenantId: effectiveTargetTenantId,
+              targetUserId: userId,
+              enabled: true,
+              maxOpenLots: grantMaxOpenLots ?? null,
+              durationDays: grantDurationDays ?? null,
+              reason: `Cấp tự động khi duyệt RAP (${finalReason})`,
+              correlationId: C,
+              db: tx,
             });
-          } else {
-            await tx.user_member_links.create({
-              data: {
-                user_id: userId,
-                tenant_id: effectiveTargetTenantId,
-                member_id: resolvedMemberId,
-                link_type: resolvedLinkType,
-                status: 'DA_DUYET',
-                role_in_tenant: assignedRoleInTenant,
-                is_default: isMultiHomeCase ? false : !existingDefaultLink,
-                approved_by: actorId,
-                approved_at: new Date(),
-                changed_by: actorId,
-              },
-            });
+            grantedUnanchoredAccess = true;
           }
         }
 
-        // Chỉ cập nhật users nếu là luồng C2 / C2-S (users.status === 'CHO_DUYET').
-        // Với Multi-Home C1 / C1-S: giữ nguyên users.status = DA_DUYET và role ở họ gốc A!
         const nextUserRole = isMultiHomeCase
           ? targetUser.role
           : newStatus === 'DA_DUYET'
@@ -2796,7 +2819,6 @@ const authService = {
           });
         }
 
-        // Cập nhật trạng thái Tenant nếu là luồng C2-S hoặc C1-S (CLAN_SETUP)
         let updatedTenantData = null;
         if (
           effectiveTargetTenant &&
@@ -2885,7 +2907,6 @@ const authService = {
           });
         }
 
-        // Cập nhật trạng thái onboarding_cases
         let affectedCaseId = null;
         let caseStatusAfter = null;
 
@@ -2944,6 +2965,7 @@ const authService = {
             process_type: 'USER_APPROVAL',
             actor_type: 'USER',
             actor_id: actorId,
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             tenant_id: targetUser.tenant_id,
             process_status: 'SUCCESS',
             context: {
@@ -2967,6 +2989,7 @@ const authService = {
               approved_role: isClanSetup ? 'CLAN_ADMIN' : 'USER',
               resolved_member_id: resolvedMemberId,
               created_new_member: createdNewMember,
+              granted_unanchored_access: grantedUnanchoredAccess,
               case_id: affectedCaseId,
               case_status_after: caseStatusAfter,
             },
@@ -2982,6 +3005,7 @@ const authService = {
           { status: newStatus, role: nextUserRole },
           actorId,
           finalReason,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           targetUser.tenant_id,
           C,
           tx
@@ -2991,11 +3015,13 @@ const authService = {
           await auditService.logAction(
             'CAP_NHAT',
             'tenants',
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             targetUser.tenant_id,
             { status: targetUser.tenants?.status || null },
             { status: updatedTenantData.status },
             actorId,
             finalReason,
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             targetUser.tenant_id,
             C,
             tx
@@ -3007,6 +3033,7 @@ const authService = {
           status: newStatus,
           role: nextUserRole,
           linkedMemberId: resolvedMemberId,
+          grantedUnanchoredAccess,
         };
       },
       { maxWait: 5000, timeout: 15000 }
@@ -3036,6 +3063,7 @@ const authService = {
           approved_role: resultUser.role || 'USER',
           approver_note: adminNote,
           attempt_no: currentAttemptNo,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           tenant_id: resultUser.tenant_id,
           member_id: resultUser.linkedMemberId || null,
         };
@@ -3046,12 +3074,14 @@ const authService = {
           reason: adminNote,
           approver_note: adminNote,
           attempt_no: currentAttemptNo,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           tenant_id: resultUser.tenant_id,
         };
       }
 
       const notificationPayload = notificationBuilder.build({
         user_id: resultUser.id,
+        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
         tenant_id: resultUser.tenant_id,
         correlation_id: C,
         event_type: eventType,
@@ -3071,6 +3101,7 @@ const authService = {
       await basePrisma.notifications.create({
         data: {
           ...notificationPayload,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           tenant_id: resultUser.tenant_id,
           changed_by: actorId,
         },
@@ -3150,6 +3181,7 @@ const authService = {
         if (targetUser.role === 'CLAN_ADMIN' && role !== 'SYSTEM_ADMIN') {
           throw new Error('DENIED');
         }
+        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
         if (role !== 'SYSTEM_ADMIN' && targetUser.tenant_id !== actorTenantId) {
           throw new Error('DENIED');
         }
@@ -3202,8 +3234,10 @@ const authService = {
           },
         });
 
+        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
         if (targetUser.role === 'CLAN_ADMIN' && targetUser.tenant_id) {
           const tenantRow = await tx.tenants.findUnique({
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             where: { id: targetUser.tenant_id },
             select: { id: true, status: true },
           });
@@ -3226,6 +3260,7 @@ const authService = {
                 { status: 'CHO_DUYET' },
                 actorId,
                 finalReason,
+                // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
                 targetUser.tenant_id,
                 C,
                 tx
@@ -3253,6 +3288,7 @@ const authService = {
             process_kind: 'REGISTER',
             status: 'NEEDS_REVISION',
             user_id: userId,
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             tenant_id: targetUser.tenant_id,
             submitted_at: new Date(),
             reviewed_by: actorId,
@@ -3272,6 +3308,7 @@ const authService = {
             process_type: 'USER_APPROVAL',
             actor_type: 'USER',
             actor_id: actorId,
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             tenant_id: targetUser.tenant_id,
             process_status: 'SUCCESS',
             context: {
@@ -3299,6 +3336,7 @@ const authService = {
           { status: 'CHO_DUYET' },
           actorId,
           finalReason,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           targetUser.tenant_id,
           C,
           tx
@@ -3321,6 +3359,7 @@ const authService = {
           userId: result.id,
           correlationId: C,
           metadata: {
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             tenantId: result.tenant_id,
             status: 'CHO_DUYET',
             caseId: result.newCaseId,
@@ -3406,6 +3445,7 @@ const authService = {
         if (targetUser.role === 'CLAN_ADMIN' && role !== 'SYSTEM_ADMIN') {
           throw new Error('DENIED');
         }
+        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
         if (role !== 'SYSTEM_ADMIN' && targetUser.tenant_id !== actorTenantId) {
           throw new Error('DENIED');
         }
@@ -3459,8 +3499,10 @@ const authService = {
           },
         });
 
+        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
         if (targetUser.role === 'CLAN_ADMIN' && targetUser.tenant_id) {
           const tenantRow = await tx.tenants.findUnique({
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             where: { id: targetUser.tenant_id },
             select: { id: true, status: true },
           });
@@ -3482,6 +3524,7 @@ const authService = {
             process_type: 'USER_APPROVAL',
             actor_type: 'USER',
             actor_id: actorId,
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             tenant_id: targetUser.tenant_id,
             process_status: 'SUCCESS',
             context: {
@@ -3510,6 +3553,7 @@ const authService = {
           { is_final_rejection: true, final_note: finalReason },
           actorId,
           finalReason,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           targetUser.tenant_id,
           C,
           tx
@@ -3561,7 +3605,6 @@ const authService = {
       throw new Error('Không tìm thấy tài khoản.');
     }
 
-    // Lát 3 (Multi-Home C1 / C1-S): User đã DA_DUYET ở họ gốc A -> ủy quyền sang membershipService.returnMultiHomeForRevision
     if (sourceUser.status === 'DA_DUYET') {
       const targetMultiHomeCase = await basePrisma.onboarding_cases.findFirst({
         where: {
@@ -3646,6 +3689,7 @@ const authService = {
         if (targetUser.role === 'CLAN_ADMIN' && role !== 'SYSTEM_ADMIN') {
           throw new Error('DENIED');
         }
+        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
         if (role !== 'SYSTEM_ADMIN' && targetUser.tenant_id !== actorTenantId) {
           throw new Error('DENIED');
         }
@@ -3706,6 +3750,7 @@ const authService = {
             process_type: 'USER_APPROVAL',
             actor_type: 'USER',
             actor_id: actorId,
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             tenant_id: targetUser.tenant_id,
             process_status: 'SUCCESS',
             context: {
@@ -3734,6 +3779,7 @@ const authService = {
           { status: 'CHO_DUYET', review_note: finalReason },
           actorId,
           finalReason,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           targetUser.tenant_id,
           C,
           tx
@@ -3757,6 +3803,7 @@ const authService = {
           userId: result.id,
           correlationId: C,
           metadata: {
+            // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
             tenantId: result.tenant_id,
             caseId: result.caseId,
             action: 'RETURN_FOR_REVISION',
@@ -3776,10 +3823,6 @@ const authService = {
     return result;
   },
 
-  /**
-   * Nộp lại hồ sơ bổ sung (Luồng C2 qua cổng 423 -> revision-notice -> RegisterForm).
-   * Lưu registration_profile 21 trường trực tiếp vào onboarding_cases.metadata (không rải lên users).
-   */
   submitRegistrationRevision: async (payload, extraData = {}) => {
     const {
       phone,
@@ -3966,12 +4009,21 @@ const authService = {
             ? openCase.metadata
             : {};
 
+        // [UNIFIED-E2E-V2.1 Lát 1] Cập nhật rap_seed đồng bộ khi bổ sung hồ sơ
+        const updatedRapSeed = buildRapSeedPayload({
+          isClanSetup: openCase.case_type === 'CLAN_SETUP',
+          rawPayload: payload,
+          validatedProfile: cleanProfile,
+          existingRapSeed: currentMeta.rap_seed || null,
+        });
+
         const updatedOpenCase = await tx.onboarding_cases.update({
           where: { id: caseId },
           data: {
             metadata: {
               ...currentMeta,
               registration_profile: cleanProfile,
+              rap_seed: updatedRapSeed,
               revised_at: new Date().toISOString(),
             },
             changed_by: user.id,
@@ -4066,6 +4118,7 @@ const authService = {
 
     return {
       userId: updated.id,
+      // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
       tenantId: updated.tenant_id,
       status: updated.status,
       caseId: updated.caseId,
@@ -4073,9 +4126,6 @@ const authService = {
     };
   },
 
-  /**
-   * Đồng bộ users.status dựa trên user_member_links.
-   */
   syncUserStatusWithLinks: async (userId, tx = basePrisma) => {
     const activeLink = await tx.user_member_links.findFirst({
       where: {
@@ -4102,9 +4152,6 @@ const authService = {
     return targetStatus;
   },
 
-  /**
-   * Chuyển đổi ngữ cảnh dòng họ (Multi-Home Switch Context).
-   */
   switchContext: async (userId, targetTenantId, currentAuthHeader = null) => {
     if (!targetTenantId) {
       const error = new Error('Thiếu mã định danh dòng họ (targetTenantId).');
@@ -4146,7 +4193,6 @@ const authService = {
     });
 
     if (!link) {
-      // Kiểm tra hồ sơ Multi-Home C1 / C1-S đang chờ duyệt hoặc bị từ chối cho dòng họ đích
       const pendingCase = await basePrisma.onboarding_cases.findFirst({
         where: {
           user_id: userId,

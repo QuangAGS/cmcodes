@@ -1,24 +1,19 @@
 /**
  * ============================================================================
  * PATH       : src/modules/membership/membership.controller.js
- * DATETIME   : 2026-11-19T09:54:00+07:00
- * VERSION    : 1.3.0-AMEND-RP-OP-2026-03-SPRINT2
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 1.4.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - HTTP Controller cho phân hệ Multi-Home C1 (/membership/cases) & C1-S (/membership/clan-setup),
  *   bao gồm kiểm tra điều kiện chủ động, nộp đơn, xem trạng thái, bổ sung hồ sơ, mở lại từ chối mềm,
  *   và phê duyệt/trả sửa C1.
+ * - [UNIFIED-E2E-V2.1 Lát 1]:
+ *   + approveCase tiếp nhận `confirmDistinctPerson`, `grantUnanchored`, `grantMaxOpenLots`,
+ *     `grantDurationDays` và trả về `details` khi chặn HTTP 422 (DEDUP_CONFIRMATION_REQUIRED).
  * ============================================================================
  * CHANGELOGS:
- * - 2026-11-13T09:45:00+07:00 (v1.0.0-MULTIHOME-AMEND02-V15-LAT3):
- *   + Khởi tạo getStatus, createCase, clanSetup, submitRevision, reopenCase.
- * - 2026-11-13T10:30:00+07:00 (v1.1.0-MULTIHOME-AMEND02-V15-LAT3):
- *   + Bổ sung approveCase và returnForRevision cho cổng Admin duyệt C1 / C1-S.
- * - 2026-11-14T11:15:00+07:00 (v1.2.0-MULTIHOME-UAT-BUG4-PROACTIVE-CHECK):
- *   + Bổ sung checkEligibility (GET /api/membership/eligibility?tenantId=...).
- * - 2026-11-19T09:54:00+07:00 (v1.3.0-AMEND-RP-OP-2026-03-SPRINT2):
- *   + Tích hợp onboardingApprovalGuardService.throwIfReferrerDeceased() tại approveCase
- *     để ném HTTP 400 sau khi transaction đã commit trạng thái NEEDS_REVISION [FUNC-02].
- *   + Hỗ trợ err.statusCode từ AppError (409 CONCURRENT_TRANSACTION_LOCKED, 410, 422, 423).
+ * - 2026-11-19 (1.3.0): Sprint 2 throwIfReferrerDeceased.
+ * - 2026-12-01 (1.4.0): Hỗ trợ Deduplication 422 & Pre-checked Grant tại approveCase.
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -169,8 +164,16 @@ const membershipController = {
   approveCase: async (req, res) => {
     try {
       const { caseId } = req.params;
-      const { newStatus = 'DA_DUYET', adminNote, isFinalRejection, targetMemberId } =
-        req.body || {};
+      const {
+        newStatus = 'DA_DUYET',
+        adminNote,
+        isFinalRejection,
+        targetMemberId,
+        confirmDistinctPerson,
+        grantUnanchored,
+        grantMaxOpenLots,
+        grantDurationDays,
+      } = req.body || {};
 
       const result = await membershipService.approveMultiHomeCase({
         caseId,
@@ -182,6 +185,11 @@ const membershipController = {
         actorStatus: req.user?.status,
         isFinalRejection: Boolean(isFinalRejection),
         targetMemberId: targetMemberId || null,
+        confirmDistinctPerson: confirmDistinctPerson === true,
+        grantUnanchored:
+          grantUnanchored !== undefined ? Boolean(grantUnanchored) : undefined,
+        grantMaxOpenLots: grantMaxOpenLots ?? null,
+        grantDurationDays: grantDurationDays ?? null,
         correlationId: req.correlationId,
       });
 
@@ -201,6 +209,7 @@ const membershipController = {
         status: 'error',
         code: err.code || 'APPROVE_MULTIHOME_CASE_FAILED',
         message: err.message || 'Không thể xét duyệt hồ sơ Multi-Home.',
+        ...(err.details ? { details: err.details } : {}),
       });
     }
   },

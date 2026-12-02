@@ -1,8 +1,12 @@
 /**
  * PATH       : src/modules/auth/auth.controller.js
- * DATETIME   : 2026-11-22T21:50:00+07:00
- * VERSION    : 23.10.0-ISO29148-UAT-BUG10-STATUS
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 23.11.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
+ * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
+ *   + processApproval: Tiếp nhận `confirmDistinctPerson`, `grantUnanchored`, `grantMaxOpenLots`,
+ *     `grantDurationDays` truyền vào `authService.processUserApproval`; trả về HTTP 422
+ *     (`DEDUP_CONFIRMATION_REQUIRED`) kèm `details` nếu trùng >= 75 điểm mà thiếu xác nhận.
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 1/7 Multi-Home Controller hoàn chỉnh:
  *   + getAvailableClans: Gọi authService.getAvailableClans(userId).
  *   + switchContext: Truyền req.headers.authorization làm tham số thứ 3 vào authService.switchContext
@@ -10,6 +14,9 @@
  * - 23.4.0 - MULTIHOME - PHASE2-[SEC-02]: Bổ sung API POST /api/auth/switch-context.
  * - [23.3.1-OP1a] Register: truyền correlationId vào extraData (CED / notifications).
  * - [23.3.0-W4] Turnstile theo TURNSTILE_REQUIRED; Q1 honeypot, Assert Order login.
+ * CHANGELOGS :
+ * - 2026-11-22 (23.10.0): UAT Bug 10 Status.
+ * - 2026-12-01 (23.11.0): Hỗ trợ Deduplication 422 & Pre-checked Grant tại processApproval.
  */
 
 'use strict';
@@ -614,7 +621,18 @@ const authController = {
 
   processApproval: async (req, res) => {
     try {
-      const { userId, caseId, newStatus, adminNote, isFinalRejection, targetMemberId } = req.body;
+      const {
+        userId,
+        caseId,
+        newStatus,
+        adminNote,
+        isFinalRejection,
+        targetMemberId,
+        confirmDistinctPerson,
+        grantUnanchored,
+        grantMaxOpenLots,
+        grantDurationDays,
+      } = req.body;
       const actorId = req.user.userId;
       const role = req.user.roleInTenant || req.user.role;
       const actorTenantId = req.user.activeTenantId || req.user.tenantId;
@@ -638,6 +656,11 @@ const authController = {
         actorStatus: req.user.status,
         correlation_id: correlationId,
         targetMemberId: targetMemberId || undefined,
+        confirmDistinctPerson: confirmDistinctPerson === true,
+        grantUnanchored:
+          grantUnanchored !== undefined ? Boolean(grantUnanchored) : undefined,
+        grantMaxOpenLots: grantMaxOpenLots ?? undefined,
+        grantDurationDays: grantDurationDays ?? undefined,
         isFinalRejection:
           isFinalRejection === true ||
           isFinalRejection === 'true' ||
@@ -654,14 +677,16 @@ const authController = {
           message: 'Bạn không có quyền thao tác trên hồ sơ này.',
         });
       }
-      if (error.status === 400 || error.status === 409) {
-        return res.status(error.status).json({
+      const errStatus = error.statusCode || error.status || 500;
+      if ([400, 409, 422].includes(errStatus)) {
+        return res.status(errStatus).json({
           status: 'error',
           code: error.code || 'APPROVAL_VALIDATION_ERROR',
           message: error.message,
+          ...(error.details ? { details: error.details } : {}),
         });
       }
-      res.status(error.status || 500).json({
+      res.status(errStatus).json({
         status: 'error',
         code: error.code || 'APPROVAL_FAILED',
         message: error.message || 'Lỗi xử lý phê duyệt đơn.',
@@ -754,6 +779,12 @@ const authController = {
           caseStatus: user.caseStatus || actualUser.caseStatus || null,
           reviewNote: user.reviewNote || actualUser.reviewNote || null,
           caseMetadata: user.caseMetadata || actualUser.caseMetadata || {},
+          rapSeed: user.rapSeed || actualUser.rapSeed || null,
+          dedupCheck: user.dedupCheck || actualUser.dedupCheck || {
+            maxScore: 0,
+            requiresConfirmation: false,
+            candidates: [],
+          },
           temp_snapshot: snapshot,
           name: actualUser.name || user.name || '',
           temp_full_name:
@@ -906,7 +937,6 @@ const authController = {
         });
       }
 
-      // Truyền authHeader sang authService để kế thừa TTL exp của token cũ
       const result = await authService.switchContext(userId, targetTenantId, authHeader);
 
       return res.status(200).json({

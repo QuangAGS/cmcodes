@@ -1,7 +1,7 @@
 /**
  * PATH       : Backend/src/modules/mfo/definitions/mfoResultProcess.definition.js
- * DATETIME   : 2026-11-02T08:30:00+07:00
- * VERSION    : 3.3.1-WP-U5L-REVIEW-FIX-OVERRIDE-GUARD
+ * DATETIME   : 2026-12-01T23:20:00+07:00
+ * VERSION    : 3.4.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - Bước 2: Tinh giản payload khi update proposals ở Gate 2 (không duplicate các trường snapshot nặng thừa).
  * - Chuẩn hóa và làm gọn audit log cho sideEffect APPROVED.

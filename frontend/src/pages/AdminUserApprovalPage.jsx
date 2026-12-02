@@ -1,35 +1,34 @@
 /**
  * =============================================================================
  * PATH       : frontend/src/pages/AdminUserApprovalPage.jsx
- * DATETIME   : 2026-11-23T16:30:00+07:00
- * VERSION    : 25.9.1-PHASE15-FE01-BRIDGE-HARDENED
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 25.10.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
- * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 4] Trang danh sách & điều phối xét duyệt hồ sơ Admin:
- *   + Gắn 4 nhãn phân loại hồ sơ: [NHẬN NGƯỜI TRÊN CÂY - EM], [KHAI BÁO MỚI - 21 TRƯỜNG],
- *     [LẬP DÒNG HỌ MỚI - CLAN SETUP], [GIA NHẬP HỌ THỨ HAI - C1].
- *   + Điều phối duyệt / trả sửa hồ sơ Multi-Home (C1 / C1-S) gọi qua
- *     membershipApi (/api/membership/cases/:caseId/*) sử dụng roleInTenant.
- *   + Giữ nguyên luồng C2 / C2-S (/auth/process-approval, /auth/return-for-revision)
- *     và nhánh OP (?process=OP -> OpApprovalPanel).
+ * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
+ *   + Truyền tiếp `confirmDistinctPerson` và `grantUnanchored` trong `handleApprovalSubmit`
+ *     xuống `/auth/process-approval` (C2/C2-S) và `membershipApi.approveCase` (C1/C1-S).
+ *   + Giữ nguyên `selectedUser` (Keep State) và bật cảnh báo đỏ trên `UserApprovalForm`
+ *     nếu Backend trả về HTTP 422 (`DEDUP_CONFIRMATION_REQUIRED`).
+ *   + Ánh xạ thêm `rapSeed` và `dedupCheck` trong `fetchReviewableUsers`.
+ * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 4] Trang danh sách & điều phối xét duyệt hồ sơ Admin.
  * =============================================================================
  * CHANGELOGS:
- * - 2026-08-18T21:05:00+07:00 (v25.1.3-FE-OP-B2): Data bridging + OpApprovalPanel.
- * - 2026-11-13T11:30:00+07:00 (v25.2.0-MULTIHOME-AMEND02-V15-LAT4):
- *   + Bổ sung badge 4 loại hồ sơ và định tuyến duyệt C1 / C1-S sang /membership/cases/:caseId/*.
+ * - 2026-11-23 (25.9.1): Phase 1.5 FE-01 bridge hardened.
+ * - 2026-12-01 (25.10.0): Hỗ trợ Deduplication 422 & Pre-checked UNANCHORED_GRANT (V2.1).
  * =============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
 
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { 
-  Search, 
-  SlidersHorizontal, 
-  ChevronLeft, 
-  ChevronRight, 
-  UserCheck, 
-  UserX, 
-  ShieldAlert, 
+import {
+  Search,
+  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  UserCheck,
+  UserX,
+  ShieldAlert,
   RefreshCw,
   GitMerge,
   CheckCircle2
@@ -39,7 +38,6 @@ import AdminClanLookupDrawer from '../features/admin/components/AdminClanLookupD
 import apiClient from '../lib/apiClient.js';
 import { membershipApi } from '../features/membership/api/membershipApi.js';
 import { useAuth } from '../context/AuthContext.jsx';
-//FE-OP-B2
 import OpApprovalPanel from '../features/admin/components/OpApprovalPanel.jsx';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
@@ -67,7 +65,6 @@ const STATUS_LABELS = {
   BI_KHOA: 'Đang bị khóa',
 };
 
-// PR-OP-4 + UAT-Bug 10 helper phân biệt hồ sơ đã trả bổ sung (NEEDS_REVISION) vs Chờ duyệt mới
 const getStatusLabel = (item) => {
   if (item.status === 'TU_CHOI' && item.isFinalRejection) {
     return 'Từ chối lần cuối';
@@ -155,23 +152,21 @@ const AdminUserApprovalPage = () => {
     navigate('/auth', { replace: true });
   };
 
-  // State quản lý danh sách & phân trang nhận từ Backend
   const [usersList, setUsersList] = useState([]);
   const [pagination, setPagination] = useState({ total_records: 0, current_page: 1, total_pages: 1 });
-  
-  // State quản lý Trạng thái nghiệp vụ
+
   const [selectedUser, setSelectedUser] = useState(null);
+  const [serverDedupAlert, setServerDedupAlert] = useState(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [showFilters, setShowFilters] = useState(false); // Toggle bộ lọc trên mobile
+  const [showFilters, setShowFilters] = useState(false);
   const [bannerState, setBannerState] = useState(null);
   const [isClanLookupOpen, setIsClanLookupOpen] = useState(false);
   const [clanLookupInitialQuery, setClanLookupInitialQuery] = useState('');
   const [clanLookupMode, setClanLookupMode] = useState('MEMBERS');
 
-  // State lưu trữ các "Mối quan tâm" (Bộ lọc động)
   const [filters, setFilters] = useState({
-    status: 'CHO_DUYET', // Mặc định hiển thị hồ sơ đăng ký mới
+    status: 'CHO_DUYET',
     role: '',
     caseType: '',
     searchKeyword: '',
@@ -179,9 +174,6 @@ const AdminUserApprovalPage = () => {
     limit: 10
   });
 
-  // [Phase 1.5 - BPMN V1.4 Mục 3.2] Nhận callback quay lại từ Entity Resolution Wizard (FE-01)
-  // Xử lý cả joinRequestId lẫn mergedTargetId: tự động điền sẵn canonicalId vào userData & memberData
-  // của yêu cầu gia nhập (giữ nguyên trạng thái CHO_DUYET để Admin hoàn tất gắn user_member_links).
   useEffect(() => {
     const returnedJoinReqId = searchParams.get('joinRequestId');
     const mergedTargetId = searchParams.get('mergedTargetId');
@@ -244,11 +236,9 @@ const AdminUserApprovalPage = () => {
     }
   }, [searchParams, usersList]);
 
-  // Hàm gọi API truy vấn động
   const fetchReviewableUsers = useCallback(async (currentFilters) => {
     setLoading(true);
     try {
-      // Chuyển đổi các trường trống thành undefined để tối ưu hóa query string params
       const params = {};
       Object.keys(currentFilters).forEach(key => {
         if (key === 'caseType') return;
@@ -256,16 +246,11 @@ const AdminUserApprovalPage = () => {
       });
 
       const response = await apiClient.post('/auth/query-reviewable-users', params);
-      
+
       const rawData = response.data?.data || response.data || [];
       const rawUsersArray = Array.isArray(rawData) ? rawData : (rawData.data || []);
       const serverPagination = rawData.pagination || { total_records: rawUsersArray.length, current_page: 1, total_pages: 1 };
 
-      /**
-       * 🚨 KHỐI MÃ LỆNH ÁNH XẠ VẾT CẠN DỮ LIỆU ĐỐI CHIẾU <2026-06-20T12:18:00+07:00>
-       * LÝ DO: Giao diện UserApprovalForm cần Năm sinh, Tên Cha/Mẹ, Mô tả dòng họ để Admin đối chiếu thông tin chính xác.
-       * CHỨC NĂNG: Khai thác triệt để các trường lồng sâu trong temp_snapshot và tenant để đẩy lên các thuộc tính phẳng.
-       */
       const normalizedUsers = rawUsersArray
         .map(item => {
           if (!item) return item;
@@ -275,7 +260,6 @@ const AdminUserApprovalPage = () => {
           const actualTenant = actualUser.tenant || item.tenant || null;
           const actualMember = actualUser.member_profile || item.memberData || null;
 
-          // Trích xuất thông tin đối chiếu thô từ hồ sơ đăng ký của thành viên
           const registrationFullName = snapshot.full_name || item.temp_full_name || actualUser.name || 'Thành viên chưa đặt tên';
           const registrationBirthYear = snapshot.birth_year || actualUser.birth_year || 'Chưa cập nhật';
           const registrationFatherName = snapshot.father_name || actualUser.father_name || 'Chưa rõ';
@@ -283,7 +267,6 @@ const AdminUserApprovalPage = () => {
           const registrationRelationship = snapshot.relationship_to_clan || actualUser.relationship_to_clan || 'Thành viên đăng ký mới';
 
           return {
-            // 🏛️ LỚP 1: Các trường phẳng bề nổi phục vụ hiển thị tức thì trên Thẻ Card và Form
             id: actualUser.id || item.id,
             caseId: item.caseId || actualUser.caseId || null,
             isMultiHomeCase:
@@ -300,11 +283,16 @@ const AdminUserApprovalPage = () => {
               null,
             caseMetadata:
               item.caseMetadata || actualUser.caseMetadata || {},
+            rapSeed: item.rapSeed || actualUser.rapSeed || null,
+            dedupCheck: item.dedupCheck || actualUser.dedupCheck || {
+              maxScore: 0,
+              requiresConfirmation: false,
+              candidates: [],
+            },
             name: registrationFullName,
             temp_full_name: registrationFullName,
             phone: actualUser.phone || item.phone || 'Chưa có số',
             email: actualUser.email || item.email || 'Chưa có email',
-            // [LAT 4]: Multi-Home C1 dùng caseStatus để quyết định badge/thao tác thay cho users.status (DA_DUYET họ gốc)
             status:
               (item.isMultiHomeCase === true || actualUser.isMultiHomeCase === true) &&
               (item.caseStatus || actualUser.caseStatus)
@@ -316,18 +304,15 @@ const AdminUserApprovalPage = () => {
                   : 'CHO_DUYET'
                 : actualUser.status || item.status || 'CHO_DUYET',
             role: actualUser.role || item.role || 'MEMBER',
-            // PR-OP-4: từ chối lần cuối (từ BE queryReviewableUsers)
             isFinalRejection:
               actualUser.isFinalRejection === true ||
               item.isFinalRejection === true,
 
-            // 🏛️ LỚP 2: Các trường bổ sung đặc hiệu để Admin đối chiếu hồ sơ (Vừa bổ sung)
             birth_year: registrationBirthYear,
             father_name: registrationFatherName,
             mother_name: registrationMotherName,
             relationship_to_clan: registrationRelationship,
 
-            // 🏛️ LỚP 3: Cấu trúc nested bọc thông tin gốc bảng Users để bảo vệ các logic phụ trợ
             userData: {
               ...actualUser,
               id: actualUser.id || item.id,
@@ -338,7 +323,6 @@ const AdminUserApprovalPage = () => {
               relationship_to_clan: registrationRelationship
             },
 
-            // 🏛️ LỚP 4: Cấu trúc tenantData tương thích ngược cho Form hiển thị chi tiết dòng họ
             tenantData: actualTenant ? {
               id: actualTenant.id,
               clan_name: actualTenant.name || 'Dòng họ chưa đặt tên',
@@ -348,7 +332,6 @@ const AdminUserApprovalPage = () => {
               ...actualTenant
             } : null,
 
-            // 🏛️ LỚP 5: Cấu trúc dữ liệu cây gia phả vật lý chuẩn bị cho Issue 2
             memberData: actualMember ? {
               id: actualMember.id,
               branch_name: actualMember.branch_name || snapshot.branch_name || 'Chi cành chủ quản',
@@ -356,13 +339,11 @@ const AdminUserApprovalPage = () => {
               ...actualMember
             } : null,
 
-            // Giữ lại các nhánh nguyên bản phòng hờ
             temp_snapshot: snapshot,
             tenant: actualTenant,
             member_profile: actualMember
           };
         })
-        // Bộ lọc UX thực chiến: Gạt SYSTEM_ADMIN ra ngoài danh sách xử lý của dòng họ
         .filter(u => u && (u.isMultiHomeCase === true || u.role !== 'SYSTEM_ADMIN'))
         .filter(u => {
           if (!currentFilters.caseType) return true;
@@ -377,7 +358,6 @@ const AdminUserApprovalPage = () => {
 
       setUsersList(normalizedUsers);
       setPagination(serverPagination);
-
     } catch (err) {
       console.error('❌ [Fetch Users Error]:', err);
 
@@ -413,29 +393,26 @@ const AdminUserApprovalPage = () => {
     }
   }, []);
 
-  // Kích hoạt nạp dữ liệu khi bộ lọc hoặc số trang thay đổi
   useEffect(() => {
     fetchReviewableUsers(filters);
   }, [filters.page, fetchReviewableUsers]);
 
-  // Xử lý khi Admin nhấn nút Tìm kiếm trên Form
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    setFilters(prev => ({ ...prev, page: 1 })); // Reset về trang 1 khi lọc mới
+    setFilters(prev => ({ ...prev, page: 1 }));
     fetchReviewableUsers({ ...filters, page: 1 });
   };
 
-  // Thay đổi trang (Pagination)
   const handlePageChange = (newPage) => {
     if (newPage >= 1 && newPage <= pagination.total_pages) {
       setFilters(prev => ({ ...prev, page: newPage }));
     }
   };
 
-  // Xử lý nộp quyết định thay đổi trạng thái (C2/C2-S qua /auth/*; C1/C1-S qua /membership/cases/:caseId/*)
   const handleApprovalSubmit = async (formData) => {
     setSubmitting(true);
     setBannerState(null);
+    setServerDedupAlert(null);
     try {
       const userId = selectedUser.id;
       const caseId = selectedUser.caseId || null;
@@ -469,6 +446,8 @@ const AdminUserApprovalPage = () => {
             adminNote,
             isFinalRejection: formData.isFinalRejection === true,
             targetMemberId: formData.targetMemberId || undefined,
+            confirmDistinctPerson: formData.confirmDistinctPerson === true,
+            grantUnanchored: formData.grantUnanchored,
           });
           setBannerState({
             type: 'success',
@@ -483,7 +462,6 @@ const AdminUserApprovalPage = () => {
           });
         }
       } else {
-        // Luồng C2 / C2-S (Guest mới đăng ký)
         if (formData.newStatus === 'RETURN_FOR_REVISION') {
           await apiClient.post('/auth/return-for-revision', {
             userId,
@@ -504,6 +482,8 @@ const AdminUserApprovalPage = () => {
             newStatus: formData.newStatus,
             adminNote,
             targetMemberId: formData.targetMemberId || undefined,
+            confirmDistinctPerson: formData.confirmDistinctPerson === true,
+            grantUnanchored: formData.grantUnanchored,
             isFinalRejection: formData.isFinalRejection === true,
           });
           setBannerState({
@@ -524,7 +504,19 @@ const AdminUserApprovalPage = () => {
       console.error('❌ [Submit Approval Error]:', err);
       const info = extractApiErrorInfo(err);
 
-      // [FUNC-02, TC-FE-02] 400 REFERRER_DECEASED -> Banner modal + refetch
+      // [UNIFIED-E2E-V2.1 Lát 1] HTTP 422 DEDUP_CONFIRMATION_REQUIRED: giữ nguyên form & hiện ô xác nhận trùng
+      if (info.status === 422 && info.code === 'DEDUP_CONFIRMATION_REQUIRED') {
+        setServerDedupAlert(info.details || { dedup_score: 75, candidates: [] });
+        setBannerState({
+          type: 'warning',
+          mode: 'inline',
+          title: 'Cần xác nhận nhân vật trùng lặp trên Sổ Họ',
+          message: info.message,
+          correlationId: info.correlationId,
+        });
+        return;
+      }
+
       if (info.status === 400 && info.code === 'REFERRER_DECEASED') {
         setSelectedUser(null);
         setBannerState({
@@ -538,8 +530,6 @@ const AdminUserApprovalPage = () => {
         return;
       }
 
-      // [ARCH-01, ARCH-04, TC-FE-14] 409 CONCURRENT_TRANSACTION_LOCKED:
-      // Không đóng selectedUser để giữ nguyên toàn bộ state form Admin vừa nhập!
       setBannerState({
         type: info.status === 409 ? 'warning' : 'error',
         mode: 'inline',
@@ -565,8 +555,6 @@ const AdminUserApprovalPage = () => {
     }
   };
 
-  /**  Giao diện hiển thị khi đang mở Modal/Form Review chi tiết một User ****** */
-  //FE-OP-B2
   const isOpProcess =
     String(searchParams.get('process') || '').toUpperCase() === 'OP';
   if (isOpProcess) {
@@ -611,12 +599,12 @@ const AdminUserApprovalPage = () => {
             }
           />
           <div className="px-4 py-5">
-            {/* Thanh công cụ trên cùng: Quay lại danh sách + Tra cứu sổ họ / Trùng dòng họ [UAT-IMP5 & Mức 2] */}
             <div className="mb-5 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setBannerState(null);
+                  setServerDedupAlert(null);
                   setIsClanLookupOpen(false);
                   setSelectedUser(null);
                 }}
@@ -661,7 +649,6 @@ const AdminUserApprovalPage = () => {
               />
             )}
 
-            {/* [Phase 1.5 - V2.0 Mục 2.2] Liên thông 2 chiều Join Clan <-> Entity Resolution (FE-01) */}
             {!isSelectedClanSetup && (
               <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
                 {selectedUser.mergedCanonicalMemberId ? (
@@ -713,6 +700,7 @@ const AdminUserApprovalPage = () => {
             <UserApprovalForm
               userData={selectedUser}
               loading={submitting}
+              serverDedupAlert={serverDedupAlert}
               onOpenClanLookup={(queryText = '', opts = {}) => {
                 setClanLookupMode(
                   opts.mode ||
@@ -723,6 +711,7 @@ const AdminUserApprovalPage = () => {
               }}
               onCancel={() => {
                 setIsClanLookupOpen(false);
+                setServerDedupAlert(null);
                 setSelectedUser(null);
               }}
               onSubmit={handleApprovalSubmit}
@@ -757,7 +746,7 @@ const AdminUserApprovalPage = () => {
             onClose={() => setBannerState(null)}
           />
         )}
-        {/* HEADER ĐỒNG BỘ AUTH_PAGE */}
+
         <div className="mb-8 text-center">
           <div className="mb-2 flex justify-end">
             <AudioHelpButton text={ADMIN_APPROVAL_RP_HELP} />
@@ -766,7 +755,6 @@ const AdminUserApprovalPage = () => {
           <p className="mt-2 text-sm font-medium text-slate-600">Tìm kiếm, điều phối vòng đời tài khoản</p>
         </div>
 
-        {/* COMPONENT 1: BỘ LỌC TÌM KIẾM ĐỘNG (MOBILE-FIRST ADAPTIVE) */}
         <form onSubmit={handleSearchSubmit} className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex gap-2">
             <div className="relative flex-1">
@@ -788,7 +776,6 @@ const AdminUserApprovalPage = () => {
             </button>
           </div>
 
-          {/* VÙNG LỌC NÂNG CAO */}
           {showFilters && (
             <div className="mt-4 pt-4 border-t border-slate-100 space-y-4 animate-fadeIn">
               <div>
@@ -845,7 +832,6 @@ const AdminUserApprovalPage = () => {
           )}
         </form>
 
-        {/* COMPONENT 2: DANH SÁCH DẠNG THẺ CARD */}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-12 rounded-2xl border border-dashed border-slate-200 bg-white">
             <RefreshCw className="h-8 w-8 text-indigo-600 animate-spin" />
@@ -862,8 +848,8 @@ const AdminUserApprovalPage = () => {
             {usersList.map((item) => {
               const catMeta = getCaseCategoryMeta(item);
               return (
-              <div 
-                key={item.caseId || item.id} 
+              <div
+                key={item.caseId || item.id}
                 className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition flex flex-col justify-between gap-4 sm:flex-row sm:items-center"
               >
                 <div className="space-y-1.5">
@@ -881,12 +867,17 @@ const AdminUserApprovalPage = () => {
                     >
                       {getStatusLabel(item)}
                     </span>
+                    {item.dedupCheck?.requiresConfirmation && item.status === 'CHO_DUYET' && (
+                      <span className="rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-800">
+                        Nghi trùng ({item.dedupCheck.maxScore}đ)
+                      </span>
+                    )}
                   </div>
-                  
+
                   <div className="text-xs font-medium text-slate-500 space-y-0.5">
                     <p>Liên hệ: <span className="font-bold text-slate-700">{item.phone || item.email}</span></p>
                     <p>Dòng họ: <span className="font-bold text-indigo-900">{item.tenantData?.clan_name || 'Chưa phân bổ tộc hệ'}</span></p>
-                    
+
                     {item.caseStatus === 'NEEDS_REVISION' && item.reviewNote && (
                       <p className="mt-1 rounded-lg border border-sky-200 bg-sky-50/80 px-2.5 py-1.5 text-xs font-semibold text-sky-900">
                         Bút phê trả sửa: {item.reviewNote}
@@ -903,10 +894,13 @@ const AdminUserApprovalPage = () => {
 
                 <div className="flex items-center justify-end border-t border-slate-50 pt-3 sm:border-none sm:pt-0">
                   <button
-                    onClick={() => setSelectedUser(item)}
+                    onClick={() => {
+                      setServerDedupAlert(null);
+                      setSelectedUser(item);
+                    }}
                     className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black border shadow-sm transition ${
-                      item.status === 'CHO_DUYET' 
-                        ? 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700' 
+                      item.status === 'CHO_DUYET'
+                        ? 'bg-amber-600 border-amber-600 text-white hover:bg-amber-700'
                         : item.status === 'BI_KHOA'
                         ? 'bg-white border-slate-200 text-emerald-700 hover:bg-slate-50'
                         : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -915,7 +909,7 @@ const AdminUserApprovalPage = () => {
                     {item.status === 'CHO_DUYET' && <UserCheck size={14} />}
                     {item.status === 'BI_KHOA' && <UserCheck size={14} />}
                     {item.status === 'DA_DUYET' && <UserX size={14} />}
-                    
+
                     {item.status === 'CHO_DUYET' ? 'Xét duyệt hồ sơ' : item.status === 'BI_KHOA' ? 'Mở khóa tài khoản' : 'Điều chỉnh quyền'}
                   </button>
                 </div>
@@ -923,13 +917,12 @@ const AdminUserApprovalPage = () => {
               );
             })}
 
-            {/* COMPONENT 3: PHÂN TRANG THÍCH ỨNG */}
             {pagination.total_pages > 1 && (
               <div className="flex items-center justify-between border-t border-slate-200 pt-4 px-2">
                 <span className="text-xs font-bold text-slate-500">
                   Trang {pagination.current_page} / {pagination.total_pages} ({pagination.total_records} hồ sơ)
                 </span>
-                
+
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"

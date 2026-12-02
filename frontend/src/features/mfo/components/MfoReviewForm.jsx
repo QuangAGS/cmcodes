@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/features/mfo/components/MfoReviewForm.jsx
- * DATETIME   : 2026-10-29T08:03:00+07:00 
- * VERSION    : 1.1.3-Change "Đời gốc trên sổ" - Của 1&2.
+ * DATETIME   : 2026-12-01T23:45:00+07:00
+ * VERSION    : 1.3.0-UNIFIED-E2E-V2.1-HARDENED
  * DESCRIPTION: Mỗi đời có thay đổi thì mở chi tiết từ staging.
  *
  * CHANGE LOG:
@@ -56,6 +56,8 @@ export default function MfoReviewForm({
   busyAction,
   onApprove,
   onReturn,
+  onOpenReturnToGate1Modal,
+  showReturnToGate1,
   onReject,
   showReject,
 }) {
@@ -150,11 +152,21 @@ export default function MfoReviewForm({
           )}
         </div>
       ) : null}
-      <div className="mt-3 flex gap-2">
-        {/* 2026-10-18T15:24:00+07:00 Muc dich: Moi nut hien dung viec cua no. Ly do: Tra sua lam nut Duyet hien Dang duyet. */}
-        <button type="button" disabled={!canApprove || busy} className="min-h-12 flex-1 rounded-2xl bg-indigo-600 font-black text-white disabled:bg-slate-400" onClick={onApprove}>{String(busyAction || '').startsWith('APPROVE') ? 'Đang duyệt…' : 'Duyệt'}</button>
-        <button type="button" disabled={busy} className="min-h-12 flex-1 rounded-2xl border font-bold" onClick={onReturn}>{String(busyAction || '').startsWith('RETURN') ? 'Đang trả sửa…' : 'Trả sửa'}</button>
-        {showReject ? <button type="button" disabled={busy} className="min-h-12 flex-1 rounded-2xl border border-rose-200 font-bold text-rose-700" onClick={onReject}>{String(busyAction || '').startsWith('REJECT') ? 'Đang xử lý…' : 'Không duyệt'}</button> : null}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" disabled={!canApprove || busy} className="min-h-12 flex-1 rounded-2xl bg-indigo-600 px-3 font-black text-white disabled:bg-slate-400" onClick={onApprove}>{String(busyAction || '').startsWith('APPROVE') ? 'Đang duyệt…' : 'Duyệt'}</button>
+        <button type="button" disabled={busy} className="min-h-12 flex-1 rounded-2xl border px-3 font-bold" onClick={onReturn}>{busyAction === 'RETURN_RESULT' || busyAction === 'RETURN_PLAN' ? 'Đang trả sửa…' : 'Trả sửa'}</button>
+        {showReturnToGate1 && onOpenReturnToGate1Modal ? (
+          <button
+            type="button"
+            disabled={busy}
+            data-testid="btn-return-to-gate1"
+            className="min-h-12 flex-1 rounded-2xl border border-amber-300 bg-amber-50 px-3 font-bold text-amber-900 hover:bg-amber-100"
+            onClick={onOpenReturnToGate1Modal}
+          >
+            {busyAction === 'RETURN_TO_GATE1' ? 'Đang trả Cửa 1…' : 'Trả về Cửa 1'}
+          </button>
+        ) : null}
+        {showReject ? <button type="button" disabled={busy} className="min-h-12 flex-1 rounded-2xl border border-rose-200 px-3 font-bold text-rose-700" onClick={onReject}>{String(busyAction || '').startsWith('REJECT') ? 'Đang xử lý…' : 'Không duyệt'}</button> : null}
       </div>
     </section>
   );

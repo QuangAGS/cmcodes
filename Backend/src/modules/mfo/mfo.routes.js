@@ -1,7 +1,7 @@
 /**
  * PATH       : backend/src/modules/mfo/mfo.routes.js
- * DATETIME   : 2026-11-11T12:25:00+07:00
- * VERSION    : 3.3.0-WP-U5L-REVIEW-FIX-GATE1-ROUTE
+ * DATETIME   : 2026-12-01T23:20:00+07:00
+ * VERSION    : 3.5.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 2/7:
  *   + Gắn assertActiveLink vào các thao tác trình, duyệt, trả sửa, bác bỏ Cửa 1 & Cửa 2.
@@ -39,6 +39,7 @@ router.get('/origins/:originId/full-set', verifyToken, checkRole(READ), canonica
 // =============================================================================
 // 2. NHÓM API DANH SÁCH & BẢN NHÁP (DRAFT - STAGING)
 // =============================================================================
+router.get('/plans/seed-context', verifyToken, checkRole(READ), mfoController.getSeedContext);
 router.get('/plans/can-create', verifyToken, checkRole(READ), mfoController.canCreate);
 router.get('/plans', verifyToken, checkRole(READ), mfoController.listPlans);
 router.get('/plans/:id/draft-payload', verifyToken, checkRole(READ), mfoController.getDraftPayload);
@@ -118,6 +119,14 @@ router.post(
   checkRole(ADMIN),
   assertActiveLink, // <-- Heavy-write
   mfoController.rejectResult
+);
+
+router.post(
+  '/plans/:id/result/return-to-gate1',
+  verifyToken,
+  checkRole(ADMIN),
+  assertActiveLink, // <-- Heavy-write
+  mfoController.returnToGate1
 );
 
 // =============================================================================

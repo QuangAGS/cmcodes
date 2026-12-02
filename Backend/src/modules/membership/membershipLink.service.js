@@ -1,21 +1,22 @@
 /**
  * ============================================================================
  * PATH       : src/modules/membership/membershipLink.service.js
- * DATETIME   : 2026-11-19T09:43:00+07:00
- * VERSION    : 1.0.0-AMEND-RP-OP-2026-03-SPRINT2
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 1.1.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-03-BASELINE v7.0 - Sprint 2 / Task 2.3]
  *   Quản lý ghi nhận & thu hồi liên kết thành viên (user_member_links) và quyền sửa hồ sơ:
  *   + [FUNC-06] upsertLink sử dụng Raw SQL ($queryRaw / $executeRaw) theo cặp (user_id, tenant_id)
  *     để bypass middleware soft-delete của Prisma, tái sử dụng bản ghi đã xóa mềm (tránh P2002).
+ *   + [UNIFIED-E2E-V2.1] Bổ sung ghi nhận `source_onboarding_case_id` vào `user_member_links.metadata`
+ *     (nguồn chân lý duy nhất trỏ về `onboarding_cases`, tuyệt đối không nhân bản dữ liệu `rap_seed`).
  *   + [FUNC-07] revokeGuardianOnEuClaim thu hồi đồng bộ toàn bộ quyền sửa hồ sơ
  *     (profile_edit_grants -> THU_HOI) và soft-delete CHỈ các liên kết GUARDIAN gắn với
  *     target_member_id khi chính chủ (EU) claim lại node.
  * ============================================================================
  * CHANGELOGS:
- * - 2026-11-19T09:43:00+07:00 (v1.0.0-AMEND-RP-OP-2026-03-SPRINT2):
- *   + Khởi tạo MembershipLinkService với upsertLink (Raw SQL ép kiểu enum Postgres)
- *     và revokeGuardianOnEuClaim chạy đồng bộ trong transaction.
+ * - 2026-11-19 (1.0.0): Khởi tạo MembershipLinkService.
+ * - 2026-12-01 (1.1.0): Hỗ trợ ghi `source_onboarding_case_id` vào `user_member_links.metadata`.
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -26,14 +27,7 @@ const { AppError } = require('../../shared/errors');
 
 class MembershipLinkService {
   /**
-   * [FUNC-06] Raw SQL UPSERT trên user_member_links theo (user_id, tenant_id).
-   * Lý do: Prisma middleware tự động lọc deleted_at IS NULL khi gọi findUnique/findFirst,
-   * nên nếu từng tồn tại bản ghi bị soft-delete thì lệnh create() sẽ văng lỗi P2002.
-   * Raw SQL cho phép tìm và khôi phục (deleted_at = NULL) đúng dòng cũ.
-   *
-   * @param {import('@prisma/client').Prisma.TransactionClient} tx
-   * @param {object} params
-   * @returns {Promise<{ id: string, reactivated: boolean }>}
+   * [FUNC-06] + [UNIFIED-E2E-V2.1] Raw SQL UPSERT trên user_member_links theo (user_id, tenant_id).
    */
   async upsertLink(tx, params) {
     if (!tx) {
@@ -52,7 +46,12 @@ class MembershipLinkService {
       claimReason = null,
       proposalId = null,
       approvedBy = null,
+      sourceOnboardingCaseId = null,
     } = params;
+
+    const metaPatch = sourceOnboardingCaseId
+      ? JSON.stringify({ source_onboarding_case_id: sourceOnboardingCaseId })
+      : null;
 
     // Truy vấn trực tiếp không qua soft-delete filter để phát hiện cả bản ghi đã xóa mềm
     const rows = await tx.$queryRaw`
@@ -75,6 +74,11 @@ class MembershipLinkService {
             approved_by = ${approvedBy},
             approved_at = NOW(),
             changed_by = ${approvedBy},
+            metadata = CASE
+              WHEN ${metaPatch}::jsonb IS NOT NULL
+              THEN COALESCE(metadata, '{}'::jsonb) || ${metaPatch}::jsonb
+              ELSE metadata
+            END,
             deleted_at = NULL,
             updated_at = NOW()
         WHERE id = ${existingId}
@@ -96,6 +100,9 @@ class MembershipLinkService {
         approved_by: approvedBy,
         approved_at: new Date(),
         changed_by: approvedBy,
+        ...(sourceOnboardingCaseId
+          ? { metadata: { source_onboarding_case_id: sourceOnboardingCaseId } }
+          : {}),
       },
       select: { id: true },
     });
@@ -105,15 +112,6 @@ class MembershipLinkService {
 
   /**
    * [FUNC-07] Thu hồi quyền Giám hộ / Khai hộ đồng bộ khi chính chủ (EU) Claim lại node.
-   * Lý do: Khi chính chủ quay lại tiếp quản hồ sơ, người khai hộ trước đó phải mất quyền
-   * chỉnh sửa hồ sơ (profile_edit_grants -> THU_HOI) và liên kết GUARDIAN bị hủy đồng bộ
-   * trong cùng transaction, nhưng không ảnh hưởng tới liên kết cá nhân của người khai hộ.
-   *
-   * @param {import('@prisma/client').Prisma.TransactionClient} tx
-   * @param {object} params
-   * @param {string} params.tenantId
-   * @param {string} params.targetMemberId
-   * @param {string|null} [params.actorId=null]
    */
   async revokeGuardianOnEuClaim(tx, { tenantId, targetMemberId, actorId = null }) {
     if (!tx) {
@@ -126,7 +124,6 @@ class MembershipLinkService {
 
     const now = new Date();
 
-    // 1. Thu hồi toàn bộ quyền sửa profile đang hiệu lực trên node mục tiêu
     const revokedGrants = await tx.profile_edit_grants.updateMany({
       where: {
         tenant_id: tenantId,
@@ -141,7 +138,6 @@ class MembershipLinkService {
       },
     });
 
-    // 2. Xóa mềm CHỈ các liên kết loại GUARDIAN gắn với node mục tiêu
     const revokedLinks = await tx.user_member_links.updateMany({
       where: {
         tenant_id: tenantId,

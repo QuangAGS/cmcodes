@@ -1,7 +1,7 @@
 /**
  * PATH       : backend/src/modules/mfo/mfo.controller.js
- * DATETIME   : 2026-10-18T17:35:00+07:00
- * VERSION    : 3.4.1-WP-U5L-SYNTAX-FIX
+ * DATETIME   : 2026-12-01T23:20:00+07:00
+ * VERSION    : 3.6.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - Lát 3. Đưa payload service đã dựng sang SRPF, không chỉ vài trường lẻ.
  * - Bổ sung updatePlan phục vụ ghi đè trực tiếp Tờ trình/Nháp theo ticketId.
@@ -11,6 +11,7 @@
 
 const mfoService = require('./mfo.service');
 const mfoGrantService = require('./mfo.grant');
+const mfoSeedService = require('./mfo.seed');
 const { executeAction } = require('../../shared/frameworks/srpf/engine/ActionExecutor');
 const { SRPF_ACTIONS } = require('../../shared/frameworks/srpf/constants/actions');
 
@@ -45,6 +46,28 @@ function buildActorContext(req) {
 }
 
 const mfoController = {
+  /**
+   * [UNIFIED-E2E-V2.1 Lát 2] Lấy ngữ cảnh hạt giống (GET /api/mfo/plans/seed-context)
+   */
+  getSeedContext: async (req, res) => {
+    try {
+      const tenantId =
+        req.query?.tenant_id ||
+        req.query?.tenantId ||
+        req.user?.activeTenantId ||
+        req.user?.tenantId ||
+        req.user?.tenant_id;
+      const userId = req.user?.userId || req.user?.id;
+      const data = await mfoSeedService.getSeedContext({
+        tenantId,
+        userId,
+      });
+      res.set('Cache-Control', 'no-store');
+      return res.status(200).json(data);
+    } catch (error) {
+      return sendError(res, error);
+    }
+  },
   /**
    * 1. Lưu nháp Khung 5L (SAVE_DRAFT - MFO_PLAN)
    */
@@ -410,6 +433,33 @@ const mfoController = {
    * <2026-10-12T17:30:00+07:00>
    * Purpose: Bác bỏ tờ khai cửa 2 qua SRPF REJECT của MFO_RESULT. Giữ plan_ok.
    */
+  /**
+   * [UNIFIED-E2E-V2.1 Lát 3] Trả ngược lô từ Cửa 2 về hàng đợi Cửa 1 (POST /api/mfo/plans/:id/result/return-to-gate1)
+   * - Guard: UNDER_REVIEW, plan_ok = true, chưa result_ok; quyền CLAN_ADMIN / SYSTEM_ADMIN; reason >= 10 ký tự.
+   * - Giữ nguyên proposed_anchor_member_id (Dotted Box) để Cửa 1 xem lại.
+   */
+  returnToGate1: async (req, res) => {
+    try {
+      const ticketId = req.params.id;
+      const body = req.body || {};
+      const serviceResult = await mfoService.returnToGate1({
+        user: req.user,
+        ticketId,
+        body,
+        correlationId: req.correlationId,
+      });
+
+      res.set('Cache-Control', 'no-store');
+      return res.status(200).json({
+        status: 'success',
+        message: 'Đã trả lô MFO từ Cửa 2 về hàng đợi thẩm định Cửa 1 (giữ nguyên điểm neo đề xuất).',
+        data: serviceResult,
+      });
+    } catch (error) {
+      return sendError(res, error);
+    }
+  },
+
   terminateResult: async (req, res) => {
     try {
       const ticketId = req.params.id;

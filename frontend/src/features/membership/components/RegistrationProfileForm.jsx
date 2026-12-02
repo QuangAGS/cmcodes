@@ -1,32 +1,33 @@
 /**
  * ============================================================================
  * PATH       : frontend/src/features/membership/components/RegistrationProfileForm.jsx
- * DATETIME   : 2026-11-21T11:20:00+07:00
- * VERSION    : 2.0.0-ISO29148-UAT-IMP4
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 2.1.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
- * - [UAT-IMP4 2026-11-21]:
- *   1. Chuẩn hóa cả 4 nhóm khai báo ("Chưa có tên trong sổ họ") theo đúng cấu trúc
- *      CollapsibleDetailCard (Dòng 1: Title; Dòng 2: 3 cột Icon trạng thái | Nghe |
- *      Mở ra/Đóng lại; khi đóng chỉ hiện 2 dòng).
- *   2. Phân cấp thị giác rõ ràng giữa Nhãn (font-normal text-slate-600) và Dữ liệu
- *      nhập (font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400).
- *   3. Card 1. Thông tin nhân thân:
- *      - Tên tự / Tên hiệu / Tên thường gọi: 1 hàng riêng biệt trọn chiều ngang.
- *      - "Giới tính" và "Sống/Chết" (đổi từ Tình trạng hiện tại): 1 hàng 2 cột.
- *      - Nơi sinh / Nguyên quán: Text Area tối thiểu 2 dòng.
- *   4. Card 2. Vị trí phả hệ & Tiền nhân (đổi từ "... Tiền nhân 3 đời"):
- *      - Tất cả thông tin tên người thân & chi/nhánh dàn thành từng hàng riêng biệt.
- *   5. Card 3. Địa chỉ cư trú & Mạng xã hội:
- *      - Địa chỉ cư trú hiện tại: Text Area tối thiểu 2 dòng.
- *      - Mạng xã hội: danh sách dòng động gồm Loại (Zalo, Facebook, Telegram,
- *        WhatsApp, Viber, Khác) và Giá trị, kèm nút "+ Thêm mạng xã hội".
- *   6. Card 4. Lời nhắn & Minh chứng (đổi từ "... Thông tin minh chứng"):
- *      - Bắt buộc (*) nhập Họ & tên người giới thiệu trong họ và Số điện thoại
- *        người giới thiệu (EU tự nhập tự do, không tra cứu danh sách members).
+ * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Mục 2.2 & Lát 1]:
+ *   1. Phân tầng rõ Standard Profile thành 2 cấp độ ngay tại form RAP:
+ *      - SP-CORE (5 trường bắt buộc tối thiểu ở RAP): Họ tên khai sinh, Giới tính,
+ *        Năm sinh, Tình trạng sống/mất, Tên Cha hoặc Mẹ (`primary_parent_name`).
+ *      - SP-EXTENDED (Mở rộng tùy chọn ở RAP, có thể bổ sung sau ở MFO Cửa 2):
+ *        Tên tự/hiệu, Ngày/tháng sinh, Nơi sinh/Nguyên quán, Ông/Bà nội, Chi/Phái,
+ *        Đời thứ, Địa chỉ cư trú, Mạng xã hội, và Khai báo điểm neo BUAD
+ *        (`KNOWN_EP` vs `UNKNOWN_EP`, tên nhánh gợi nhớ `suggested_lot_title`,
+ *        nguồn sử liệu `source_citation` để kích hoạt Pre-checked `UNANCHORED_GRANT`).
+ *   2. Xuất đồng thời `sp_core`, `sp_extended`, `anchor_discovery_status`,
+ *      `needs_unanchored_grant`, `suggested_lot_title`, `source_citation` trong
+ *      callback `onChange` để `JoinClanForm` gửi trọn vẹn SSOT `rap_seed` lên BE.
+ * - Bảo toàn 100% UI/UX CollapsibleDetailCard, Voice Guidance và Tứ giác UAT-IMP4.
  * ============================================================================
  * CHANGELOGS:
- * - 2026-11-20T22:15:00+07:00 (v1.1.0-UAT-IMP2-COLLAPSIBLE-CARDS): 4 Card thu gọn.
- * - 2026-11-21T11:20:00+07:00 (v2.0.0-ISO29148-UAT-IMP4): Áp dụng trọn bộ UAT-IMP4.
+ * - 2026-11-21 (2.0.0): UAT-IMP4 4 Card thu gọn & người giới thiệu bắt buộc.
+ * - 2026-12-01 (2.1.0): Phân tầng SP-CORE / SP-EXTENDED & BUAD Anchor Discovery (V2.1).
+ * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Tích hợp RAP V2.1 vào Unified E2E Flow.
+ * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `source_citation` cho nhánh thất lạc.
+ * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `suggested_lot_title` cho nhánh thất lạc.
+ * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `needs_unanchored_grant` cho nhánh thất lạc.
+ * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `anchor_discovery_status` cho nhánh thất lạc.
+ * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `sp_core` & `sp_extended` cho nhánh thất lạc.
+ * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `claim_mode` & `claimed_member_id` cho nhánh thất lạc.
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -38,6 +39,7 @@ import {
   CheckCircle2,
   CircleDashed,
   Phone,
+  GitBranch,
 } from 'lucide-react';
 import CollapsibleDetailCard from '../../../components/common/CollapsibleDetailCard.jsx';
 import {
@@ -144,6 +146,9 @@ const FIELD_TO_CARD_MAP = {
   generation: 'lineage',
   temp_relationship: 'lineage',
   member_role: 'lineage',
+  anchor_discovery_status: 'lineage',
+  suggested_lot_title: 'lineage',
+  source_citation: 'lineage',
   address: 'residence',
   social_profiles: 'residence',
   referrer_name: 'note',
@@ -151,6 +156,65 @@ const FIELD_TO_CARD_MAP = {
   note: 'note',
   temp_note: 'note',
 };
+
+/**
+ * Xây dựng cấu trúc SP-CORE & SP-EXTENDED chuẩn V2.1 từ state của form RAP.
+ */
+function buildTieredStandardProfile(p) {
+  const primaryParentName = String(p.father_name || p.mother_name || '').trim();
+  const anchorStatus =
+    p.anchor_discovery_status === 'UNKNOWN_EP' ? 'UNKNOWN_EP' : 'KNOWN_EP';
+
+  const spCore = {
+    full_name: String(p.full_name || '').trim(),
+    gender: p.gender || 'NAM',
+    birth_year:
+      p.birth_year !== '' && p.birth_year != null
+        ? Number(p.birth_year)
+        : null,
+    is_alive: p.is_alive !== false,
+    primary_parent_name: primaryParentName,
+  };
+
+  const spExtended = {
+    alias: String(p.alias || '').trim() || null,
+    birth_day:
+      p.birth_day !== '' && p.birth_day != null ? Number(p.birth_day) : null,
+    birth_month:
+      p.birth_month !== '' && p.birth_month != null
+        ? Number(p.birth_month)
+        : null,
+    death_year:
+      p.is_alive === false && p.death_year !== '' && p.death_year != null
+        ? Number(p.death_year)
+        : null,
+    generation:
+      p.generation !== '' && p.generation != null ? Number(p.generation) : null,
+    branch_name: String(p.branch_name || '').trim() || null,
+    child_type: p.temp_relationship || 'CON_DE',
+    father_name: String(p.father_name || '').trim() || null,
+    mother_name: String(p.mother_name || '').trim() || null,
+    grandfather_name: String(p.grandfather_name || '').trim() || null,
+    grandmother_name: String(p.grandmother_name || '').trim() || null,
+    birth_place: String(p.birth_place || '').trim() || null,
+    current_address: String(p.address || '').trim() || null,
+    social_profiles: p.social_profiles || {},
+    social_links: Array.isArray(p.social_links) ? p.social_links : [],
+    source_citation: String(p.source_citation || '').trim() || null,
+    note: String(p.note || '').trim() || null,
+  };
+
+  return {
+    anchor_discovery_status: anchorStatus,
+    needs_unanchored_grant: anchorStatus === 'UNKNOWN_EP',
+    suggested_lot_title:
+      String(p.suggested_lot_title || '').trim() ||
+      (spCore.full_name ? `Nhánh gia đình ${spCore.full_name}` : ''),
+    source_citation: String(p.source_citation || '').trim(),
+    sp_core: spCore,
+    sp_extended: spExtended,
+  };
+}
 
 const RegistrationProfileForm = ({
   value = {},
@@ -164,11 +228,10 @@ const RegistrationProfileForm = ({
   const [expandedCards, setExpandedCards] = useState({
     basic: true,
     lineage: true,
-    residence: true,
+    residence: false,
     note: true,
   });
 
-  // [UAT-Bug 6] Tự động mở đúng Card con và cuộn/focus tới đúng trường khi có lỗi validation
   useEffect(() => {
     const targetField = focusRequest?.field;
     if (!targetField) return undefined;
@@ -227,6 +290,10 @@ const RegistrationProfileForm = ({
     referrer_name: '',
     referrer_phone: '',
     referrer_phone_country: 'VN',
+    anchor_discovery_status: 'KNOWN_EP',
+    needs_unanchored_grant: false,
+    suggested_lot_title: '',
+    source_citation: '',
     ...(value || {}),
   };
 
@@ -239,11 +306,16 @@ const RegistrationProfileForm = ({
   const emitProfilePatch = (patch) => {
     onFocusZone?.();
     if (!onChange) return;
-    onChange({
+    const merged = {
       ...profile,
       claim_mode: 'NEW_PROFILE_21',
       claimed_member_id: null,
       ...patch,
+    };
+    const tiered = buildTieredStandardProfile(merged);
+    onChange({
+      ...merged,
+      ...tiered,
     });
   };
 
@@ -292,16 +364,12 @@ const RegistrationProfileForm = ({
     });
   };
 
-  // Quy chuẩn phân tách rõ ràng giữa Nhãn (Label) và Dữ liệu (Data) [UAT-IMP4]:
-  // - Nhãn: chữ thường nét mảnh vừa (font-normal text-slate-600), dấu * đỏ rõ.
-  // - Dữ liệu: chữ đậm tương phản cao (font-bold text-slate-900), placeholder mảnh mờ.
   const labelClass = 'block text-base font-normal text-slate-600 mb-1.5';
   const inputClass =
     'min-h-[48px] h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-500';
   const textareaClass =
     'min-h-[76px] w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base font-bold leading-relaxed text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-500';
 
-  // Đánh giá trạng thái hoàn chỉnh từng Card (biểu tượng ✓ xanh lá vs ◌ hổ phách)
   const isCard1Complete = Boolean(String(profile.full_name || '').trim());
   const isCard2Complete = Boolean(String(profile.father_name || '').trim());
   const hasAnySocial = socialLinks.some((s) => String(s.value || '').trim() !== '');
@@ -318,37 +386,44 @@ const RegistrationProfileForm = ({
     rawRefName && refPhoneValid && String(profile.note || '').trim().length > 10
   );
 
+  const isUnknownAnchor = profile.anchor_discovery_status === 'UNKNOWN_EP';
+
   return (
     <div ref={rootRef} className="space-y-4">
-      {/* Chú giải quy ước biểu tượng trạng thái Card cho người cao tuổi */}
+      {/* Chú giải quy ước biểu tượng & Phân tầng SP-CORE / SP-EXTENDED (V2.1) */}
       <div
         role="note"
-        className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-700"
+        className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-700"
       >
-        <span className="inline-flex items-center gap-1.5 font-normal">
-          <CheckCircle2 size={20} strokeWidth={2.5} className="text-emerald-700 shrink-0" />
-          <span>Đã hoàn chỉnh</span>
-        </span>
-        <span className="inline-flex items-center gap-1.5 font-normal">
-          <CircleDashed size={20} strokeWidth={2.2} className="text-amber-600 shrink-0" />
-          <span>Chưa hoàn chỉnh</span>
-        </span>
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5 font-normal">
+            <CheckCircle2 size={20} strokeWidth={2.5} className="text-emerald-700 shrink-0" />
+            <span>Đã hoàn chỉnh</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-normal">
+            <CircleDashed size={20} strokeWidth={2.2} className="text-amber-600 shrink-0" />
+            <span>Chưa hoàn chỉnh</span>
+          </span>
+        </div>
+        <p className="text-sm font-normal text-slate-600">
+          Bác chỉ cần điền <strong>5 thông tin cốt lõi (SP-CORE)</strong> có dấu{' '}
+          <span className="font-bold text-rose-600">*</span>; các thông tin mở rộng (SP-EXTENDED) có thể bổ sung sau khi lập cây gia phả.
+        </p>
       </div>
 
       {/* =====================================================================
-          CARD 1: 1. Thông tin nhân thân [UAT-IMP4 Mục 3]
+          CARD 1: 1. Thông tin nhân thân (SP-CORE & SP-EXTENDED)
          ===================================================================== */}
       <CollapsibleDetailCard
-        title="1. Thông tin nhân thân"
+        title="1. Thông tin nhân thân (SP-CORE)"
         statusLabel={isCard1Complete ? 'Đã hoàn chỉnh' : 'Chưa hoàn chỉnh'}
         statusVariant={isCard1Complete ? 'complete' : 'pending'}
-        voiceText="Mục 1: Thông tin nhân thân. Bác nhập họ và tên khai sinh, tên tự hoặc tên thường gọi, chọn giới tính và tình trạng sống chết, ngày tháng năm sinh và nơi sinh nguyên quán."
+        voiceText="Mục 1: Thông tin nhân thân cốt lõi. Bác nhập họ và tên khai sinh, chọn giới tính, tình trạng sống chết, năm sinh. Tên tự và quê quán có thể điền thêm nếu nhớ."
         expanded={expandedCards.basic}
         onToggle={(next) => toggleCard('basic', next)}
         disabled={disabled}
       >
         <div className="space-y-3.5">
-          {/* Họ và tên khai sinh (1 hàng riêng) */}
           <div>
             <label className={labelClass}>
               Họ và tên khai sinh <span className="font-bold text-rose-600">*</span>
@@ -370,24 +445,6 @@ const RegistrationProfileForm = ({
             )}
           </div>
 
-          {/* 3a) Tên tự / Tên hiệu / Tên thường gọi: 1 hàng riêng biệt trọn chiều ngang */}
-          <div>
-            <label className={labelClass}>
-              Tên tự / Tên hiệu / Tên thường gọi
-            </label>
-            <input
-              type="text"
-              disabled={disabled}
-              value={profile.alias || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('alias', e.target.value)}
-              data-field-key="alias"
-              placeholder="Nhập tên tự, tên hiệu hoặc tên thường gọi ở quê (nếu có)"
-              className={inputClass}
-            />
-          </div>
-
-          {/* 3b) Giới tính & Sống/Chết trên cùng 1 hàng chia 2 cột */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelClass}>
@@ -409,7 +466,9 @@ const RegistrationProfileForm = ({
             </div>
 
             <div>
-              <label className={labelClass}>Sống/Chết</label>
+              <label className={labelClass}>
+                Sống/Chết <span className="font-bold text-rose-600">*</span>
+              </label>
               <select
                 disabled={disabled}
                 value={profile.is_alive === false ? 'false' : 'true'}
@@ -442,9 +501,10 @@ const RegistrationProfileForm = ({
             </div>
           )}
 
-          {/* Ngày / Tháng / Năm sinh */}
           <div>
-            <label className={labelClass}>Ngày / Tháng / Năm sinh (Dương lịch)</label>
+            <label className={labelClass}>
+              Ngày / Tháng / Năm sinh <span className="text-slate-500">(Năm sinh cốt lõi)</span>
+            </label>
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="number"
@@ -488,9 +548,26 @@ const RegistrationProfileForm = ({
             )}
           </div>
 
-          {/* 3c) Nơi sinh / Nguyên quán: Text Area tối thiểu 2 dòng */}
           <div>
-            <label className={labelClass}>Nơi sinh / Nguyên quán</label>
+            <label className={labelClass}>
+              Tên tự / Tên hiệu / Tên thường gọi <span className="text-slate-500">(Mở rộng)</span>
+            </label>
+            <input
+              type="text"
+              disabled={disabled}
+              value={profile.alias || ''}
+              onFocus={() => onFocusZone?.()}
+              onChange={(e) => updateField('alias', e.target.value)}
+              data-field-key="alias"
+              placeholder="Nhập tên tự, tên hiệu hoặc tên thường gọi ở quê (nếu có)"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className={labelClass}>
+              Nơi sinh / Nguyên quán <span className="text-slate-500">(Mở rộng)</span>
+            </label>
             <textarea
               rows={2}
               disabled={disabled}
@@ -506,15 +583,13 @@ const RegistrationProfileForm = ({
       </CollapsibleDetailCard>
 
       {/* =====================================================================
-          CARD 2: 2. Vị trí phả hệ & Tiền nhân [UAT-IMP4 Mục 4]
-          - 4a) Tiêu đề: "2. Vị trí phả hệ & Tiền nhân"
-          - 4b) Tất cả thông tin tên & chi/nhánh bố trí thành 1 hàng
+          CARD 2: 2. Vị trí phả hệ, Tiền nhân & Điểm neo BUAD (V2.1)
          ===================================================================== */}
       <CollapsibleDetailCard
-        title="2. Vị trí phả hệ & Tiền nhân"
+        title="2. Vị trí phả hệ, Tiền nhân & Điểm neo"
         statusLabel={isCard2Complete ? 'Đã hoàn chỉnh' : 'Chưa hoàn chỉnh'}
         statusVariant={isCard2Complete ? 'complete' : 'pending'}
-        voiceText="Mục 2: Vị trí phả hệ và Tiền nhân. Bác nhập họ tên Cha bắt buộc, cùng tên Mẹ, Ông Bà nội, đời thứ và tên Chi Phái nếu biết."
+        voiceText="Mục 2: Vị trí phả hệ và Dò tìm điểm neo. Bác nhập họ tên Cha bắt buộc, cùng tên Mẹ, Ông Bà nội, và chọn xem nhánh của bác đã rõ điểm nối trên cây họ hay chưa."
         expanded={expandedCards.lineage}
         onToggle={(next) => toggleCard('lineage', next)}
         disabled={disabled}
@@ -554,8 +629,100 @@ const RegistrationProfileForm = ({
             />
           </div>
 
+          {/* [UNIFIED-E2E-V2.1] Dò tìm điểm neo BUAD (KNOWN_EP vs UNKNOWN_EP) */}
+          <div className="space-y-3 rounded-xl border-2 border-indigo-200 bg-indigo-50/60 p-3.5">
+            <div className="flex items-center gap-2">
+              <GitBranch size={18} className="text-indigo-700 shrink-0" />
+              <p className="text-base font-bold text-indigo-950">
+                Xác định điểm nối trên Cây Gia Phả
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2">
+              <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-white p-3 cursor-pointer">
+                <input
+                  type="radio"
+                  name="anchor_discovery_status"
+                  disabled={disabled}
+                  checked={!isUnknownAnchor}
+                  onChange={() =>
+                    emitProfilePatch({
+                      anchor_discovery_status: 'KNOWN_EP',
+                      needs_unanchored_grant: false,
+                    })
+                  }
+                  className="mt-1 h-4 w-4 shrink-0 text-emerald-600"
+                />
+                <span className="text-base font-semibold text-slate-900">
+                  Đã biết rõ Cha/Mẹ hoặc Ông/Bà trên Sổ Họ để nối trực tiếp
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-white p-3 cursor-pointer">
+                <input
+                  type="radio"
+                  name="anchor_discovery_status"
+                  disabled={disabled}
+                  checked={isUnknownAnchor}
+                  onChange={() =>
+                    emitProfilePatch({
+                      anchor_discovery_status: 'UNKNOWN_EP',
+                      needs_unanchored_grant: true,
+                    })
+                  }
+                  className="mt-1 h-4 w-4 shrink-0 text-indigo-600"
+                />
+                <span className="text-base font-semibold text-slate-900">
+                  Chưa rõ điểm nối trên Cây Chính (Nhánh thất lạc / khuyết đời trung gian — cần mở khung 5 đời dựng trước)
+                </span>
+              </label>
+            </div>
+
+            {isUnknownAnchor && (
+              <div className="space-y-3 pt-1">
+                <div>
+                  <label className={labelClass}>
+                    Tên gợi nhớ nhánh gia đình dự kiến
+                  </label>
+                  <input
+                    type="text"
+                    disabled={disabled}
+                    value={profile.suggested_lot_title || ''}
+                    onFocus={() => onFocusZone?.()}
+                    onChange={(e) =>
+                      updateField('suggested_lot_title', e.target.value)
+                    }
+                    data-field-key="suggested_lot_title"
+                    placeholder="Ví dụ: Nhánh cụ Nguyễn Văn Tổ (Chi 2)"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>
+                    Nguồn sử liệu / Gia phả gốc đối chiếu
+                  </label>
+                  <input
+                    type="text"
+                    disabled={disabled}
+                    value={profile.source_citation || ''}
+                    onFocus={() => onFocusZone?.()}
+                    onChange={(e) =>
+                      updateField('source_citation', e.target.value)
+                    }
+                    data-field-key="source_citation"
+                    placeholder="Ví dụ: Gia phả chép tay chi Giáp năm 1998, bia mộ..."
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           <div>
-            <label className={labelClass}>Họ và tên Ông nội</label>
+            <label className={labelClass}>
+              Họ và tên Ông nội <span className="text-slate-500">(Mở rộng)</span>
+            </label>
             <input
               type="text"
               disabled={disabled}
@@ -568,7 +735,9 @@ const RegistrationProfileForm = ({
           </div>
 
           <div>
-            <label className={labelClass}>Họ và tên Bà nội</label>
+            <label className={labelClass}>
+              Họ và tên Bà nội <span className="text-slate-500">(Mở rộng)</span>
+            </label>
             <input
               type="text"
               disabled={disabled}
@@ -581,7 +750,9 @@ const RegistrationProfileForm = ({
           </div>
 
           <div>
-            <label className={labelClass}>Tên Chi / Phái / Nhánh</label>
+            <label className={labelClass}>
+              Tên Chi / Phái / Nhánh <span className="text-slate-500">(Mở rộng)</span>
+            </label>
             <input
               type="text"
               disabled={disabled}
@@ -594,7 +765,9 @@ const RegistrationProfileForm = ({
           </div>
 
           <div>
-            <label className={labelClass}>Đời thứ mấy trong họ (nếu biết)</label>
+            <label className={labelClass}>
+              Đời thứ mấy trong họ <span className="text-slate-500">(Mở rộng)</span>
+            </label>
             <input
               type="number"
               min={1}
@@ -645,21 +818,18 @@ const RegistrationProfileForm = ({
       </CollapsibleDetailCard>
 
       {/* =====================================================================
-          CARD 3: 3. Địa chỉ cư trú & Mạng xã hội [UAT-IMP4 Mục 5]
-          - 5a) Địa chỉ cư trú: Text Area tối thiểu 2 dòng
-          - 5b) Mạng xã hội: Loại (Zalo, Facebook, Telegram, WhatsApp...) + Giá trị + thêm dòng
+          CARD 3: 3. Địa chỉ cư trú & Mạng xã hội (SP-EXTENDED - Tùy chọn ở RAP)
          ===================================================================== */}
       <CollapsibleDetailCard
-        title="3. Địa chỉ cư trú & Mạng xã hội"
-        statusLabel={isCard3Complete ? 'Đã hoàn chỉnh' : 'Chưa hoàn chỉnh'}
+        title="3. Địa chỉ cư trú & Mạng xã hội (Tùy chọn)"
+        statusLabel={isCard3Complete ? 'Đã hoàn chỉnh' : 'Tùy chọn mở rộng'}
         statusVariant={isCard3Complete ? 'complete' : 'default'}
-        voiceText="Mục 3: Địa chỉ cư trú và Mạng xã hội. Bác nhập địa chỉ nơi ở hiện tại và chọn loại mạng xã hội như Zalo, Facebook, Telegram hoặc WhatsApp để điền thông tin liên lạc."
+        voiceText="Mục 3: Địa chỉ cư trú và Mạng xã hội mở rộng. Bác có thể điền ngay hoặc bổ sung sau khi vào dòng họ."
         expanded={expandedCards.residence}
         onToggle={(next) => toggleCard('residence', next)}
         disabled={disabled}
       >
         <div className="space-y-4">
-          {/* 5a) Địa chỉ cư trú: Text Area ít nhất 2 dòng */}
           <div>
             <label className={labelClass}>Địa chỉ cư trú hiện tại</label>
             <textarea
@@ -674,7 +844,6 @@ const RegistrationProfileForm = ({
             />
           </div>
 
-          {/* 5b) Mạng xã hội: Loại + Giá trị + nút thêm dòng */}
           <div className="space-y-2.5">
             <label className={labelClass}>Mạng xã hội liên hệ</label>
 
@@ -744,10 +913,7 @@ const RegistrationProfileForm = ({
       </CollapsibleDetailCard>
 
       {/* =====================================================================
-          CARD 4: 4. Lời nhắn & Minh chứng [UAT-IMP4 Mục 6]
-          - 6a) Tiêu đề: "4. Lời nhắn & Minh chứng"
-          - 6b) Bắt buộc (*) Họ & tên người giới thiệu + Số điện thoại người giới thiệu
-                (EU tự nhập tự do, không tra cứu danh sách thành viên)
+          CARD 4: 4. Lời nhắn & Minh chứng
          ===================================================================== */}
       <CollapsibleDetailCard
         title="4. Lời nhắn & Minh chứng"
@@ -759,7 +925,6 @@ const RegistrationProfileForm = ({
         disabled={disabled}
       >
         <div className="space-y-4">
-          {/* 6b) Người giới thiệu trong họ (BẮT BUỘC * — tự nhập, không tra cứu members) */}
           <div className="space-y-3.5 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
             <p className="text-base font-bold text-amber-950">
               Người giới thiệu trong họ{' '}
@@ -838,7 +1003,6 @@ const RegistrationProfileForm = ({
             </div>
           </div>
 
-          {/* Lời nhắn gửi Ban Quản trị xác minh */}
           <div>
             <label className={labelClass}>
               Lời nhắn gửi Ban Quản trị xác minh{' '}

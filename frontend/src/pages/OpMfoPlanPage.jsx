@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/pages/OpMfoPlanPage.jsx  
- * DATETIME   : 2026-11-30T13:00:00+07:00
- * VERSION    : 5.2.1-WP-U5L-03-STRICT-GRANT-V3
+ * DATETIME   : 2026-12-01T23:45:00+07:00
+ * VERSION    : 5.4.0-UNIFIED-E2E-V2.1-HARDENED
  * DESCRIPTION:
  * - Vá dứt điểm Bug 19: Khôi phục nút +/- (thu/hiện con trực tiếp) trên Node Box sau khi duyệt Cửa 1 (khi mở Xưởng Cửa 2).
  * - Bổ sung hasChildren, collapsed, và onToggleChildren vào profileDisplayNodes khi isGate2 === true.
@@ -56,7 +56,7 @@ import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
 import { MFO_VOICE_SELF } from '../features/mfo/constants/mfoVoiceHelp.self.js';
 import { toMfoUserMessage, MFO_USER_SUCCESS } from '../features/mfo/constants/mfoUserErrors.js';
-import { saveStaging, submitResult, createPlan, getFullMfoSet, savePlanDraft, getDraftPayload, getMyUnanchoredGrantStatus } from '../features/mfo/api/mfoApi.js';
+import { saveStaging, submitResult, createPlan, getFullMfoSet, savePlanDraft, getDraftPayload, getMyUnanchoredGrantStatus, getSeedContext } from '../features/mfo/api/mfoApi.js';
 import { buildMfoGraph } from '../features/mfo/lib/mfoGraphAdapter.js';
 import { fulfillViewFocus5L, getOriginMemberIdForSubmission } from '../shared/services/genealogyViewFocusService.js';
 import { sanitizeLines } from '../features/mfo/lib/sanitizeLines.js';
@@ -185,6 +185,8 @@ export function OpMfoPlanPage() {
   const [adminNote, setAdminNote] = useState('');
   const [lotMode, setLotMode] = useState('ANCHORED');
   const [grantInfo, setGrantInfo] = useState({ canCreateUnanchored: false, remainingQuota: 0, grant: null });
+  const [seedContextInfo, setSeedContextInfo] = useState(null);
+  const [sourceOnboardingCaseId, setSourceOnboardingCaseId] = useState(null);
   const [lotTitle, setLotTitle] = useState('');
   const [sourceCitation, setSourceCitation] = useState('');
   const [line0Draft, setLine0Draft] = useState({ full_name: '', gender: 'NAM', is_alive: true, birth_year: '', note: '' });
@@ -197,26 +199,96 @@ export function OpMfoPlanPage() {
   const [profileChoices, setProfileChoices] = useState([]);
   const [profileAlarm, setProfileAlarm] = useState('');
   const hydratedDraftRef = useRef(null);
+  const seedAppliedRef = useRef(false);
   const profileOpenRef = useRef(null);
-  
+
   useEffect(() => {
     let cancelled = false;
     if (!user) return undefined;
-    getMyUnanchoredGrantStatus()
-      .then((res) => {
-        if (cancelled) return;
-        const d = res?.data?.data || res?.data || {};
+    const openingDraftId = searchParams.get('draft') || searchParams.get('ticket_id') || routeTicketId;
+
+    Promise.all([
+      getMyUnanchoredGrantStatus().catch(() => null),
+      !openingDraftId ? getSeedContext().catch(() => null) : Promise.resolve(null),
+    ]).then(([grantRes, seedCtx]) => {
+      if (cancelled) return;
+      if (grantRes) {
+        const d = grantRes?.data?.data || grantRes?.data || {};
         setGrantInfo({
           canCreateUnanchored: Boolean(d.canCreateUnanchored),
           remainingQuota: Number(d.remainingQuota || 0),
           grant: d.grant || null,
         });
-      })
-      .catch(() => {});
+      }
+
+      if (seedCtx && seedCtx.seedAvailable && !seedCtx.seedConsumed && !seedAppliedRef.current) {
+        seedAppliedRef.current = true;
+        setSeedContextInfo(seedCtx);
+        if (seedCtx.sourceOnboardingCaseId) {
+          setSourceOnboardingCaseId(seedCtx.sourceOnboardingCaseId);
+        }
+
+        const p0 = seedCtx.line0Prefill || {};
+        if (p0.lotTitle) setLotTitle(p0.lotTitle);
+        if (p0.sourceCitation) setSourceCitation(p0.sourceCitation);
+
+        const injectLine0CanvasNode = (labelSuffix) => {
+          if (!p0.fullName) return;
+          setLine0Draft({
+            full_name: p0.fullName,
+            gender: p0.gender || 'NAM',
+            is_alive: p0.isAlive !== false,
+            birth_year: p0.birthYear != null ? String(p0.birthYear) : '',
+            note: '',
+          });
+          isUserMutatedRef.current = true;
+          setNodes((prev) => {
+            const line0Node = {
+              id: 'line-0',
+              type: 'familyCouple',
+              position: { x: 40, y: 0 },
+              style: { width: 240 },
+              data: {
+                id: 'line-0',
+                treeId: 'line-0',
+                depth: 0,
+                clanName: `${p0.fullName} ${labelSuffix}`,
+                partnerName: null,
+                unassignedCount: 0,
+                tabs: [],
+                isAnonymous: false,
+                originSource: 'from_unanchored_line0',
+              },
+            };
+            return [
+              line0Node,
+              ...prev.filter((n) => !(n.type === 'emptyNode' && Number(n.data?.depth) === 0)),
+            ];
+          });
+        };
+
+        if (seedCtx.mode === 'UN_EP') {
+          setLotMode('UNANCHORED');
+          setTargetMemberId(null);
+          injectLine0CanvasNode('(Gốc chưa neo)');
+        } else if (seedCtx.mode === 'CLAN_SETUP') {
+          setLotMode('CLAN_SETUP');
+          if (p0.originMemberId) {
+            setTargetMemberId(p0.originMemberId);
+          } else {
+            injectLine0CanvasNode('(Tiền nhân / Trưởng họ)');
+          }
+        } else if (seedCtx.mode === 'EP_LOCKED' && p0.originMemberId) {
+          setLotMode('ANCHORED');
+          setTargetMemberId(p0.originMemberId);
+        }
+      }
+    });
+
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, routeTicketId, searchParams, setNodes]);
 
   const urlGate = searchParams.get('gate');
   const isGate2 = urlGate === '2' || (proposalStatus === 'APPROVED' && profileFlags.plan_ok === true);
@@ -714,6 +786,10 @@ export function OpMfoPlanPage() {
 
       switch (actionType) {
         case 'SELECT_MEMBER':
+          if (seedContextInfo?.mode === 'EP_LOCKED' && Number(targetDepth) === 0) {
+            mfoToast.warning('Line 0 đã được khóa cứng vào điểm neo trên Sổ Họ từ hồ sơ đăng ký.');
+            return;
+          }
           try {
             sessionStorage.setItem('mfo.assignLine', String(targetDepth));
           } catch {}
@@ -1059,6 +1135,7 @@ export function OpMfoPlanPage() {
       const payload = extractCurrentPayload();
       const res = await savePlanDraft({
         ...payload,
+        source_onboarding_case_id: sourceOnboardingCaseId || undefined,
         lot_mode: lotMode,
         lot_title: lotTitle.trim() || null,
         source_citation: sourceCitation.trim() || null,
@@ -1135,6 +1212,7 @@ export function OpMfoPlanPage() {
 
       const response = await createPlan({
         ticket_id: currentDraftTicketId || searchParams.get('draft') || null,
+        source_onboarding_case_id: sourceOnboardingCaseId || undefined,
         lot_mode: lotMode,
         lot_title: lotTitle.trim() || null,
         source_citation: sourceCitation.trim() || null,
@@ -1368,8 +1446,23 @@ export function OpMfoPlanPage() {
   return (
     <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
       <TenantHeader tenant={tenant} subtitle={isGate2 ? profileLabel : "Tạo nhánh phả hệ"} />
-      {!isGate2 && !isReadOnly && ((grantInfo.canCreateUnanchored && Number(grantInfo.remainingQuota || 0) > 0) || lotMode !== 'ANCHORED') ? (
+      {!isGate2 && !isReadOnly && ((grantInfo.canCreateUnanchored && Number(grantInfo.remainingQuota || 0) > 0) || lotMode !== 'ANCHORED' || seedContextInfo?.seedAvailable) ? (
         <section className="mx-3 mt-3 rounded-3xl border border-indigo-200 bg-white p-3.5 shadow-sm space-y-2.5">
+          {seedContextInfo?.seedAvailable && !seedContextInfo?.seedConsumed && (
+            <div
+              role="status"
+              data-testid="mfo-rap-seed-banner"
+              className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-950"
+            >
+              {seedContextInfo.mode === 'UN_EP'
+                ? 'Chế độ UN-EP: Đã tự động điền sẵn Line 0 từ hồ sơ đăng ký (vẽ từ trên xuống Line 1..4).'
+                : seedContextInfo.mode === 'EP_LOCKED'
+                  ? 'Chế độ EP Chỉ định sẵn: Đã khóa cứng Line 0 vào đúng thành viên đã duyệt trên Sổ Họ (vẽ từ trên xuống Line 1..4).'
+                  : seedContextInfo.mode === 'CLAN_SETUP'
+                    ? 'Chế độ Khởi tạo Dòng họ mới (CLAN_SETUP): Tự do vẽ 2 chiều trong khung 5 đời và tự động qua Cửa 1.'
+                    : 'Đã nạp ngữ cảnh khởi tạo từ hồ sơ đăng ký.'}
+            </div>
+          )}
           <p className="text-sm font-black text-slate-900">Điểm khởi đầu nhánh 5 đời (Line 0)</p>
           <div className="grid grid-cols-1 gap-2">
             <label className={`flex min-h-[44px] items-center gap-2.5 rounded-2xl border px-3 py-2 text-sm font-bold cursor-pointer ${lotMode === 'ANCHORED' ? 'border-indigo-500 bg-indigo-50 text-indigo-950' : 'border-slate-200 text-slate-700'}`}>
@@ -1397,7 +1490,7 @@ export function OpMfoPlanPage() {
             )}
           </div>
 
-          {lotMode === 'UNANCHORED' && (
+          {(lotMode === 'UNANCHORED' || (lotMode === 'CLAN_SETUP' && !targetMemberId)) && (
             <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-3 space-y-2.5 text-sm">
               <p className="font-semibold text-amber-950">
                 Lô 5 đời này chưa gắn điểm neo trên Cây Chính. Sau khi Cửa 2 gắn neo, bạn mới có thể mở lô gối đầu tiếp theo.

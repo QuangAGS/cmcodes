@@ -1,37 +1,27 @@
 /**
  * =============================================================================
  * PATH       : frontend/src/features/admin/components/UserApprovalForm.jsx
- * DATETIME   : 2026-11-23T15:50:00+07:00
- * VERSION    : 15.5.0-ISO29148-UAT-BUG12
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 15.6.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
- * - [UAT-IMP5 2026-11-21]:
- *   1. Bổ sung Card chuyên biệt "1. Thông tin Người giới thiệu trong họ" hiển thị
- *      Họ tên & Số điện thoại người giới thiệu từ registration_profile / snapshot,
- *      kèm nút gọi điện trực tiếp (tel:...) và nút "Tra cứu người giới thiệu
- *      trên sổ họ" mở AdminClanLookupDrawer.
- *   2. Tổ chức toàn bộ các nhóm thông tin bằng CollapsibleDetailCard (Dòng 1: Title;
- *      Dòng 2: 3 cột Icon trạng thái 48x48 | Nghe | Mở ra/Đóng lại) +
- *      KeyValueDetailTable (bảng 2 cột nhãn italic, dữ liệu đậm, Text Area).
- *   3. Mỗi Card có ô tích khẳng định: "Tôi đã xem và khẳng định đã kiểm soát
- *      nhóm thông tin này". Khi chưa tích, Card mang biểu tượng ◌ màu cam; khi
- *      tích xong chuyển sang ✓ màu xanh lá.
- *   4. Approval Gate: Khóa nút "Phê duyệt hồ sơ" cho tới khi Admin tích khẳng định
- *      đã kiểm soát 100% các nhóm thông tin (hiển thị inline helper text >= 16px
- *      liệt kê các mục chưa kiểm soát; cấm dùng tooltip).
- * - Bảo toàn trọn vẹn các luồng nghiệp vụ: EM 3 lớp, 21 trường, CLAN SETUP (C1-S/C2-S),
- *   Multi-Home C1, từ chối lần cuối 2 bước, trả về sửa (RETURN_FOR_REVISION) và mở lại.
+ * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
+ *   1. Bổ sung khối kiểm soát Trùng lặp Đa tín hiệu (`dedupCheck.maxScore >= 75`):
+ *      - Hiển thị cảnh báo đỏ danh sách ứng viên nghi trùng kèm Tứ giác nhận diện
+ *        (Họ tên + Năm sinh + Tên Cha/Mẹ + Chi/Quê quán).
+ *      - Khóa nút "Phê duyệt hồ sơ" cho tới khi Admin tích chọn ô xác nhận bắt buộc:
+ *        "Tôi đã kiểm tra và xác nhận đây là hai người khác nhau trùng tên (không phải 1 người lập 2 tài khoản)"
+ *        (`confirmDistinctPerson = true`).
+ *   2. Bổ sung khối **Pre-checked Grant (`UNANCHORED_GRANT`)**:
+ *      - Tự động hiển thị ở trạng thái đã tích chọn mặc định khi `rapSeed.needs_unanchored_grant === true`
+ *        (hoặc `anchor_discovery_status === 'UNKNOWN_EP'`).
+ *      - Cho phép `CLAN_ADMIN` bỏ tích (từ chối cấp grant) hoặc giữ nguyên tích để cấp đồng bộ
+ *        trong 1 DB Transaction khi phê duyệt `DA_DUYET`.
+ * - Bảo toàn trọn vẹn UAT-IMP5 (Card 2 dòng / 3 cột, Approval Gate từng nhóm thông tin,
+ *   EM 3 lớp, 21 trường, CLAN SETUP C1-S/C2-S, Multi-Home C1, từ chối lần cuối 2 bước).
  * =============================================================================
  * CHANGELOGS:
- * - 2026-08-04T17:20:00+07:00 (v14.4.3-PR-OP-4-FINAL-LABEL): 3 khung đối soát + từ chối lần cuối.
- * - 2026-11-13T17:15:00+07:00 (v14.9.0-MULTIHOME-UAT-BUG2-ISCLAN-COMPOSITE): Hiển thị ghép is_clan.
- * - 2026-11-21T17:30:00+07:00 (v15.0.0-ISO29148-UAT-IMP5):
- *   + Thêm Card Người giới thiệu + Tra cứu nhanh sổ họ.
- *   + Chuẩn hóa Card 2 dòng / 3 cột + Checkbox khẳng định kiểm soát từng Card + Approval Gate.
- * - 2026-11-23T06:13:00+07:00 (v15.4.0-ISO29148-UAT-IMP6-CLAN-SETUP):
- *   + Cập nhật Card 3 của CLAN_SETUP hiển thị 4 thông tin thẩm định khởi tạo dòng họ
- *     (setup_purpose, known_generations, earliest_ancestor_name, clan_origin_place) +
- *     người thân tham chiếu tùy chọn (bãi bỏ cảnh báo thiếu người >= 60 tuổi).
- *   + Bổ sung cảnh báo đối chiếu tự động tên dòng họ trùng trên Card 1.
+ * - 2026-11-23 (15.5.0): UAT-Bug 12.
+ * - 2026-12-01 (15.6.0): Bổ sung Deduplication >= 75 Gate & Pre-checked UNANCHORED_GRANT (V2.1).
  * =============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -47,6 +37,7 @@ import {
   CircleDashed,
   ShieldCheck,
   AlertTriangle,
+  GitBranch,
 } from 'lucide-react';
 import CollapsibleDetailCard from '../../../components/common/CollapsibleDetailCard.jsx';
 import KeyValueDetailTable from '../../../components/common/KeyValueDetailTable.jsx';
@@ -218,12 +209,19 @@ const UserApprovalForm = ({
   onCancel,
   loading,
   onOpenClanLookup,
+  serverDedupAlert = null,
 }) => {
   const raw = userData?.rawBackendData || userData || {};
 
   const userCore = raw.userData || raw;
   const snapshot = userCore.temp_snapshot || raw.temp_snapshot || {};
   const caseMetadata = raw.caseMetadata || userCore.caseMetadata || {};
+  const rapSeed =
+    raw.rapSeed ||
+    userCore.rapSeed ||
+    (caseMetadata.rap_seed && typeof caseMetadata.rap_seed === 'object'
+      ? caseMetadata.rap_seed
+      : null);
   const regProfile =
     caseMetadata.registration_profile &&
     typeof caseMetadata.registration_profile === 'object'
@@ -250,6 +248,37 @@ const UserApprovalForm = ({
     raw.caseType === 'CLAN_SETUP' ||
     userCore.caseType === 'CLAN_SETUP' ||
     regProfile.claim_mode === 'CLAN_SETUP';
+
+  // [UNIFIED-E2E-V2.1] Trạng thái trùng lặp >= 75 điểm & Pre-checked UNANCHORED_GRANT
+  const dedupInfo = useMemo(() => {
+    if (serverDedupAlert && Array.isArray(serverDedupAlert.candidates)) {
+      return {
+        maxScore: Number(serverDedupAlert.dedup_score || 75),
+        requiresConfirmation: true,
+        candidates: serverDedupAlert.candidates,
+      };
+    }
+    const baseDedup = raw.dedupCheck || userCore.dedupCheck || null;
+    if (baseDedup && typeof baseDedup === 'object') {
+      return {
+        maxScore: Number(baseDedup.maxScore || 0),
+        requiresConfirmation:
+          baseDedup.requiresConfirmation === true ||
+          Number(baseDedup.maxScore || 0) >= 75,
+        candidates: Array.isArray(baseDedup.candidates) ? baseDedup.candidates : [],
+      };
+    }
+    return { maxScore: 0, requiresConfirmation: false, candidates: [] };
+  }, [serverDedupAlert, raw.dedupCheck, userCore.dedupCheck]);
+
+  const seedSuggestsUnanchored = Boolean(
+    !isClanSetupCase &&
+      !isClaimEmCase &&
+      (rapSeed?.needs_unanchored_grant === true ||
+        rapSeed?.anchor_discovery_status === 'UNKNOWN_EP' ||
+        regProfile.needs_unanchored_grant === true ||
+        regProfile.anchor_discovery_status === 'UNKNOWN_EP')
+  );
 
   const agreedRulesObj = raw.agreedRules || userCore.agreedRules || {};
   const hasAgreedRules = Boolean(
@@ -303,12 +332,17 @@ const UserApprovalForm = ({
     return '';
   };
 
-  // Trạng thái tích khẳng định đã xem & kiểm soát từng nhóm thông tin [UAT-IMP5 Mục 2]
   const [verifiedCards, setVerifiedCards] = useState({});
   const [showRawJson, setShowRawJson] = useState(false);
   const [duplicateClanMatches, setDuplicateClanMatches] = useState([]);
   const [confirmFinalStep2, setConfirmFinalStep2] = useState(false);
+  const [confirmDistinctPerson, setConfirmDistinctPerson] = useState(false);
+  const [grantUnanchored, setGrantUnanchored] = useState(seedSuggestsUnanchored);
   const [localValidationMsg, setLocalValidationMsg] = useState('');
+
+  useEffect(() => {
+    setGrantUnanchored(seedSuggestsUnanchored);
+  }, [seedSuggestsUnanchored]);
 
   const [formState, setFormState] = useState({
     userId: userCore.id || raw.id,
@@ -359,7 +393,6 @@ const UserApprovalForm = ({
     setLocalValidationMsg('');
   };
 
-  // Trích xuất thông tin Người giới thiệu trong họ [UAT-IMP5 Mục 1]
   const referrerName = cleanStr(
     regProfile.referrer_name ||
       regProfile.referrer_info?.full_name ||
@@ -375,7 +408,6 @@ const UserApprovalForm = ({
       raw.referrer_phone
   );
 
-  // Xây dựng danh sách các Card kiểm soát theo loại hồ sơ
   const reviewCards = useMemo(() => {
     const genderCode = String(
       regProfile.gender || snapshot.gender || 'NAM'
@@ -419,9 +451,6 @@ const UserApprovalForm = ({
       'Không khai báo'
     );
 
-    // =========================================================================
-    // NHÁNH A: HỒ SƠ LẬP DÒNG HỌ MỚI (CLAN_SETUP)
-    // =========================================================================
     if (isClanSetupCase) {
       const clanNameText = cleanStr(
         tenant?.name || tenant?.clan_name || snapshot.clanName,
@@ -654,12 +683,8 @@ const UserApprovalForm = ({
       ];
     }
 
-    // =========================================================================
-    // NHÁNH B: HỒ SƠ XIN GIA NHẬP DÒNG HỌ (CLAIM_EM HOẶC NEW_PROFILE_21)
-    // =========================================================================
     const socialRows = extractSocialRows(regProfile, snapshot, userCore);
 
-    // Card 1: Thông tin Người giới thiệu trong họ [UAT-IMP5 Mục 1]
     const card1Referrer = {
       id: 'referrer_info',
       shortLabel: 'Mục 1 (Người giới thiệu)',
@@ -719,7 +744,6 @@ const UserApprovalForm = ({
       ),
     };
 
-    // Card 2: Thông tin nhân thân người đăng ký
     const card2Personal = {
       id: 'personal_info',
       shortLabel: 'Mục 2 (Nhân thân)',
@@ -741,7 +765,6 @@ const UserApprovalForm = ({
         : [],
     };
 
-    // Card 3: Vị trí phả hệ & Tiền nhân (phân nhánh EM vs 21 trường)
     let card3Lineage;
     if (isClaimEmCase) {
       const emSum = claimVerification?.claimed_member_summary || {};
@@ -868,12 +891,33 @@ const UserApprovalForm = ({
           },
           { label: 'Quan hệ với dòng họ', value: resolvedRelationshipDisplay },
           { label: 'Vai vế / Chức trách', value: memberRoleLabel },
+          {
+            label: 'Tình trạng điểm neo (BUAD)',
+            value: seedSuggestsUnanchored
+              ? 'Chưa xác định điểm nối trên Cây Chính (UNKNOWN_EP)'
+              : 'Đã biết điểm nối trực tiếp (KNOWN_EP)',
+          },
+          ...(rapSeed?.suggested_lot_title
+            ? [
+                {
+                  label: 'Tên gợi nhớ nhánh dự kiến',
+                  value: rapSeed.suggested_lot_title,
+                },
+              ]
+            : []),
+          ...(rapSeed?.source_citation
+            ? [
+                {
+                  label: 'Nguồn sử liệu đối chiếu',
+                  value: rapSeed.source_citation,
+                },
+              ]
+            : []),
         ],
         notes: [],
       };
     }
 
-    // Card 4: Địa chỉ cư trú & Mạng xã hội
     const card4Residence = {
       id: 'residence_info',
       shortLabel: 'Mục 4 (Cư trú & MXH)',
@@ -894,7 +938,6 @@ const UserApprovalForm = ({
         : [],
     };
 
-    // Card 5: Lời nhắn, Minh chứng & Tài khoản liên hệ
     const card5ContactNote = {
       id: 'contact_note_info',
       shortLabel: 'Mục 5 (Lời nhắn & Liên hệ)',
@@ -951,9 +994,10 @@ const UserApprovalForm = ({
     referrerPhone,
     duplicateClanMatches,
     onOpenClanLookup,
+    seedSuggestsUnanchored,
+    rapSeed,
   ]);
 
-  // Tính toán Approval Gate [UAT-IMP5 Mục 2]
   const verifiedCount = reviewCards.filter((c) => Boolean(verifiedCards[c.id])).length;
   const totalCardsCount = reviewCards.length;
   const unverifiedCards = reviewCards.filter((c) => !verifiedCards[c.id]);
@@ -962,7 +1006,10 @@ const UserApprovalForm = ({
   const isApproveAction = formState.newStatus === 'DA_DUYET';
   const isActionLockedByStatus =
     currentUserStatus === 'DA_DUYET' || isFinalRejectionRecord;
-  const isApproveBlockedByGate = isApproveAction && !allCardsVerified;
+  const isDedupBlocked =
+    isApproveAction && dedupInfo.requiresConfirmation && !confirmDistinctPerson;
+  const isApproveBlockedByGate =
+    isApproveAction && (!allCardsVerified || isDedupBlocked);
 
   const handleLocalSubmit = (e) => {
     e.preventDefault();
@@ -973,6 +1020,13 @@ const UserApprovalForm = ({
         `Ban Quản trị cần tích khẳng định đã kiểm soát đủ ${totalCardsCount}/${totalCardsCount} nhóm thông tin (còn thiếu: ${unverifiedCards
           .map((c) => c.shortLabel)
           .join(', ')}) trước khi phê duyệt hồ sơ.`
+      );
+      return;
+    }
+
+    if (isDedupBlocked) {
+      setLocalValidationMsg(
+        `Phát hiện nhân vật nghi trùng cao trên Sổ Họ (${dedupInfo.maxScore} điểm). Vui lòng tích xác nhận đây là hai người khác nhau trùng tên trước khi phê duyệt.`
       );
       return;
     }
@@ -1010,6 +1064,9 @@ const UserApprovalForm = ({
       ...formState,
       newStatus,
       isFinalRejection,
+      confirmDistinctPerson: confirmDistinctPerson === true,
+      grantUnanchored:
+        !isClanSetupCase && !isClaimEmCase ? Boolean(grantUnanchored) : false,
     });
   };
 
@@ -1128,7 +1185,6 @@ const UserApprovalForm = ({
           </div>
         )}
 
-        {/* Chú giải biểu tượng trạng thái kiểm soát */}
         <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 size={18} className="text-emerald-700 shrink-0" />
@@ -1141,7 +1197,7 @@ const UserApprovalForm = ({
         </div>
       </div>
 
-      {/* DANH SÁCH CÁC CARD THÔNG TIN KÈM Ô XÁC NHẬN KIỂM SOÁT [UAT-IMP5 Mục 1 & 2] */}
+      {/* DANH SÁCH CÁC CARD THÔNG TIN KÈM Ô XÁC NHẬN KIỂM SOÁT */}
       <div className="space-y-4">
         {reviewCards.map((card, index) => {
           const isChecked = Boolean(verifiedCards[card.id]);
@@ -1160,7 +1216,6 @@ const UserApprovalForm = ({
 
                 {card.extraContent}
 
-                {/* Khối khẳng định đã xem và kiểm soát nhóm thông tin này */}
                 <label
                   className={`flex items-start gap-3 rounded-xl border-2 p-3.5 cursor-pointer transition-colors ${
                     isChecked
@@ -1187,7 +1242,106 @@ const UserApprovalForm = ({
         })}
       </div>
 
-      {/* KHỐI QUYẾT ĐỊNH XỬ LÝ & APPROVAL GATE [UAT-IMP5 Mục 2] */}
+      {/* KHỐI CẢNH BÁO TRÙNG LẶP ĐA TÍN HIỆU >= 75 ĐIỂM [UNIFIED-E2E-V2.1 Mục 3.3] */}
+      {dedupInfo.requiresConfirmation && !isActionLockedByStatus && (
+        <div
+          role="alert"
+          data-testid="user-approval-dedup-warning"
+          className="rounded-2xl border-2 border-rose-400 bg-rose-50 p-4 text-rose-950 space-y-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle size={22} className="mt-0.5 shrink-0 text-rose-700" />
+            <div className="space-y-1">
+              <p className="text-base font-black text-rose-900">
+                Cảnh báo nghi trùng nhân vật trên Sổ Họ ({dedupInfo.maxScore} điểm)
+              </p>
+              <p className="text-sm font-normal text-rose-900">
+                Hệ thống phát hiện thành viên chính thức trên Cây Gia Phả trùng khớp nhiều tín hiệu (Họ tên, Năm sinh, Tên Cha/Mẹ hoặc Quê quán):
+              </p>
+            </div>
+          </div>
+
+          {dedupInfo.candidates.length > 0 && (
+            <div className="space-y-2">
+              {dedupInfo.candidates.map((cand) => (
+                <div
+                  key={cand.memberId}
+                  className="rounded-xl border border-rose-200 bg-white p-3 text-sm space-y-1"
+                >
+                  <p className="font-bold text-slate-900">
+                    {cand.fullName}
+                    {cand.birthYear ? ` (Sinh năm ${cand.birthYear})` : ''} —{' '}
+                    <span className="text-rose-700">{cand.score} điểm</span>
+                  </p>
+                  <p className="text-slate-600">
+                    Cha/Mẹ: {[cand.fatherName, cand.motherName].filter(Boolean).join(' / ') || 'Chưa rõ'} ·{' '}
+                    {cand.branchName || 'Chưa phân chi'}
+                    {cand.generation ? ` · Đời ${cand.generation}` : ''}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <label className="flex items-start gap-3 rounded-xl border-2 border-rose-300 bg-white p-3.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={confirmDistinctPerson}
+              disabled={loading}
+              onChange={(e) => {
+                setConfirmDistinctPerson(e.target.checked);
+                setLocalValidationMsg('');
+              }}
+              data-testid="confirm-distinct-person-checkbox"
+              className="mt-1 h-5 w-5 shrink-0 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+            />
+            <span className="text-base font-bold text-rose-950 leading-snug">
+              Tôi đã kiểm tra và xác nhận đây là hai người khác nhau trùng tên (không phải 1 người lập 2 tài khoản)
+            </span>
+          </label>
+        </div>
+      )}
+
+      {/* KHỐI PRE-CHECKED UNANCHORED_GRANT [UNIFIED-E2E-V2.1 Mục 4.3] */}
+      {!isClanSetupCase && !isClaimEmCase && !isActionLockedByStatus && (
+        <div
+          data-testid="user-approval-prechecked-grant-box"
+          className={`rounded-2xl border-2 p-4 space-y-2.5 ${
+            seedSuggestsUnanchored
+              ? 'border-indigo-300 bg-indigo-50/80 text-indigo-950'
+              : 'border-slate-200 bg-slate-50 text-slate-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <GitBranch size={20} className="text-indigo-700 shrink-0" />
+            <h4 className="text-base font-black">
+              Quyền lập lô phả hệ chưa gắn điểm neo (UNANCHORED_GRANT)
+            </h4>
+          </div>
+
+          <p className="text-sm font-normal text-slate-700">
+            {seedSuggestsUnanchored
+              ? 'Ứng viên khai báo nhánh gia đình chưa xác định được điểm nối trên Cây Chính (UNKNOWN_EP). Hệ thống đã tích chọn sẵn cấp quyền lập lô 5 đời để ứng viên dựng cây ngay sau khi duyệt (Quản trị viên có thể bỏ tích nếu chỉ muốn duyệt vào họ thông thường).'
+              : 'Nếu ứng viên cần dựng nhánh gia phả mới chưa rõ điểm nối trên Cây Chính, Quản trị viên có thể tích chọn cấp quyền UNANCHORED_GRANT ngay tại đây.'}
+          </p>
+
+          <label className="flex items-start gap-3 rounded-xl border border-indigo-200 bg-white p-3.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={grantUnanchored}
+              disabled={loading}
+              onChange={(e) => setGrantUnanchored(e.target.checked)}
+              data-testid="prechecked-grant-checkbox"
+              className="mt-1 h-5 w-5 shrink-0 rounded border-indigo-400 text-indigo-600 focus:ring-indigo-500"
+            />
+            <span className="text-base font-bold text-slate-900 leading-snug">
+              Cấp quyền lập lô 5 đời chưa gắn điểm neo (UNANCHORED_GRANT) đồng bộ khi phê duyệt
+            </span>
+          </label>
+        </div>
+      )}
+
+      {/* KHỐI QUYẾT ĐỊNH XỬ LÝ & APPROVAL GATE */}
       <div className="rounded-2xl border-2 border-slate-300 bg-white p-4 shadow-sm space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
@@ -1263,7 +1417,6 @@ const UserApprovalForm = ({
           </select>
         </div>
 
-        {/* Xác nhận 2 bước khi chọn Từ chối lần cuối */}
         {formState.newStatus === 'TU_CHOI' && (
           <div className="space-y-2.5 rounded-xl border border-rose-200 bg-rose-50/80 p-3.5">
             <label className="flex items-start gap-2.5 cursor-pointer">
@@ -1323,14 +1476,16 @@ const UserApprovalForm = ({
           />
         </div>
 
-        {/* Inline Helper Text >= 16px của Approval Gate (cấm dùng tooltip) */}
         {isApproveBlockedByGate && !isActionLockedByStatus && (
           <p
             role="status"
             className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-base font-bold leading-relaxed text-amber-950"
           >
-            Cần tích khẳng định đã kiểm soát đủ {totalCardsCount}/{totalCardsCount} nhóm thông tin phía trên (còn thiếu:{' '}
-            {unverifiedCards.map((c) => c.shortLabel).join(', ')}) để mở khóa nút Phê duyệt hồ sơ.
+            {!allCardsVerified
+              ? `Cần tích khẳng định đã kiểm soát đủ ${totalCardsCount}/${totalCardsCount} nhóm thông tin phía trên (còn thiếu: ${unverifiedCards
+                  .map((c) => c.shortLabel)
+                  .join(', ')}) để mở khóa nút Phê duyệt hồ sơ.`
+              : `Cần tích ô xác nhận "hai người khác nhau trùng tên" ở khối cảnh báo trùng lặp (${dedupInfo.maxScore} điểm) để mở khóa nút Phê duyệt hồ sơ.`}
           </p>
         )}
 
@@ -1343,7 +1498,6 @@ const UserApprovalForm = ({
           </div>
         )}
 
-        {/* Thanh nút hành động chuẩn 48px / rounded-xl */}
         <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
           <button
             type="button"
@@ -1387,7 +1541,6 @@ const UserApprovalForm = ({
           </button>
         </div>
 
-        {/* Tiện ích xem JSON kỹ thuật khi cần đối chiếu sâu (thu gọn mặc định) */}
         <div className="border-t border-slate-100 pt-2 text-right">
           <button
             type="button"
@@ -1402,6 +1555,8 @@ const UserApprovalForm = ({
                 {
                   user: userCore,
                   registration_profile: regProfile,
+                  rap_seed: rapSeed,
+                  dedup_check: dedupInfo,
                   tenant,
                   member,
                 },

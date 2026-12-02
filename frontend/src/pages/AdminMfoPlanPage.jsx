@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/pages/AdminMfoPlanPage.jsx
- * DATETIME   : 2026-10-29T08:03:00+07:00   
- * VERSION    : 2.6.0-WP-U5L-03-REVIEW-FIX
+ * DATETIME   : 2026-12-01T23:45:00+07:00
+ * VERSION    : 2.8.0-UNIFIED-E2E-V2.1-HARDENED
  * DESCRIPTION:
  * - Vá dứt điểm Bug 3: Card 2 ở Cửa 2 (RESULT) tự động chuyển sang đọc Tóm tắt Tờ khai từ smp_staging_data (hiển thị rõ tên vợ/chồng, con đã kê khai).
  * - Xác nhận Event nút "Duyệt và ghi sổ" thực thi chính xác API Cửa 2 approveResult() qua SRPF Engine mfoResultProcess.
@@ -61,6 +61,7 @@ import {
   approveResult,
   rejectResult,
   returnResultForRevision,
+  returnToGate1,
 } from '../features/mfo/api/mfoApi.js';
 import { diffDraftAgainstInit } from '../features/mfo/lib/mfoDiffEngine.js';
 import { toMfoUserMessage, MFO_USER_SUCCESS } from '../features/mfo/constants/mfoUserErrors.js';
@@ -162,6 +163,8 @@ export function AdminMfoPlanPage() {
   const [selectedAnchorMember, setSelectedAnchorMember] = useState(null);
   const [anchorRelationType, setAnchorRelationType] = useState('AS_CHILD_OF_ANCHOR');
   const [anchorOverrideNote, setAnchorOverrideNote] = useState('');
+  const [showReturnGate1Modal, setShowReturnGate1Modal] = useState(false);
+  const [returnGate1Reason, setReturnGate1Reason] = useState('');
 
   const loadQueue = async () => {
     try {
@@ -480,6 +483,33 @@ export function AdminMfoPlanPage() {
       } else {
         setAlarm(MFO_USER_SUCCESS.APPROVE_RESULT);
       }
+      setSelectedTicketId('');
+      void loadQueue();
+    } catch (error) {
+      setAlarm(toMfoUserMessage(error));
+    } finally {
+      actionLockRef.current = null;
+      setBusyAction(null);
+    }
+  };
+
+  const openReturnToGate1Modal = () => {
+    setReturnGate1Reason(String(globalAdminNote || '').trim());
+    setShowReturnGate1Modal(true);
+  };
+
+  const handleConfirmReturnToGate1 = async () => {
+    const reason = String(returnGate1Reason || '').trim();
+    if (reason.length < 10) {
+      setAlarm('Lý do trả về Cửa 1 bắt buộc phải có tối thiểu 10 ký tự.');
+      return;
+    }
+    if (!beginReviewAction('RESULT', 'RETURN_TO_GATE1', false)) return;
+    try {
+      await returnToGate1(selectedTicketId, { reason });
+      setShowReturnGate1Modal(false);
+      setReturnGate1Reason('');
+      setAlarm('Đã trả lô về hàng đợi Cửa 1 để Trưởng chi/Elder đối chiếu lại điểm neo (Dotted Box).');
       setSelectedTicketId('');
       void loadQueue();
     } catch (error) {
@@ -810,6 +840,8 @@ export function AdminMfoPlanPage() {
               busyAction={busyAction}
               onApprove={selectedGate === 'RESULT' ? handleApproveResultGate2 : handleApprovePlanGate1}
               onReturn={selectedGate === 'RESULT' ? handleReturnResultGate2 : handleReturnPlanGate1}
+              onOpenReturnToGate1Modal={openReturnToGate1Modal}
+              showReturnToGate1={selectedGate === 'RESULT'}
               onReject={handleRejectResultGate2}
               showReject={selectedGate === 'RESULT'}
               generation={grantedGeneration}
@@ -843,6 +875,60 @@ export function AdminMfoPlanPage() {
           Về trang việc quản trị
         </button>
       </main>
+
+      {showReturnGate1Modal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-return-gate1-title"
+          data-testid="modal-return-to-gate1"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-[440px] rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4">
+            <h3 id="modal-return-gate1-title" className="text-lg font-black text-slate-900">
+              Trả lô phả hệ về hàng đợi Cửa 1
+            </h3>
+            <p className="text-sm font-normal text-slate-600">
+              Lô sẽ được đặt lại <code>plan_ok = false</code> và chuyển về Trưởng chi / Elder rà soát lại điểm neo trên Cây Chính (giữ nguyên điểm neo đề xuất Dotted Box hiện tại).
+            </p>
+            <div>
+              <label className="block text-sm font-bold text-slate-800 mb-1.5">
+                Lý do trả về Cửa 1 (bắt buộc tối thiểu 10 ký tự) <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                data-testid="input-return-gate1-reason"
+                className="w-full rounded-2xl border border-slate-300 bg-white p-3 text-base font-medium text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+                placeholder="Nhập rõ lý do chưa chốt được điểm neo để Trưởng chi / Elder đối chiếu thêm..."
+                value={returnGate1Reason}
+                onChange={(e) => setReturnGate1Reason(e.target.value)}
+              />
+              <p className="mt-1 text-xs font-semibold text-slate-500">
+                Đã nhập: {String(returnGate1Reason || '').trim().length}/10 ký tự tối thiểu
+              </p>
+            </div>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={busyAction === 'RETURN_TO_GATE1'}
+                onClick={() => setShowReturnGate1Modal(false)}
+                className="min-h-[48px] flex-1 rounded-2xl border border-slate-300 bg-white text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={busyAction === 'RETURN_TO_GATE1' || String(returnGate1Reason || '').trim().length < 10}
+                data-testid="confirm-return-to-gate1-btn"
+                onClick={handleConfirmReturnToGate1}
+                className="min-h-[48px] flex-[1.4] rounded-2xl bg-amber-600 px-4 text-sm font-black text-white shadow-sm hover:bg-amber-700 disabled:bg-slate-300 disabled:text-slate-600"
+              >
+                {busyAction === 'RETURN_TO_GATE1' ? 'Đang trả về Cửa 1...' : 'Xác nhận trả về Cửa 1'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MfoAlarmOverlay open={Boolean(alarm)} message={alarm} onClose={() => setAlarm('')} />
       <AppFooterNav {...footerNav} />

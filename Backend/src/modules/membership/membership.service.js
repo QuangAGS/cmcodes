@@ -1,52 +1,21 @@
 /**
  * ============================================================================
  * PATH       : src/modules/membership/membership.service.js
- * DATETIME   : 2026-11-23T15:50:00+07:00
- * VERSION    : 1.7.0-ISO29148-UAT-BUG12
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 1.8.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
- * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 3] Service xử lý trọn vẹn luồng Multi-Home C1
- *   (Gia nhập dòng họ khác) & C1-S (Lập dòng họ mới):
- *   + checkMultiHomeEligibility: Kiểm tra chủ động (proactive) ngay khi EEU chọn dòng họ đích
- *     xem user đã gắn với member nào trong tenant đó chưa hoặc đang có hồ sơ chờ duyệt không.
- *   + submitMultiHomeClaim (C1): Giữ nguyên users.status = DA_DUYET và link họ gốc A.
- *     Tạo onboarding_cases (case_type = 'MEMBER_JOIN', process_kind = 'REGISTER', status = 'SUBMITTED')
- *     với metadata.registration_profile (Claim EM 3 lớp hoặc 21 trường phả hệ).
- *   + submitMultiHomeClanSetup (C1-S): Giữ nguyên users.status = DA_DUYET và link họ gốc A.
- *     Tạo tenants mới (status = 'CHO_DUYET') + onboarding_cases (case_type = 'CLAN_SETUP',
- *     process_kind = 'REGISTER', status = 'SUBMITTED') với hồ sơ người sáng lập.
- *   + approveMultiHomeCase: Phê duyệt / Từ chối (soft/final) hồ sơ C1 & C1-S:
- *     * Chặn chủ động nếu user đã có liên kết DA_DUYET tại tenant đích trước khi ghi user_member_links.
- *     * Tạo/nối member CHINH_THUC bên dòng họ đích B.
- *     * Tạo user_member_links (status = 'DA_DUYET', is_default = false, role_in_tenant = USER | CLAN_ADMIN).
- *     * Tuyệt đối KHÔNG sửa users.status, users.role, users.tenant_id, KHÔNG ghi users.member_id,
- *       và KHÔNG làm thay đổi liên kết họ gốc A.
- *   + returnMultiHomeForRevision: Trả hồ sơ C1 / C1-S về NEEDS_REVISION kèm review_note.
- *   + submitMultiHomeRevision & reopenMultiHomeCase: User bổ sung hoặc mở lại hồ sơ từ chối mềm.
- *   + getMultiHomeStatus: Đọc review_note và trạng thái hồ sơ C1 / C1-S.
+ * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
+ *   + submitMultiHomeClaim, submitMultiHomeClanSetup & submitMultiHomeRevision:
+ *     Đóng gói và lưu trữ SSOT `rap_seed` (`rap_version: "2.1"`, `sp_core`, `sp_extended`,
+ *     `needs_unanchored_grant`) vào `onboarding_cases.metadata.rap_seed`.
+ *   + approveMultiHomeCase: Chặn cứng HTTP 422 (`DEDUP_CONFIRMATION_REQUIRED`) nếu trùng >= 75 điểm
+ *     mà thiếu `confirmDistinctPerson = true`; ghi `source_onboarding_case_id` vào `user_member_links.metadata`
+ *     và cấp `UNANCHORED_GRANT` (Pre-checked Grant) trong cùng 1 DB Transaction ACID.
+ * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 3] Service xử lý trọn vẹn luồng Multi-Home C1 & C1-S.
  * ============================================================================
  * CHANGELOGS:
- * - 2026-11-13T09:45:00+07:00 (v1.0.0-MULTIHOME-AMEND02-V15-LAT3):
- *   + Khởi tạo submitMultiHomeClaim, submitMultiHomeClanSetup, submitMultiHomeRevision, reopenMultiHomeCase.
- * - 2026-11-13T10:30:00+07:00 (v1.1.0-MULTIHOME-AMEND02-V15-LAT3):
- *   + Bổ sung approveMultiHomeCase và returnMultiHomeForRevision chuyên biệt cho C1 / C1-S
- *     (link DA_DUYET, is_default = false, giữ nguyên họ A, không ghi users.member_id).
- *   + Sửa getMultiHomeStatus ưu tiên đọc review_note từ onboarding_cases.
- * - 2026-11-13T18:05:00+07:00 (v1.1.2-MULTIHOME-UAT-BUG3-PERSIST-CHILD-TYPE):
- *   + Ghi nhận child_type & is_clan khi tạo member CHINH_THUC từ hồ sơ 21 trường.
- * - 2026-11-14T11:15:00+07:00 (v1.2.0-MULTIHOME-UAT-BUG4-PROACTIVE-CHECK):
- *   + Fix UAT Bug 4: Thêm checkMultiHomeEligibility(userId, targetTenantId) để kiểm tra chủ động
- *     ngay khi EEU chọn tenant; chặn sớm trùng (user_id, tenant_id) ở cả submit và approve.
- * - 2026-11-19T09:54:00+07:00 (v1.3.0-AMEND-RP-OP-2026-03-SPRINT2):
- *   + Đấu nối Sprint 2 (AMEND-RP-OP-2026-03-BASELINE v7.0) vào approveMultiHomeCase:
- *     * Strict Lock Ordering 4 bước & tính shouldBeDefault [ARCH-04][FUNC-05].
- *     * Guard kiểm tra người bảo lãnh còn sống trước khi duyệt [FUNC-02].
- *     * Thu hồi đồng bộ quyền GUARDIAN & profile_edit_grants khi EU claim [FUNC-07].
- *     * Raw SQL UPSERT trên user_member_links bypass soft-delete [FUNC-06].
- *     * Chuyển trạng thái qua StateMachine để dọn token đồng bộ [FUNC-10] & ghi BPL sau khóa [FUNC-08].
- * - 2026-11-19T14:00:00+07:00 (v1.4.0-AMEND-RP-OP-2026-03-SPRINT3):
- *   + Tích hợp assertNoClaimHopping (ngắt mạch >= 2 REJECTED vĩnh viễn / 90 ngày) [NFR-03]
- *     và assertReferrerCooldown (chặn gửi lại người bảo lãnh trong 7 ngày) [FUNC-09]
- *     vào submitMultiHomeClaim.
+ * - 2026-11-23 (1.7.0): UAT Bug 12 founder prefill & shared addresses.
+ * - 2026-12-01 (1.8.0): Triển khai Lát 1 (RAP Seed SSOT, Deduplication >= 75 gate, Pre-checked Grant).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -74,6 +43,9 @@ const {
   buildSandboxInitialConfigs,
 } = require('../tenants/sandboxLifecycle.service');
 const { upsertAddress } = require('../profile/profile.service.js');
+const { assertNoUnconfirmedDuplicate } = require('../onboarding/deduplication.service');
+const { buildRapSeedPayload } = require('../onboarding/rapSeed.helper');
+const { setUnanchoredGrant } = require('../mfo/mfo.grant');
 
 const VALID_LINK_TYPES = new Set([
   'PRIMARY_PATERNAL',
@@ -169,6 +141,31 @@ function normalizeMultiHomeProfile(payload, user) {
     claimed_member_id: claimedMemberId,
     phone: user?.phone || rawProfile.phone || undefined,
     email: user?.email || rawProfile.email || undefined,
+    anchor_discovery_status:
+      rawProfile.anchor_discovery_status || payload?.anchor_discovery_status || undefined,
+    needs_unanchored_grant:
+      rawProfile.needs_unanchored_grant !== undefined
+        ? Boolean(rawProfile.needs_unanchored_grant)
+        : payload?.needs_unanchored_grant !== undefined
+          ? Boolean(payload.needs_unanchored_grant)
+          : undefined,
+    suggested_lot_title:
+      rawProfile.suggested_lot_title || payload?.suggested_lot_title || undefined,
+    source_citation:
+      rawProfile.source_citation || payload?.source_citation || undefined,
+    rap_scope: rawProfile.rap_scope || payload?.rap_scope || undefined,
+    sp_core:
+      rawProfile.sp_core && typeof rawProfile.sp_core === 'object'
+        ? rawProfile.sp_core
+        : payload?.sp_core && typeof payload.sp_core === 'object'
+          ? payload.sp_core
+          : undefined,
+    sp_extended:
+      rawProfile.sp_extended && typeof rawProfile.sp_extended === 'object'
+        ? rawProfile.sp_extended
+        : payload?.sp_extended && typeof payload.sp_extended === 'object'
+          ? payload.sp_extended
+          : undefined,
   });
 }
 
@@ -187,11 +184,6 @@ function buildMemberNoteFromProfile(profile = {}) {
 }
 
 const membershipService = {
-  /**
-   * Kiểm tra chủ động (Proactive Eligibility Check) trước khi EEU khai báo gia nhập dòng họ:
-   * - Mỗi EEU chỉ được gắn với duy nhất 1 member trong 1 tenant (@@unique([user_id, tenant_id])).
-   * - Trả về eligible = false ngay lập tức nếu user đã có liên kết hoặc đang có hồ sơ chờ duyệt tại tenant đó.
-   */
   checkMultiHomeEligibility: async (userId, targetTenantId) => {
     const cleanTenantId = String(targetTenantId || '').trim();
     if (!cleanTenantId || !UUID_REGEX.test(cleanTenantId)) {
@@ -301,12 +293,6 @@ const membershipService = {
     };
   },
 
-  /**
-   * Luồng C1: User đã có tài khoản gửi đơn xin gia nhập dòng họ khác (Tenant B).
-   * - Không đổi users.status (giữ DA_DUYET).
-   * - Không đụng link của họ gốc A.
-   * - Tạo onboarding_cases (MEMBER_JOIN, process_kind = REGISTER, status = SUBMITTED).
-   */
   submitMultiHomeClaim: async (userId, payload = {}, extra = {}) => {
     const targetTenantId = String(
       payload.tenantId || payload.tenant_id || ''
@@ -349,7 +335,6 @@ const membershipService = {
       );
     }
 
-    // 0. [NFR-03] Ngắt mạch Claim-Hopping 90 ngày trước khi khởi tạo hồ sơ CLAIM_EXISTING
     const resolvedClaimMode =
       payload.claim_mode ||
       payload.claimMode ||
@@ -360,7 +345,6 @@ const membershipService = {
       claimMode: resolvedClaimMode,
     });
 
-    // [FUNC-09] Kiểm tra Cooldown 7 ngày nếu người dùng chỉ định người bảo lãnh từ hồ sơ trước
     const requestedReferrerId =
       payload.referrer_member_id || payload.referrerMemberId || null;
     if (requestedReferrerId) {
@@ -381,7 +365,6 @@ const membershipService = {
       }
     }
 
-    // 1. Kiểm tra chủ động: EEU đã có liên kết thành viên tại dòng họ B chưa (1 user -> tối đa 1 member / tenant)
     const existingLink = await basePrisma.user_member_links.findFirst({
       where: {
         user_id: userId,
@@ -406,7 +389,6 @@ const membershipService = {
       );
     }
 
-    // 2. Kiểm tra đã có hồ sơ C1 đang mở tại dòng họ B chưa
     const existingOpenCase = await basePrisma.onboarding_cases.findFirst({
       where: {
         user_id: userId,
@@ -440,7 +422,6 @@ const membershipService = {
       ? payload.link_type
       : 'SPOUSE_FAMILY';
 
-    // Nếu là Claim EM, kiểm tra member tồn tại & CHINH_THUC trên tenant B
     if (validatedProfile.claimed_member_id) {
       const em = await basePrisma.members.findFirst({
         where: {
@@ -478,6 +459,11 @@ const membershipService = {
     }
 
     const correlationId = extra.correlationId || crypto.randomUUID();
+    const rapSeed = buildRapSeedPayload({
+      isClanSetup: false,
+      rawPayload: payload,
+      validatedProfile,
+    });
 
     const createdCase = await basePrisma.$transaction(async (tx) => {
       const newCase = await tx.onboarding_cases.create({
@@ -498,6 +484,7 @@ const membershipService = {
             clanName: tenant.name,
             tenantSlug: tenant.slug,
             registration_profile: validatedProfile,
+            rap_seed: rapSeed,
           },
         },
       });
@@ -575,11 +562,6 @@ const membershipService = {
     };
   },
 
-  /**
-   * Luồng C1-S: User đã có tài khoản lập dòng họ mới (Tenant B).
-   * - Giữ nguyên users.status = DA_DUYET và link họ gốc A.
-   * - Tạo Tenant B mới (status = 'CHO_DUYET') và onboarding_cases (CLAN_SETUP, SUBMITTED).
-   */
   submitMultiHomeClanSetup: async (userId, payload = {}, extra = {}) => {
     const clanName = String(payload.clanName || '').trim();
     const description = String(payload.description || '').trim();
@@ -609,7 +591,6 @@ const membershipService = {
       phone: user.phone || null,
     });
 
-    // [UAT-Bug 12] Kế thừa nhân thân EEU từ default tenant nếu Client gửi thiếu
     let defaultMemberInfo = null;
     try {
       const mSel = {
@@ -694,6 +675,11 @@ const membershipService = {
     );
 
     const correlationId = extra.correlationId || crypto.randomUUID();
+    const rapSeed = buildRapSeedPayload({
+      isClanSetup: true,
+      rawPayload: payload,
+      validatedProfile,
+    });
 
     const result = await basePrisma.$transaction(async (tx) => {
       const currentYear = new Date().getFullYear();
@@ -733,6 +719,7 @@ const membershipService = {
             tenantSlug: newTenant.slug,
             description: newTenant.description,
             registration_profile: validatedProfile,
+            rap_seed: rapSeed,
           },
         },
       });
@@ -788,19 +775,6 @@ const membershipService = {
     };
   },
 
-  /**
-   * Phê duyệt / Từ chối hồ sơ Multi-Home C1 & C1-S (Admin họ B hoặc SYSTEM_ADMIN):
-   * - Duyệt (DA_DUYET):
-   *   + Case EM: Kiểm tra EM chính thức & chưa có chủ, nối user_member_links tới EM.
-   *   + Case 21 trường / C1-S: Tạo members status = 'CHINH_THUC' từ metadata.
-   *   + Tạo user_member_links: status = 'DA_DUYET', is_default = false, role_in_tenant = CLAN_ADMIN | USER.
-   *   + C1-S: Kích hoạt Tenant B sang 'HOAT_DONG' kèm cờ social_configs.isSandbox = true.
-   *   + Tuyệt đối KHÔNG đụng users.status, users.role, users.tenant_id, KHÔNG ghi users.member_id,
-   *     và KHÔNG thay đổi liên kết họ gốc A.
-   * - Từ chối (TU_CHOI):
-   *   + Cập nhật onboarding_cases -> REJECTED (hỗ trợ isFinalRejection).
-   *   + Giữ nguyên users.status và liên kết họ gốc A.
-   */
   approveMultiHomeCase: async ({
     caseId,
     newStatus,
@@ -811,6 +785,10 @@ const membershipService = {
     actorStatus,
     isFinalRejection = false,
     targetMemberId = null,
+    confirmDistinctPerson = false,
+    grantUnanchored = undefined,
+    grantMaxOpenLots = null,
+    grantDurationDays = null,
     correlationId = null,
   }) => {
     if (!caseId) {
@@ -837,7 +815,6 @@ const membershipService = {
 
     const C = correlationId || crypto.randomUUID();
 
-    // Đọc nhẹ thông tin định danh trước khi khóa để giữ đúng thứ tự khóa 4 bước [ARCH-04]
     const preCase = await basePrisma.onboarding_cases.findFirst({
       where: {
         id: caseId,
@@ -947,7 +924,6 @@ const membershipService = {
           );
         }
 
-        // [FUNC-02] Kiểm tra người bảo lãnh còn sống trước khi chốt duyệt; nếu qua đời -> NEEDS_REVISION & commit
         if (newStatus === 'DA_DUYET') {
           const referrerCheck =
             await onboardingApprovalGuardService.verifyReferrerOrRequestRevision(tx, {
@@ -981,13 +957,26 @@ const membershipService = {
         let resolvedMemberId = null;
         let createdNewMember = false;
         let resolvedIsDefault = false;
+        let grantedUnanchoredAccess = false;
 
         if (newStatus === 'DA_DUYET') {
           const claimedMemberId =
             targetMemberId || profile.claimed_member_id || openCase.primary_member_id || null;
 
+          // [UNIFIED-E2E-V2.1 Lát 1] Chặn cứng HTTP 422 nếu trùng >= 75 điểm mà thiếu confirmDistinctPerson
+          await assertNoUnconfirmedDuplicate(tx, {
+            tenantId: targetTenantId,
+            profile: {
+              ...profile,
+              sp_core: caseMeta.rap_seed?.sp_core,
+              sp_extended: caseMeta.rap_seed?.sp_extended,
+            },
+            claimedMemberId,
+            isClanSetup,
+            confirmDistinctPerson: confirmDistinctPerson === true,
+          });
+
           if (claimedMemberId && !isClanSetup) {
-            // ── C1 Case 1: Claim EM có sẵn trên cây dòng họ B ──
             const existingEm = await tx.members.findFirst({
               where: {
                 id: claimedMemberId,
@@ -1024,7 +1013,6 @@ const membershipService = {
               );
             }
 
-            // [FUNC-07] Thu hồi đồng bộ quyền Giám hộ / Khai hộ khi chính chủ (EU) nhận lại node
             await membershipLinkService.revokeGuardianOnEuClaim(tx, {
               tenantId: targetTenantId,
               targetMemberId: existingEm.id,
@@ -1033,7 +1021,6 @@ const membershipService = {
 
             resolvedMemberId = existingEm.id;
           } else {
-            // ── C1 Case 2 (21 trường) hoặc C1-S (Founder dòng họ mới B) ──
             const memberGender = VALID_MEMBER_GENDERS.has(profile.gender)
               ? profile.gender
               : 'NAM';
@@ -1096,7 +1083,6 @@ const membershipService = {
             resolvedMemberId = newMember.id;
             createdNewMember = true;
 
-            // [UAT-Bug 12] Vật chất hóa & dùng chung bản ghi addresses trong tenant mới
             try {
               let resAddrId = null;
               let originAddrId = null;
@@ -1170,8 +1156,6 @@ const membershipService = {
             );
           }
 
-          // [FUNC-05] & [FUNC-06] Ghi user_member_links qua Raw SQL UPSERT (bypass soft-delete)
-          // sử dụng shouldBeDefault đã tính chính xác dưới khóa #3.
           const assignedRoleInTenant = isClanSetup ? 'CLAN_ADMIN' : 'USER';
           const resolvedLinkType = VALID_LINK_TYPES.has(caseMeta.link_type)
             ? caseMeta.link_type
@@ -1211,9 +1195,33 @@ const membershipService = {
             isDefault: resolvedIsDefault,
             claimReason: profile.claim_reason || null,
             approvedBy: actorId,
+            sourceOnboardingCaseId: openCase.id,
           });
 
-          // Nếu là C1-S: Kích hoạt Tenant B sang HOAT_DONG + cờ isSandbox = true + dùng chung origin_address_id
+          // [UNIFIED-E2E-V2.1 Lát 1] Cấp UNANCHORED_GRANT trong cùng DB Transaction nếu Admin chấp thuận
+          const seedWantsGrant = Boolean(caseMeta.rap_seed?.needs_unanchored_grant);
+          const shouldGrantUnanchored =
+            !isClanSetup &&
+            !claimedMemberId &&
+            (grantUnanchored !== undefined
+              ? Boolean(grantUnanchored)
+              : seedWantsGrant);
+
+          if (shouldGrantUnanchored) {
+            await setUnanchoredGrant({
+              actor: { id: actorId, role: actorRole },
+              tenantId: targetTenantId,
+              targetUserId: targetUser.id,
+              enabled: true,
+              maxOpenLots: grantMaxOpenLots ?? null,
+              durationDays: grantDurationDays ?? null,
+              reason: `Cấp tự động khi duyệt RAP Multi-Home (${finalReason})`,
+              correlationId: C,
+              db: tx,
+            });
+            grantedUnanchoredAccess = true;
+          }
+
           if (isClanSetup && openCase.tenants && openCase.tenants.status === 'CHO_DUYET') {
             const currentSc =
               openCase.tenants.social_configs &&
@@ -1279,7 +1287,6 @@ const membershipService = {
             }
           }
 
-          // [FUNC-10] Chuyển trạng thái APPROVED & vô hiệu hóa đồng bộ toàn bộ token
           await onboardingStateMachineService.transition(tx, {
             caseRecord: openCase,
             toState: 'APPROVED',
@@ -1293,7 +1300,6 @@ const membershipService = {
             },
           });
         } else {
-          // ── Từ chối hồ sơ C1 / C1-S (không ảnh hưởng họ gốc A) [FUNC-10][NFR-03] ──
           await onboardingStateMachineService.transition(tx, {
             caseRecord: openCase,
             toState: 'REJECTED',
@@ -1328,7 +1334,6 @@ const membershipService = {
           }
         }
 
-        // [FUNC-08] Ghi Business Process Log SAU KHI khóa case bước #4 hoàn tất
         await onboardingLockService.writeProcessLogAfterLock(tx, {
           correlationId: C,
           processType: 'USER_APPROVAL',
@@ -1356,6 +1361,7 @@ const membershipService = {
             approved_role: isClanSetup ? 'CLAN_ADMIN' : 'USER',
             resolved_member_id: resolvedMemberId,
             created_new_member: createdNewMember,
+            granted_unanchored_access: grantedUnanchoredAccess,
             case_id: openCase.id,
             case_status_after: newStatus === 'DA_DUYET' ? 'APPROVED' : 'REJECTED',
           },
@@ -1386,6 +1392,7 @@ const membershipService = {
           status: newStatus,
           role: isClanSetup ? 'CLAN_ADMIN' : 'USER',
           linkedMemberId: resolvedMemberId,
+          grantedUnanchoredAccess,
           isDefault: resolvedIsDefault,
           isFinalRejection: newStatus === 'TU_CHOI' ? finalRejection : false,
         };
@@ -1396,7 +1403,6 @@ const membershipService = {
       return result;
     }
 
-    // Thông báo cho người dùng về kết quả hồ sơ Multi-Home
     try {
       const eventType =
         newStatus === 'DA_DUYET' ? 'USER_APPROVED' : 'USER_REJECTED';
@@ -1446,9 +1452,6 @@ const membershipService = {
     return result;
   },
 
-  /**
-   * Admin trả hồ sơ C1 / C1-S về bổ sung (NEEDS_REVISION) kèm review_note.
-   */
   returnMultiHomeForRevision: async ({
     caseId,
     adminNote,
@@ -1549,9 +1552,6 @@ const membershipService = {
     };
   },
 
-  /**
-   * User cập nhật hồ sơ C1 / C1-S khi Admin yêu cầu bổ sung (NEEDS_REVISION).
-   */
   submitMultiHomeRevision: async (userId, caseId, payload = {}, extra = {}) => {
     if (!caseId) {
       throw makeHttpError(400, 'CASE_ID_REQUIRED', 'Thiếu mã hồ sơ cần bổ sung.');
@@ -1592,6 +1592,12 @@ const membershipService = {
         ? existingCase.metadata
         : {};
     const correlationId = extra.correlationId || crypto.randomUUID();
+    const updatedRapSeed = buildRapSeedPayload({
+      isClanSetup: existingCase.case_type === 'CLAN_SETUP',
+      rawPayload: payload,
+      validatedProfile: cleanProfile,
+      existingRapSeed: prevMeta.rap_seed || null,
+    });
 
     await basePrisma.$transaction(async (tx) => {
       if (
@@ -1633,6 +1639,7 @@ const membershipService = {
               ? { description: String(payload.description || '').trim() }
               : {}),
             registration_profile: cleanProfile,
+            rap_seed: updatedRapSeed,
             revised_at: new Date().toISOString(),
           },
         },
@@ -1658,9 +1665,6 @@ const membershipService = {
     };
   },
 
-  /**
-   * User mở lại hồ sơ C1 / C1-S sau khi bị từ chối mềm (REJECTED & is_final_rejection !== true).
-   */
   reopenMultiHomeCase: async (userId, caseId) => {
     const existingCase = await basePrisma.onboarding_cases.findFirst({
       where: {
@@ -1730,10 +1734,6 @@ const membershipService = {
     };
   },
 
-  /**
-   * Lấy trạng thái chi tiết hồ sơ C1 / C1-S của user hiện tại (dùng cho MembershipStatusPage & Revision).
-   * Ưu tiên đọc review_note từ bảng onboarding_cases.
-   */
   getMultiHomeStatus: async (userId, { caseId = null, tenantId = null } = {}) => {
     const where = {
       user_id: userId,
@@ -1795,10 +1795,6 @@ const membershipService = {
     };
   },
 
-  /**
-   * [UAT-Bug 12] Trích xuất thông tin nhân thân cá nhân của EEU từ default tenant
-   * để điền sẵn vào Card "2. Hồ sơ người sáng lập (Trưởng họ)" (trừ Nguyên quán/Quê gốc).
-   */
   getFounderPrefillData: async (userId) => {
     const memberSelect = {
       full_name: true,

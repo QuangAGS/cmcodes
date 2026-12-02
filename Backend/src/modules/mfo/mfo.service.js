@@ -1,7 +1,7 @@
 /**
  * PATH       : Backend/src/modules/mfo/mfo.service.js
- * DATETIME   : 2026-11-11T17:50:00+07:00
- * VERSION    : 4.9.1-WP-U5L-REVIEW-FIX-SERVICE
+ * DATETIME   : 2026-12-02T07:58:00+07:00
+ * VERSION    : 5.1.1-UNIFIED-E2E-V2.1-FIX
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 3/7 MFO Service hoàn chỉnh:
  *   + tenantIdOf ưu tiên activeTenantId; memberIdOf ưu tiên activeMemberId; isClanOrSys đọc roleInTenant.
@@ -22,6 +22,7 @@ const { collectHoldMemberIds, findHoldConflict } = require('./mfo.hold.js');
 const { expiresAtFor } = require('./mfo.ttl.js');
 const { normalizeStaging, evaluateConcretizationCompleteness } = require('./mfo.smp.js');
 const { assertCanCreateUnanchoredLot } = require('./mfo.grant.js');
+const { consumeRapSeedOnce } = require('./mfo.seed.js');
 const { assertEarlyNoCycleWithProposedAnchor } = require('../genealogy/topology.guard.js');
 
 const OPEN = ['DRAFT', 'PENDING', 'UNDER_REVIEW', 'NEEDS_REVISION'];
@@ -2627,6 +2628,137 @@ const mfoService = {
     }
 
     return { ticket: row, reason: String(reason).trim() };
+  },
+
+  /**
+   * [UNIFIED-E2E-V2.1 Lát 3] Trả lô MFO từ Cửa 2 về Cửa 1 (return-to-gate1).
+   * - Guard:
+   *   + RBAC: Chỉ CLAN_ADMIN hoặc SYSTEM_ADMIN.
+   *   + Trạng thái lô: UNDER_REVIEW, payload.plan_ok === true, và payload.result_ok !== true.
+   *   + Payload bắt buộc: reason tối thiểu 10 ký tự.
+   * - State transition:
+   *   + Đặt lại status = 'PENDING' (hàng đợi Cửa 1), plan_ok = false, result_submitted = false.
+   *   + Lưu return_reason & audit log người thực hiện.
+   *   + Bảo toàn nguyên vẹn proposed_anchor_member_id (Dotted Box) và cấu trúc cây.
+   */
+  returnToGate1: async ({ user, ticketId, body, correlationId }) => {
+    if (!isClanOrSys(user)) {
+      fail('Chỉ CLAN_ADMIN hoặc SYSTEM_ADMIN mới được trả lô về Cửa 1.', 403, 'FORBIDDEN');
+    }
+    const actor = actorIdOf(user);
+    const tenantId = tenantIdOf(user);
+    if (!actor || !tenantId) {
+      fail('Thiếu ngữ cảnh người thực hiện hoặc dòng họ.', 401, 'UNAUTHENTICATED');
+    }
+
+    const row = await mfoService.assertLot({
+      user,
+      ticketId,
+      expectKind: 'PLAN',
+    });
+
+    const currentStatus = String(row.status || '').toUpperCase();
+    const currentPayload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+
+    if (currentStatus !== 'UNDER_REVIEW') {
+      fail(
+        `Chỉ được trả về Cửa 1 khi lô đang ở trạng thái UNDER_REVIEW (hiện tại: ${currentStatus}).`,
+        409,
+        'MFO_INVALID_STATE_FOR_GATE1_RETURN'
+      );
+    }
+    if (currentPayload.plan_ok !== true) {
+      fail('Lô chưa có tem duyệt Cửa 1 (plan_ok != true).', 409, 'MFO_PLAN_NOT_APPROVED');
+    }
+    if (currentPayload.result_ok === true) {
+      fail('Tờ khai đã chốt Sổ thật (result_ok = true), không thể trả về Cửa 1.', 409, 'MFO_RESULT_DONE');
+    }
+
+    const reason = String(body?.reason || body?.note || body?.admin_note || '').trim();
+    if (reason.length < 10) {
+      fail('Lý do trả về Cửa 1 (reason) là bắt buộc và phải có tối thiểu 10 ký tự.', 400, 'MFO_RETURN_REASON_TOO_SHORT');
+    }
+
+    const now = new Date();
+    const corr = correlationId || row.correlation_id || crypto.randomUUID();
+
+    // Giữ nguyên proposed_anchor_member_id (Dotted Box) và toàn bộ cấu trúc cây
+    const nextPayload = {
+      ...currentPayload,
+      plan_ok: false,
+      result_submitted: false,
+      result_ok: false,
+      return_reason: reason,
+      returned_to_gate1_at: now.toISOString(),
+      returned_to_gate1_by: actor,
+      admin_note: reason,
+      proposed_anchor_member_id: currentPayload.proposed_anchor_member_id || null,
+    };
+
+    const updatedTicket = await withTransaction(
+      { tenantId, actorId: actor, correlationId: corr },
+      async (tx) => {
+        await tx.proposals.updateMany({
+          where: { id: row.id, tenant_id: tenantId, deleted_at: null },
+          data: {
+            status: 'PENDING',
+            payload: nextPayload,
+            admin_note: reason,
+            updated_at: now,
+            changed_by: actor,
+          },
+        });
+
+        const updated = await tx.proposals.findFirst({
+          where: { id: row.id, tenant_id: tenantId, deleted_at: null },
+        });
+
+        if (audit && typeof audit.create === 'function') {
+          await audit.create(tx, {
+            tableName: 'proposals',
+            recordId: row.id,
+            action: 'CAP_NHAT',
+            tenantId,
+            changedBy: actor,
+            correlationId: corr,
+            oldData: {
+              status: row.status,
+              plan_ok: true,
+              proposed_anchor_member_id: currentPayload.proposed_anchor_member_id || null,
+            },
+            newData: {
+              status: 'PENDING',
+              plan_ok: false,
+              return_reason: reason,
+              proposed_anchor_member_id: nextPayload.proposed_anchor_member_id,
+            },
+            changeReason: `Cửa 2 trả lô #${row.id} về Cửa 1: ${reason}`,
+          });
+        }
+
+        await mfoWriteBpl(tx, {
+          processType: 'MFO_RESULT_APPROVE',
+          user,
+          ticket: updated || row,
+          payload: {
+            action: 'RETURN_TO_GATE1',
+            ticket_id: row.id,
+            reason,
+            preserved_proposed_anchor_member_id: nextPayload.proposed_anchor_member_id,
+          },
+        });
+
+        return updated || { ...row, status: 'PENDING', payload: nextPayload };
+      }
+    );
+
+    return {
+      ticket_id: row.id,
+      status: updatedTicket.status,
+      plan_ok: false,
+      return_reason: reason,
+      proposed_anchor_member_id: nextPayload.proposed_anchor_member_id,
+    };
   },
 
   terminateResult: async ({ user, ticketId, body }) => {

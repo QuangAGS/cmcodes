@@ -1,23 +1,21 @@
 /**
  * ============================================================================
  * PATH       : src/modules/auth/registrationValidator.js
- * DATETIME   : 2026-11-22T23:10:00+07:00
- * VERSION    : 1.7.0-ISO29148-UAT-IMP6-CLAN-SETUP
+ * DATETIME   : 2026-12-01T22:50:00+07:00
+ * VERSION    : 1.8.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
- * - Căn cứ: AMEND-RP-OP-2026-01-V1.1 & UAT-IMP4 / UAT-IMP5 / UAT-Bug 8.
- * - [1.2.0]: Bổ sung pattern regex cho email, phone và claimed_member_id (UUID v4)
- *   ngăn chặn triệt để dữ liệu rác và lỗi database "invalid input syntax for type uuid".
- * - [1.4.0]: Nâng cấp kiểm tra phone theo chuẩn quốc tế libphonenumber-js (ITU-T E.164),
- *   hỗ trợ cả số Việt Nam (0xxxxxxxxx / +84...) lẫn số kiều bào quốc tế (+1..., +61..., +33...).
- * - [1.5.0-ISO29148-UAT-BUG8-REFERRER]:
- *   + Bổ sung các trường người giới thiệu trong họ (`referrer_name`, `referrer_phone`,
- *     `referrer_phone_country`, `referrer_info`), danh sách mạng xã hội động
- *     (`social_links`) và người cao niên xác minh (`elder_name`, `elder_phone`) vào
- *     `REGISTRATION_SCHEMA` để `validateRegistrationProfile` không cắt bỏ trước khi
- *     lưu vào `onboarding_cases.metadata.registration_profile`.
+ * - Căn cứ: AMEND-RP-OP-2026-01-V1.1, UAT-IMP4/5/6 & PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1.
+ * - [1.8.0-UNIFIED-E2E-V2.1]: Bổ sung các trường phân tầng SP-CORE / SP-EXTENDED
+ *   và RAP Seed (`anchor_discovery_status`, `needs_unanchored_grant`, `suggested_lot_title`,
+ *   `source_citation`, `rap_scope`, `sp_core`, `sp_extended`).
  * - Tuân thủ nguyên tắc Q1 (bảo tồn luồng cũ), Q2 (bảo toàn contract), Q3 (chuẩn tài liệu).
+ * CHANGELOGS :
+ * - 2026-11-22 (1.7.0): UAT-IMP6 Clan Setup fields.
+ * - 2026-12-01 (1.8.0): Thêm RAP Seed V2.1 fields vào REGISTRATION_SCHEMA.
  * ============================================================================
  */
+
+'use strict';
 
 const { isValidPhoneNumber, normalizeCanonicalPhone } = require('../../shared/utils/slug.utils');
 
@@ -36,20 +34,20 @@ const REGISTRATION_SCHEMA = {
   death_year: { type: 'number', required: false, min: 1800, max: new Date().getFullYear() },
   is_alive: { type: 'boolean', required: false, default: true },
   generation: { type: 'number', required: false, min: 1, max: 20 },
-  phone: { 
-    type: 'string', 
-    required: false, 
-    max: 25, 
+  phone: {
+    type: 'string',
+    required: false,
+    max: 25,
     customValidate: (val) => isValidPhoneNumber(val, 'VN'),
     normalize: (val) => normalizeCanonicalPhone(val, 'VN') || String(val).trim(),
-    patternMessage: 'Số điện thoại không đúng định dạng quốc gia hoặc quốc tế E.164 (VD: 0912345678 hoặc +14085551234).' 
+    patternMessage: 'Số điện thoại không đúng định dạng quốc gia hoặc quốc tế E.164 (VD: 0912345678 hoặc +14085551234).'
   },
-  email: { 
-    type: 'string', 
-    required: false, 
-    max: 100, 
-    pattern: EMAIL_REGEX, 
-    patternMessage: 'Email không đúng định dạng hợp lệ.' 
+  email: {
+    type: 'string',
+    required: false,
+    max: 100,
+    pattern: EMAIL_REGEX,
+    patternMessage: 'Email không đúng định dạng hợp lệ.'
   },
   member_role: { type: 'string', required: false, max: 50, default: 'THANH_VIEN' },
   branch_name: { type: 'string', required: false, max: 100 },
@@ -59,12 +57,12 @@ const REGISTRATION_SCHEMA = {
   grandmother_name: { type: 'string', required: false, max: 100 },
   address: { type: 'string', required: false, max: 500 },
   note: { type: 'string', required: false, max: 1000 },
-  claimed_member_id: { 
-    type: 'string', 
-    required: false, 
-    max: 36, 
-    pattern: UUID_REGEX, 
-    patternMessage: 'claimed_member_id phải đúng định dạng chuẩn UUID.' 
+  claimed_member_id: {
+    type: 'string',
+    required: false,
+    max: 36,
+    pattern: UUID_REGEX,
+    patternMessage: 'claimed_member_id phải đúng định dạng chuẩn UUID.'
   },
   proof_documents: { type: 'array', required: false },
   social_profiles: { type: 'object', required: false },
@@ -121,6 +119,18 @@ const REGISTRATION_SCHEMA = {
   agreed_rules_snapshot: { type: 'string', required: false, max: 30000 },
   agreed_tos_version: { type: 'string', required: false, max: 20 },
   agreed_clan_rules_version: { type: 'number', required: false, min: 1 },
+  // [UNIFIED-E2E-V2.1] Các trường RAP Seed & phân tầng SP-CORE / SP-EXTENDED
+  anchor_discovery_status: {
+    type: 'string',
+    required: false,
+    enum: ['KNOWN_EP', 'UNKNOWN_EP'],
+  },
+  needs_unanchored_grant: { type: 'boolean', required: false },
+  suggested_lot_title: { type: 'string', required: false, max: 200 },
+  source_citation: { type: 'string', required: false, max: 500 },
+  rap_scope: { type: 'string', required: false, max: 20 },
+  sp_core: { type: 'object', required: false },
+  sp_extended: { type: 'object', required: false },
 };
 
 function validateRegistrationProfile(data = {}) {
@@ -186,7 +196,6 @@ function validateRegistrationProfile(data = {}) {
       throw err;
     }
 
-    // Kiểm tra định dạng Regex nếu trường có quy định pattern
     if (rule.pattern && typeof val === 'string' && !rule.pattern.test(val.trim())) {
       const err = new Error(rule.patternMessage || `Trường [${key}] sai định dạng.`);
       err.status = 400;
@@ -194,7 +203,6 @@ function validateRegistrationProfile(data = {}) {
       throw err;
     }
 
-    // Kiểm tra bằng hàm validate chuyên biệt (VD: libphonenumber-js)
     if (rule.customValidate && typeof val === 'string') {
       if (!rule.customValidate(val)) {
         const err = new Error(rule.patternMessage || `Trường [${key}] sai định dạng.`);
@@ -235,10 +243,10 @@ function validateRegistrationProfile(data = {}) {
   return cleanData;
 }
 
-module.exports = { 
-  validateRegistrationProfile, 
+module.exports = {
+  validateRegistrationProfile,
   REGISTRATION_SCHEMA,
   EMAIL_REGEX,
   PHONE_REGEX,
-  UUID_REGEX 
+  UUID_REGEX
 };

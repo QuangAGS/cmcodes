@@ -1,17 +1,20 @@
 /**
  * PATH       : backend/src/modules/mfo/definitions/mfoPlanProcess.definition.js
- * DATETIME   : 2026-11-02T11:00:00+07:00
- * VERSION    : 3.3.1-WP-U5L-REVIEW-FIX-PLAN-DEF
+ * DATETIME   : 2026-12-01T23:05:00+07:00
+ * VERSION    : 3.4.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
- * - Khắc phục triệt để lỗi phình to JSONB (Double-Nested Bloat): Loại bỏ việc lồng prepared_payload vào proposals.payload.
- * - Tinh giản payload khi update proposals ở Gate 1 APPROVED, kéo giảm từ 5.18s xuống < 400ms.
- * - Bổ sung timing log [SRPF_PLAN_APPROVED_BREAKDOWN] đo lường từng công đoạn.
+ * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 2]:
+ *   + Bổ sung nhánh Auto-Pass Gate 1 (`mode = 'AUTO_PASS_CLAN_SETUP'`, `plan_ok = true`,
+ *     `status = 'UNDER_REVIEW'`) dành riêng cho `lot_mode === 'CLAN_SETUP'` ngay khi
+ *     trình (`SUBMIT`), chuyển thẳng sang hàng đợi Cửa 2 mà không bắt Trưởng họ tự duyệt mình.
+ *   + Bắt buộc chạy đầy đủ `assertEarlyNoCycleWithProposedAnchor` (Early DFS Cycle Check)
+ *     và kiểm tra giới hạn độ sâu `total_depth <= 5` trước khi cho phép Auto-Pass Gate 1.
+ * - Khắc phục triệt để lỗi phình to JSONB (Double-Nested Bloat).
  * - Bảo toàn 100% ma trận chuyển dịch trạng thái, context guards, entry conditions và submission_history.
  *
  * CHANGE LOG:
- * - 2026-11-02T11:00:00+07:00 | 3.2.0 | Tinh giản payload, khử double-nested bloat và gắn timing log APPROVED.
- * - 2026-10-30T17:40:00+07:00 | 3.1.0 | Tích hợp audit.create vào các sideEffects của MFO_PLAN trên bảng proposals.
- * - 2026-10-13T15:24:00+07:00 | 3.0.0 | Bổ sung lịch sử submission_history, giữ ma trận trạng thái, guards và tác vụ DB hiện có.
+ * - 2026-11-02 (3.3.1): WP-U5L review fix plan def.
+ * - 2026-12-01 (3.4.0): Auto-Pass Gate 1 cho CLAN_SETUP kèm Early Cycle Check & depth <= 5 (Lát 2).
  */
 
 'use strict';
@@ -27,6 +30,36 @@ const { evaluateConcretizationCompleteness } = require('../mfo.smp.js');
 const { assertEarlyNoCycleWithProposedAnchor } = require('../../genealogy/topology.guard.js');
 
 const PROCESS_TYPE = 'MFO_PLAN';
+
+/**
+ * Kiểm tra độ sâu cây khai báo không vượt quá 5 đời liên tục (depth 0..4 => total_depth <= 5).
+ */
+function assertMaxFiveGenerations(payload = {}) {
+  const lines = Array.isArray(payload.lines) ? payload.lines : [];
+  for (const l of lines) {
+    const lineNum = Number(l?.line);
+    if (Number.isFinite(lineNum) && (lineNum < 0 || lineNum > 4)) {
+      throw srpfError(
+        SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+        `Lô MFO vượt quá giới hạn 5 đời liên tục (line=${lineNum}).`,
+        { statusCode: 422 }
+      );
+    }
+  }
+  const draftChildren = Array.isArray(payload.canvas_delta?.draft_children)
+    ? payload.canvas_delta.draft_children
+    : [];
+  for (const ch of draftChildren) {
+    const d = Number(ch?.depth);
+    if (Number.isFinite(d) && (d < 0 || d > 4)) {
+      throw srpfError(
+        SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+        `Nút con vượt quá giới hạn cửa sổ 5 đời (depth=${d}).`,
+        { statusCode: 422 }
+      );
+    }
+  }
+}
 
 const mfoPlanProcessDefinition = Object.freeze({
   processType: PROCESS_TYPE,
@@ -97,6 +130,10 @@ const mfoPlanProcessDefinition = Object.freeze({
           { statusCode: 400 }
         );
       }
+      assertMaxFiveGenerations({
+        ...(instance?.payload || {}),
+        ...(payload || {}),
+      });
     }
 
     if (action === SRPF_ACTIONS.APPROVE) {
@@ -121,16 +158,120 @@ const mfoPlanProcessDefinition = Object.freeze({
       const correlationId = instance.correlation_id || null;
 
       const { prepared_payload, ...cleanIncoming } = incomingPayload;
+      const nowIso = new Date().toISOString();
 
-      const updatedPayload = {
+      const mergedPreSubmit = {
         ...currentPayload,
         ...cleanIncoming,
+      };
+      const lotMode = String(mergedPreSubmit.lot_mode || 'ANCHORED').toUpperCase();
+      const isClanSetup = lotMode === 'CLAN_SETUP';
+
+      // [UNIFIED-E2E-V2.1 Lát 2] Nhánh Auto-Pass Gate 1 dành riêng cho CLAN_SETUP:
+      // Vẫn bắt buộc chạy Early Cycle Check (DFS) & depth <= 5 trước khi đặt plan_ok = true -> Cửa 2.
+      if (isClanSetup) {
+        assertMaxFiveGenerations(mergedPreSubmit);
+        const completeness = evaluateConcretizationCompleteness(mergedPreSubmit);
+        const anchorToCheck =
+          mergedPreSubmit.proposed_anchor_member_id ||
+          mergedPreSubmit.origin_member_id ||
+          mergedPreSubmit.target_member_id ||
+          instance.target_id ||
+          null;
+
+        if (anchorToCheck || completeness.reusedExistingMembers.length > 0) {
+          await assertEarlyNoCycleWithProposedAnchor(tx, {
+            tenantId,
+            anchorMemberId: anchorToCheck,
+            reusedExistingMemberIds: completeness.reusedExistingMembers.map(
+              (r) => r.existingMemberId
+            ),
+          });
+        }
+
+        const autoPassPayload = {
+          ...mergedPreSubmit,
+          kind: 'PLAN',
+          lot_mode: 'CLAN_SETUP',
+          plan_ok: true,
+          auto_pass_gate1: true,
+          gate1_mode: 'AUTO_PASS_CLAN_SETUP',
+          granted_generation: Number(mergedPreSubmit.granted_generation) || 1,
+          granted_at: nowIso,
+          result_submitted: true,
+          result_submitted_at: nowIso,
+          result_ok: false,
+          submitted_at: nowIso,
+        };
+        delete autoPassPayload.prepared_payload;
+
+        autoPassPayload.submission_history = recordSubmission(
+          { ...autoPassPayload, submission_history: currentPayload.submission_history },
+          'PLAN',
+          actorWithPayload
+        );
+        autoPassPayload.submission_history = recordReview(
+          autoPassPayload,
+          'PLAN',
+          'APPROVED',
+          { id: actorId, role: 'SYSTEM_AUTO_PASS', _auto: true },
+          { mode: 'AUTO_PASS_CLAN_SETUP', granted_generation: autoPassPayload.granted_generation }
+        );
+        autoPassPayload.submission_history = recordSubmission(
+          autoPassPayload,
+          'RESULT',
+          { id: actorId, role: 'CLAN_ADMIN', _auto: true }
+        );
+
+        await tx.proposals.update({
+          where: { id: instance.id },
+          data: {
+            status: 'UNDER_REVIEW',
+            payload: autoPassPayload,
+            hold_member_ids: instance.hold_member_ids || [],
+            expires_at: null,
+            target_id:
+              autoPassPayload.origin_member_id ||
+              autoPassPayload.target_member_id ||
+              instance.target_id,
+            updated_at: new Date(),
+            changed_by: actorId,
+          },
+        });
+
+        if (audit && typeof audit.create === 'function') {
+          await audit.create(tx, {
+            tableName: 'proposals',
+            recordId: instance.id,
+            action: 'CAP_NHAT',
+            tenantId,
+            changedBy: actorId,
+            correlationId,
+            oldData: {
+              status: instance.status,
+              plan_ok: currentPayload.plan_ok || false,
+            },
+            newData: {
+              status: 'UNDER_REVIEW',
+              plan_ok: true,
+              gate1_mode: 'AUTO_PASS_CLAN_SETUP',
+              submitted_at: nowIso,
+            },
+            changeReason: `Trình khung CLAN_SETUP & Auto-Pass Cửa 1 sang Cửa 2 cho hồ sơ #${instance.id}`,
+          });
+        }
+        return;
+      }
+
+      const updatedPayload = {
+        ...mergedPreSubmit,
         kind: 'PLAN',
         plan_ok: false,
         result_submitted: false,
         result_ok: false,
-        submitted_at: new Date().toISOString(),
+        submitted_at: nowIso,
       };
+      delete updatedPayload.prepared_payload;
 
       updatedPayload.submission_history = recordSubmission(
         { ...updatedPayload, submission_history: currentPayload.submission_history },
@@ -138,7 +279,7 @@ const mfoPlanProcessDefinition = Object.freeze({
         actorWithPayload
       );
 
-      const updated = await tx.proposals.update({
+      await tx.proposals.update({
         where: { id: instance.id },
         data: {
           status: 'PENDING',
@@ -197,7 +338,7 @@ const mfoPlanProcessDefinition = Object.freeze({
         cleanIncoming
       );
 
-      const updated = await tx.proposals.update({
+      await tx.proposals.update({
         where: { id: instance.id },
         data: {
           status: 'NEEDS_REVISION',
@@ -230,9 +371,6 @@ const mfoPlanProcessDefinition = Object.freeze({
       }
     },
 
-    // =========================================================================
-    // KHẮC PHỤC CHÍ MẠNG TẠI GATE 1 APPROVED
-    // =========================================================================
     [SRPF_STATES.APPROVED]: async (instance, tx, actorWithPayload) => {
       const tStart = Date.now();
       const incomingPayload = actorWithPayload._payload || {};
@@ -241,7 +379,6 @@ const mfoPlanProcessDefinition = Object.freeze({
       const tenantId = instance.tenant_id;
       const correlationId = instance.correlation_id || null;
 
-      // 1. Khử hoàn toàn trường prepared_payload thừa (chống nhân đôi JSON TOAST)
       const t0 = Date.now();
       const grantedGen = Number(incomingPayload.granted_generation || currentPayload.granted_generation);
       const grantedBranch = incomingPayload.granted_branch_id !== undefined
@@ -254,12 +391,9 @@ const mfoPlanProcessDefinition = Object.freeze({
         currentPayload.proposed_anchor_member_id ||
         null;
 
-      // [INV-04] Đánh giá độ đầy đủ 100% nút chi tiết tại Backend cho Adaptive Auto-Advance
       const completeness = evaluateConcretizationCompleteness(currentPayload);
       const shouldAutoAdvanceToGate2 = completeness.isComplete && completeness.totalNodes > 0;
 
-      // [INV-06] Kiểm tra vòng lặp sớm ngay trong transaction Cửa 1 nếu có điểm neo đề xuất.
-      // Lưu ý: Với lô UNANCHORED chưa có đề xuất neo từ Cửa 1 (anchorToCheck = null), lô chưa nối vào Cây Chính nên chưa thể tạo chu trình; DFS Cycle Check đầy đủ sẽ khóa chặt khi Cửa 2 chọn resolvedAnchorMemberId.
       const anchorToCheck = proposedAnchorMemberId || currentPayload.origin_member_id || instance.target_id || null;
       if (anchorToCheck) {
         await assertEarlyNoCycleWithProposedAnchor(tx, {
@@ -288,7 +422,6 @@ const mfoPlanProcessDefinition = Object.freeze({
         granted_at: nowIso,
       };
 
-      // Đảm bảo xóa bỏ bất kỳ prepared_payload cũ nếu từng bị lưu nhầm vào database
       delete updatedPayload.prepared_payload;
 
       updatedPayload.submission_history = recordReview(
@@ -307,10 +440,9 @@ const mfoPlanProcessDefinition = Object.freeze({
       }
       const prepare_ms = Date.now() - t0;
 
-      // 2. Cập nhật trạng thái proposals: APPROVED (chờ bổ sung chi tiết) hoặc UNDER_REVIEW (Adaptive Auto-Advance sang Cửa 2)
       const nextProposalStatus = shouldAutoAdvanceToGate2 ? 'UNDER_REVIEW' : 'APPROVED';
       const t1 = Date.now();
-      const updated = await tx.proposals.update({
+      await tx.proposals.update({
         where: { id: instance.id },
         data: {
           status: nextProposalStatus,
@@ -323,7 +455,6 @@ const mfoPlanProcessDefinition = Object.freeze({
       });
       const update_proposal_ms = Date.now() - t1;
 
-      // 3. Ghi nhận Audit log Cửa 1
       const t2 = Date.now();
       if (audit && typeof audit.create === 'function') {
         await audit.create(tx, {
@@ -339,7 +470,7 @@ const mfoPlanProcessDefinition = Object.freeze({
             granted_generation: currentPayload.granted_generation || null,
           },
           newData: {
-            status: 'APPROVED',
+            status: nextProposalStatus,
             plan_ok: true,
             granted_generation: updatedPayload.granted_generation,
             granted_branch_id: updatedPayload.granted_branch_id || null,
@@ -388,7 +519,7 @@ const mfoPlanProcessDefinition = Object.freeze({
         cleanIncoming
       );
 
-      const updated = await tx.proposals.update({
+      await tx.proposals.update({
         where: { id: instance.id },
         data: {
           status: 'REJECTED',
