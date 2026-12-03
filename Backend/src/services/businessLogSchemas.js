@@ -1,8 +1,11 @@
 /**
  * PATH: src/services/businessLogSchemas.js
- * DATETIME: 2026-11-19T09:54:00+07:00
- * VERSION: 1.5.0-AMEND-RP-OP-2026-03-SPRINT2
+ * DATETIME: 2026-12-03T17:45:00+07:00
+ * VERSION: 1.5.1-UNIFIED-E2E-V2.1-UNANCHORED-LOG-FIX
  * CHANGELOGS:
+ * - 2026-12-03T17:45:00+07:00 (v1.5.1-UNIFIED-E2E-V2.1-UNANCHORED-LOG-FIX):
+ *   + Cho phép origin_member_id nullable (null) trong MFO_PLAN_SUBMIT và MFO_PLAN_APPROVE
+ *     để hỗ trợ lưu nháp & trình duyệt các lô 5 đời UNANCHORED (UN-EP) và CLAN_SETUP.
  * - 2026-11-19T09:54:00+07:00 (v1.5.0-AMEND-RP-OP-2026-03-SPRINT2):
  *   + Bổ sung schema validation cho ONBOARDING_REVISION_REQUEST, ONBOARDING_APPROVE,
  *     ONBOARDING_FINAL_REJECT, ONBOARDING_CASE_REOPEN, ONBOARDING_CASE_EXPIRE,
@@ -609,14 +612,14 @@ const BusinessLogSchemas = {
     };
   },
 
-  // ----- MFO (ticket_id + origin bắt buộc; branch_id optional)
+  // ----- MFO (ticket_id bắt buộc; origin_member_id nullable cho chế độ UNANCHORED / CLAN_SETUP)
   MFO_PLAN_SUBMIT: (payload = {}) => {
-    if (!payload.ticket_id || !payload.origin_member_id) {
-      throw new Error('MFO_PLAN_SUBMIT requires ticket_id and origin_member_id');
+    if (!payload.ticket_id) {
+      throw new Error('MFO_PLAN_SUBMIT requires ticket_id');
     }
     return {
       ticket_id: payload.ticket_id,
-      origin_member_id: payload.origin_member_id,
+      origin_member_id: payload.origin_member_id || null,
       branch_id: payload.branch_id || null,
       from_status: payload.from_status || 'DRAFT',
       to_status: payload.to_status || 'PENDING',
@@ -624,12 +627,12 @@ const BusinessLogSchemas = {
     };
   },
   MFO_PLAN_APPROVE: (payload = {}) => {
-    if (!payload.ticket_id || !payload.origin_member_id) {
-      throw new Error('MFO_PLAN_APPROVE requires ticket_id and origin_member_id');
+    if (!payload.ticket_id) {
+      throw new Error('MFO_PLAN_APPROVE requires ticket_id');
     }
     return {
       ticket_id: payload.ticket_id,
-      origin_member_id: payload.origin_member_id,
+      origin_member_id: payload.origin_member_id || null,
       branch_id: payload.branch_id || null,
       granted_generation: payload.granted_generation ?? null,
       from_status: payload.from_status || 'PENDING',

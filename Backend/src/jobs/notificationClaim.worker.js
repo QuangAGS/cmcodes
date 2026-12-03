@@ -1,20 +1,28 @@
 /**
  * PATH       : src/jobs/notificationClaim.worker.js
- * DATETIME   : 2026-07-27T16:40:00+07:00
- * VERSION    : 1.0.0-W4
+ * DATETIME   : 2026-12-03T18:55:00+07:00
+ * VERSION    : 1.2.1-W4-QX-QUIET-IDLE
  * DESCRIPTION:
  * - PR-W4-3: Claim notifications PENDING (+ reclaim SENDING stale)
  *   bằng FOR UPDATE SKIP LOCKED (multi-instance safe).
  * - correlation_id bắt buộc trong log (CED).
  * - Delivery channel: stub SUCCESS trong W4-3; W4-4 max-retry SMTP thật.
+ * - [2026-12-03T18:25:00+07:00] QX-BASEPRISMA: Sử dụng basePrisma cho background worker
+ *   đa dòng họ (tương tự audit.service.js và mfo.ledger.js) để vượt qua S0.1 ALS Guard
+ *   khi chạy ngoài luồng HTTP Request, đồng thời đồng bộ notification_deliveries sang SENT.
  *
  * CHANGELOG:
  * - 1.0.0-W4 (2026-07-27): claim + reclaim 10m + attempts.
+ * - 1.1.0-W4-QX-S01-UNSCOPED (2026-12-03): Bổ sung đồng bộ notification_deliveries.
+ * - 1.2.0-W4-QX-BASEPRISMA (2026-12-03): Dùng basePrisma cho cross-tenant background worker.
+ * - 1.2.1-W4-QX-QUIET-IDLE (2026-12-03): Tắt log no claimable rows khi hàng đợi rỗng để giữ console sạch.
+ *
+ * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
 
 'use strict';
 
-const { prisma } = require('../lib/prisma.js');
+const { prisma, basePrisma } = require('../lib/prisma.js');
 
 const DEFAULTS = {
   batchSize: 10,
@@ -76,18 +84,34 @@ async function claimBatch(options = {}) {
 }
 
 /**
- * Đánh dấu hoàn tất sau khi "gửi" (W4-3 stub).
+ * Đánh dấu hoàn tất sau khi "gửi" (W4-3 stub) + đồng bộ notification_deliveries.
  */
 async function markSent(id, { correlationId } = {}) {
-  await prisma.notifications.update({
+  const now = new Date();
+  await basePrisma.notifications.update({
     where: { id },
     data: {
       status: 'SENT',
       locked_at: null,
       external_sent_status: true,
-      updated_at: new Date(),
+      updated_at: now,
     },
   });
+
+  // <2026-12-03T18:25:00+07:00> Đồng bộ trạng thái kênh giao hàng con (IN_APP, WEB_PUSH...)
+  await basePrisma.notification_deliveries.updateMany({
+    where: {
+      notification_id: id,
+      status: 'PENDING',
+      deleted_at: null,
+    },
+    data: {
+      status: 'SENT',
+      sent_at: now,
+      updated_at: now,
+    },
+  });
+
   console.log(
     `[notif-worker] SENT id=${id} correlationId=${correlationId || 'n/a'}`
   );
@@ -97,7 +121,7 @@ async function markSent(id, { correlationId } = {}) {
  * Đánh dấu FAILED (attempts đã tăng lúc claim).
  */
 async function markFailed(id, reason, { correlationId } = {}) {
-  await prisma.notifications.update({
+  await basePrisma.notifications.update({
     where: { id },
     data: {
       status: 'FAILED',
@@ -153,7 +177,7 @@ async function processOne(row, options = {}) {
 async function runOnce(options = {}) {
   const claimed = await claimBatch(options);
   if (claimed.length === 0) {
-    console.log('[notif-worker] no claimable rows');
+    // <2026-12-03T18:55:00+07:00> Giữ im lặng khi hàng đợi rỗng (chỉ log khi có bản ghi xử lý)
     return { claimed: 0, results: [] };
   }
   console.log(`[notif-worker] claimed=${claimed.length}`);
@@ -168,7 +192,7 @@ async function runOnce(options = {}) {
  * Gửi fail nhưng còn lượt → về PENDING (bỏ lock) để vòng sau claim lại.
  */
 async function markRetryPending(id, reason, { correlationId, attempts } = {}) {
-  await prisma.notifications.update({
+  await basePrisma.notifications.update({
     where: { id },
     data: {
       status: 'PENDING',

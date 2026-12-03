@@ -1,7 +1,7 @@
 /**
  * PATH       : src/app.js
- * DATETIME   : 2026-11-22T23:10:00+07:00
- * VERSION    : 21.11.0-ISO29148-UAT-IMP6-SANDBOX
+ * DATETIME   : 2026-12-03T18:15:00+07:00
+ * VERSION    : 21.12.0-QX-LEDGER-WORKER
  * DESCRIPTION:
  * - [21.10.0-UAT-BUG5-CORS-FIX] Bổ sung X-Turnstile-Token và X-Correlation-Id
  *   vào allowedHeaders và exposedHeaders của cấu hình CORS để sửa lỗi UAT Bug 5
@@ -16,6 +16,7 @@
  * - 21.8.0-MULTIHOME-AMEND02-V15-LAT1 (2026-11-12): Mount /api/public cho Guest Claim search.
  * - 21.9.0-MULTIHOME-AMEND02-V15-LAT3 (2026-11-13): Mount /api/membership cho Multi-Home C1 & C1-S.
  * - 21.10.0-UAT-BUG5-CORS-FIX (2026-11-20): Fix CORS allowedHeaders cho Turnstile và CorrelationId.
+ * - 21.12.0-QX-LEDGER-WORKER (2026-12-03): Kích hoạt notificationClaimWorker xử lý hàng đợi Communication Ledger.
  */
 
 const express = require('express');
@@ -237,6 +238,23 @@ if (process.env.NODE_ENV !== 'test') {
     });
   }, SANDBOX_SWEEP_INTERVAL_MS);
   if (typeof periodicTimer.unref === 'function') periodicTimer.unref();
+
+  // [2026-12-03T18:15:00+07:00] QX-LEDGER-WORKER: Quét tự động hàng đợi Communication Ledger (PENDING -> SENT)
+  const notificationClaimWorker = require('./jobs/notificationClaim.worker');
+  const NOTIF_CLAIM_INTERVAL_MS = 30 * 1000; // 30 giây / lần
+  const notifStartupTimer = setTimeout(() => {
+    notificationClaimWorker.runOnce({ batchSize: 10, maxAttempts: 3, reclaimMinutes: 10 }).catch((err) => {
+      console.error('[notificationClaimWorker][startup]', err.message || err);
+    });
+  }, 10 * 1000);
+  if (typeof notifStartupTimer.unref === 'function') notifStartupTimer.unref();
+
+  const notifPeriodicTimer = setInterval(() => {
+    notificationClaimWorker.runOnce({ batchSize: 10, maxAttempts: 3, reclaimMinutes: 10 }).catch((err) => {
+      console.error('[notificationClaimWorker][interval]', err.message || err);
+    });
+  }, NOTIF_CLAIM_INTERVAL_MS);
+  if (typeof notifPeriodicTimer.unref === 'function') notifPeriodicTimer.unref();
 }
 
 module.exports = app;

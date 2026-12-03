@@ -1,7 +1,7 @@
 /**
  * PATH       : src/modules/auth/auth.service.js
- * DATETIME   : 2026-12-01T22:50:00+07:00
- * VERSION    : 20.15.0-UNIFIED-E2E-V2.1
+ * DATETIME   : 2026-12-03T18:15:00+07:00
+ * VERSION    : 20.15.1-QX-MULTIHOME-AUDIT
  * DESCRIPTION:
  * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
  *   + registerUser & submitRegistrationRevision: Đóng gói và lưu trữ SSOT `rap_seed`
@@ -15,6 +15,7 @@
  * CHANGELOGS:
  * - 2026-11-23 (20.14.0): UAT Bug 12 shared address.
  * - 2026-12-01 (20.15.0): Triển khai Lát 1 (RAP Seed SSOT, Deduplication >= 75 gate, Pre-checked Grant).
+ * - 2026-12-03 (20.15.1): Bổ sung audit_logs cho user_member_links khi phê duyệt hồ sơ Multi-Home.
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -2760,7 +2761,7 @@ const authService = {
               ? existingTenantLink.is_default || !existingDefaultLink
               : !existingDefaultLink;
 
-          await membershipLinkService.upsertLink(tx, {
+          const upsertedLink = await membershipLinkService.upsertLink(tx, {
             userId,
             tenantId: effectiveTargetTenantId,
             memberId: resolvedMemberId,
@@ -2770,6 +2771,30 @@ const authService = {
             approvedBy: actorId,
             sourceOnboardingCaseId: openCase?.id || null,
           });
+
+          // [2026-12-03T18:15:00+07:00] QX-MULTIHOME-AUDIT: Ghi vết audit_logs cho user_member_links
+          if (upsertedLink?.id) {
+            await auditService.logAction(
+              existingTenantLink ? 'CAP_NHAT' : 'THEM_MOI',
+              'user_member_links',
+              upsertedLink.id,
+              existingTenantLink ? { id: existingTenantLink.id, is_default: existingTenantLink.is_default } : null,
+              {
+                user_id: userId,
+                tenant_id: effectiveTargetTenantId,
+                member_id: resolvedMemberId,
+                link_type: resolvedLinkType,
+                role_in_tenant: assignedRoleInTenant,
+                status: 'DA_DUYET',
+                is_default: resolvedIsDefault,
+              },
+              actorId,
+              finalReason,
+              effectiveTargetTenantId,
+              C,
+              tx
+            );
+          }
 
           // [UNIFIED-E2E-V2.1 Lát 1] Cấp UNANCHORED_GRANT trong cùng DB Transaction nếu Admin chấp thuận
           const seedWantsGrant = Boolean(caseMeta.rap_seed?.needs_unanchored_grant);

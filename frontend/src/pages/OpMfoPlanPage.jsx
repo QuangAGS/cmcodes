@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/pages/OpMfoPlanPage.jsx  
- * DATETIME   : 2026-12-01T23:45:00+07:00
- * VERSION    : 5.4.0-UNIFIED-E2E-V2.1-HARDENED
+ * DATETIME   : 2026-12-03T09:28:00+07:00
+ * VERSION    : 5.5.0-UNIFIED-E2E-V2.1-UAT-BUG2-FIX
  * DESCRIPTION:
  * - Vá dứt điểm Bug 19: Khôi phục nút +/- (thu/hiện con trực tiếp) trên Node Box sau khi duyệt Cửa 1 (khi mở Xưởng Cửa 2).
  * - Bổ sung hasChildren, collapsed, và onToggleChildren vào profileDisplayNodes khi isGate2 === true.
@@ -191,6 +191,9 @@ export function OpMfoPlanPage() {
   const [sourceCitation, setSourceCitation] = useState('');
   const [line0Draft, setLine0Draft] = useState({ full_name: '', gender: 'NAM', is_alive: true, birth_year: '', note: '' });
 
+  const [nodes, setNodes, onNodesChange] = useNodesState([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+
   const [profileFlags, setProfileFlags] = useState({ plan_ok: false, result_submitted: false, result_ok: false });
   const [profileDelta, setProfileDelta] = useState({});
   const [profileStaging, setProfileStaging] = useState({});
@@ -201,6 +204,7 @@ export function OpMfoPlanPage() {
   const hydratedDraftRef = useRef(null);
   const seedAppliedRef = useRef(false);
   const profileOpenRef = useRef(null);
+  const handleOpenActionFormRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -258,6 +262,7 @@ export function OpMfoPlanPage() {
                 tabs: [],
                 isAnonymous: false,
                 originSource: 'from_unanchored_line0',
+                onOpenActionForm: (...args) => handleOpenActionFormRef.current?.(...args),
               },
             };
             return [
@@ -325,9 +330,6 @@ export function OpMfoPlanPage() {
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
 
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
-
   const flowRef = useRef(null);
 
   const remeasure = () => {
@@ -356,6 +358,7 @@ export function OpMfoPlanPage() {
     },
     [isReadOnly]
   );
+  handleOpenActionFormRef.current = handleOpenActionForm;
 
   const rebuildGraph = useCallback(
     (payload, activeMap) => {
@@ -1306,13 +1309,15 @@ export function OpMfoPlanPage() {
     ...node,
     data: {
       ...node.data,
+      isReadOnly,
+      onOpenActionForm: isReadOnly ? () => {} : (node.data?.onOpenActionForm || handleOpenActionForm),
       activeUnionId: activeUnionByTreeId[node.data?.treeId] || node.data?.activeUnionId,
       onTabChange: (treeId, unionId) => { setActiveUnionByTreeId((old) => old[treeId] === unionId ? old : { ...old, [treeId]: unionId }); remeasure(treeId); },
       hasChildren: edges.some((edge) => edge.source === node.id),
       collapsed: Boolean(collapsedIds[node.id]),
       onToggleChildren: (nodeId) => setCollapsedIds((old) => ({ ...old, [nodeId]: !old[nodeId] })),
     },
-  })), [nodes, edges, activeUnionByTreeId, collapsedIds]);
+  })), [nodes, edges, activeUnionByTreeId, collapsedIds, isReadOnly, handleOpenActionForm]);
 
   const hiddenChildIds = useMemo(() => {
     const hidden = new Set();
@@ -1762,7 +1767,7 @@ export function OpMfoPlanPage() {
 
       {activeActionNode && !isGate2 && !isReadOnly && (() => {
         const live = nodes.find((n) => n.id === activeActionNode.nodeId);
-        const catalogOpen = Boolean(targetMemberId) || (lotMode === 'UNANCHORED' && Boolean(String(line0Draft.full_name || '').trim())) || String(proposalStatus).toUpperCase() === 'NEEDS_REVISION';
+        const catalogOpen = Boolean(targetMemberId) || ((lotMode === 'UNANCHORED' || lotMode === 'CLAN_SETUP') && Boolean(String(line0Draft.full_name || '').trim())) || String(proposalStatus).toUpperCase() === 'NEEDS_REVISION';
         const depth = Number(activeActionNode.depth);
         const isEmpty = activeActionNode.isEmptyNode || live?.type === 'emptyNode';
         const isDraftChild = String(activeActionNode.nodeId || '').startsWith('draft-child-');
