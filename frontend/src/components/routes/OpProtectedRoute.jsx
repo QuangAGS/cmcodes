@@ -1,8 +1,8 @@
 /**
  * =============================================================================
  * PATH        : frontend/src/components/routes/OpProtectedRoute.jsx
- * DATETIME    : 2026-11-13T11:20:00+07:00
- * VERSION     : 1.3.0-MULTIHOME-AMEND02-V15-LAT5
+ * DATETIME    : 2026-12-02T15:45:00+07:00
+ * VERSION     : 1.4.0-UNIFIED-E2E-V2.1-UAT-BUG1
  * DESCRIPTION : Bộ lọc bảo vệ đường dẫn theo activeLinkStatus (Multi-Home V1.5.0 Mục 4):
  *               1. SYSTEM_ADMIN được phép truy cập.
  *               2. Các đường dẫn Multi-Home (/membership/claim, /membership/status, /membership/setup)
@@ -78,9 +78,21 @@ export const OpProtectedRoute = ({ children, allowedStatuses }) => {
   const isMembershipRoute = MEMBERSHIP_PATHS.some((p) =>
     location.pathname.startsWith(p)
   );
-  const currentLinkStatus = String(
+  const rawLinkStatus = String(
     activeContext?.activeLinkStatus || ''
   ).toUpperCase();
+  const isLegacyApprovedEeu =
+    String(user?.status || '').toUpperCase() === 'DA_DUYET' &&
+    Boolean(
+      activeContext?.activeMemberId ||
+        user?.member_id ||
+        user?.memberId ||
+        activeContext?.activeTenantId ||
+        user?.tenantId ||
+        user?.tenant_id
+    );
+  const currentLinkStatus =
+    rawLinkStatus || (isLegacyApprovedEeu ? 'DA_DUYET' : '');
 
   // 2. Luồng Multi-Home C1 / C1-S: luôn cho phép người dùng đã đăng nhập truy cập /membership/*
   if (isMembershipRoute) {
@@ -111,8 +123,10 @@ export const OpProtectedRoute = ({ children, allowedStatuses }) => {
     return children;
   }
 
-  // 5. Không có activeMemberId -> về /membership/claim
-  if (!activeContext?.activeMemberId) {
+  // 5. Không có activeMemberId (và không phải EEU legacy đã DA_DUYET) -> về /membership/claim
+  const resolvedMemberId =
+    activeContext?.activeMemberId || user?.member_id || user?.memberId || null;
+  if (!resolvedMemberId && !isLegacyApprovedEeu) {
     return <Navigate to="/membership/claim" replace />;
   }
 
