@@ -1,3 +1,14 @@
+// =============================================================================
+// SCHEMA VERSION : v5.0.0-WAVE5-UNIFIED-GOVERNANCE
+// UPDATED AT     : 2026-12-05T16:45:00+07:00
+// AUTHOR         : MyClan Engineering
+// SSOT BASELINE  : ARCH-SPEC-RBAC-REBAC-2026-V1.3 | FTDI-PRACTICAL-SPEC-1.0.5 | PLAN-MFO-V2.3
+// CHANGELOG      :
+//   - [v5.0.0] Wave 5.0 (Lát 0): Bổ sung member_offices FK/Index, default_source_id,
+//              approved_ep_member_id, provisional_trees & provisional_tree_nodes.
+//   - [v4.2.0] Phase 1: Bổ sung parentages, sources, citations, member_generation_assertions.
+// =============================================================================
+
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = ["postgresqlExtensions"]
@@ -96,6 +107,13 @@ model tenants {
   // ----- model tenants (Huỷ do bỏ bảng small_trees) -----
   // small_trees                  small_trees[]
   member_generation_assertions member_generation_assertions[]
+
+  // ============================================================================
+  // V5.0.0-PATCH 1: Bổ sung relations ngược vào `model tenants`
+  // ============================================================================
+  member_offices      member_offices[]
+  profile_edit_grants profile_edit_grants[]
+  provisional_trees   provisional_trees[]
 
   @@index([origin_address_id], map: "idx_tenant_origin_addr")
   @@index([name(ops: raw("gin_trgm_ops"))], map: "trgm_idx_tenants_name", type: Gin)
@@ -336,6 +354,14 @@ model branches {
   members                          members[]
   users_users_branch_idTobranches  users[]    @relation("users_branch_idTobranches")
   worships                         worships[]
+
+  // ============================================================================
+  // V5.0.0-PATCH 2: Bổ sung relations ngược vào `model branches`
+  // ============================================================================
+
+  member_offices           member_offices[]
+  profile_edit_grants      profile_edit_grants[] @relation("GrantTargetBranch")
+  provisional_trees_merged provisional_trees[]   @relation("ProvisionalMergedBranch")
 
   //Branch and its children
   parent   branches?  @relation("BranchTree", fields: [parent_id], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_branch_parent")
@@ -780,7 +806,25 @@ model members {
   //small_trees_rooted    small_trees[]                  @relation("small_trees_root_member")
   generation_assertions member_generation_assertions[]
 
+  // ============================================================================
+  // V5.0.0-PATCH 3: Bổ sung relations ngược, index & giữ Dual-Write trên `model members`
+  // ============================================================================
+  // Relations mới với chức danh, ủy quyền, điểm neo EP & Kho cụm dự bị
+  offices           member_offices[]      @relation("MemberOffices")
+  grants_received   profile_edit_grants[] @relation("GrantGranteeMember")
+  grants_granted    profile_edit_grants[] @relation("GrantGrantorMember")
+  grants_on_target  profile_edit_grants[] @relation("GrantTargetMember")
+  ep_for_user_links user_member_links[]   @relation("UmlApprovedEpMember")
+
+  provisional_trees_created      provisional_trees[]      @relation("ProvisionalTreeCreatorMember")
+  provisional_trees_proposed_ep  provisional_trees[]      @relation("ProvisionalProposedAnchor")
+  provisional_trees_resolved_ep  provisional_trees[]      @relation("ProvisionalResolvedAnchor")
+  provisional_nodes_hint_main    provisional_tree_nodes[] @relation("ProvisionalNodeHintMain")
+  provisional_nodes_materialized provisional_tree_nodes[] @relation("ProvisionalNodeMaterialized")
+  // ===========================================================================
+
   @@unique([id, tenant_id], name: "id_tenant_id") ///Phục vụ MUTATE
+  @@index([tenant_id, created_by_member_id, deleted_at], map: "idx_members_tenant_creator_member")
   @@index([tenant_id, merged_into_id], map: "idx_members_tenant_merged_into")
   @@index([tenant_id], map: "idx_members_tenant")
   @@index([branch_id], map: "idx_member_branch")
@@ -884,6 +928,16 @@ model users {
   approved_member_links user_member_links[] @relation("user_approved_member_links")
   /// Danh sách liên kết dòng họ do người này thực hiện chỉnh sửa / kiểm toán
   changed_member_links  user_member_links[] @relation("user_changed_member_links")
+
+  // ============================================================================
+  // V5.0.0-PATCH 4: Bổ sung relations ngược vào `model users`
+  // ============================================================================
+  appointed_member_offices   member_offices[]      @relation("MemberOfficeAppointer")
+  received_profile_grants    profile_edit_grants[] @relation("GrantGranteeUser")
+  approved_profile_grants    profile_edit_grants[] @relation("GrantApprover")
+  provisional_trees_created  provisional_trees[]   @relation("ProvisionalTreeCreatorUser")
+  provisional_trees_reviewed provisional_trees[]   @relation("ProvisionalReviewer")
+  provisional_trees_merged   provisional_trees[]   @relation("ProvisionalMerger")
 
   @@unique([member_id], map: "uq_users_member_id")
   @@index([tenant_id], map: "idx_users_tenant")
@@ -1404,16 +1458,22 @@ model member_privacy_rules {
   @@map("member_privacy_rules")
 }
 
+// ============================================================================
+// V5.0.0-PATCH 7: Thay thế `model profile_edit_grants` (thêm FK, default_source_id, quota, used_count)
+// ============================================================================
 model profile_edit_grants {
   id                String               @id @default(dbgenerated("(gen_random_uuid())::text")) @db.VarChar(36)
   tenant_id         String               @db.VarChar(36)
-  target_member_id  String               @db.VarChar(36)
+  target_member_id  String?              @db.VarChar(36)
   target_branch_id  String?              @db.VarChar(36)
   grantor_member_id String?              @db.VarChar(36)
-  grantee_member_id String?              @db.VarChar(36) /// 18-Nov-2026-Before AMEND-RP-OP-2026-03-BASELINE 
+  grantee_member_id String?              @db.VarChar(36)
   grantee_user_id   String?              @db.VarChar(36)
+  default_source_id String?              @db.VarChar(36) // Nguồn sử liệu đại diện cho người được ủy quyền MX
   scope             profile_grant_scope  @default(PROFILE)
   status            profile_grant_status @default(CHO_DUYET)
+  quota             Int?                 @default(1) // NULL = không giới hạn số cụm/đợt (dòng họ đứt đoạn)
+  used_count        Int                  @default(0)
   expires_at        DateTime?            @db.Timestamptz(6)
   reason            String?              @db.VarChar(255)
   approved_by       String?              @db.VarChar(36)
@@ -1423,13 +1483,27 @@ model profile_edit_grants {
   changed_by        String?              @db.VarChar(36)
   deleted_at        DateTime?            @db.Timestamptz(6)
 
-  @@index([tenant_id])
-  @@index([target_member_id])
-  @@index([grantee_member_id])
-  @@index([grantee_user_id], map: "idx_peg_grantee_user")
+  tenant            tenants             @relation(fields: [tenant_id], references: [id], onDelete: Restrict, map: "fk_peg_tenant")
+  targetMember      members?            @relation("GrantTargetMember", fields: [target_member_id], references: [id], onDelete: Cascade, map: "fk_peg_target_member")
+  targetBranch      branches?           @relation("GrantTargetBranch", fields: [target_branch_id], references: [id], onDelete: Cascade, map: "fk_peg_target_branch")
+  grantorMember     members?            @relation("GrantGrantorMember", fields: [grantor_member_id], references: [id], onDelete: SetNull, map: "fk_peg_grantor_member")
+  granteeMember     members?            @relation("GrantGranteeMember", fields: [grantee_member_id], references: [id], onDelete: Cascade, map: "fk_peg_grantee_member")
+  granteeUser       users?              @relation("GrantGranteeUser", fields: [grantee_user_id], references: [id], onDelete: Cascade, map: "fk_peg_grantee_user")
+  approver          users?              @relation("GrantApprover", fields: [approved_by], references: [id], onDelete: SetNull, map: "fk_peg_approver")
+  defaultSource     sources?            @relation("GrantDefaultSource", fields: [default_source_id], references: [id], onDelete: SetNull, map: "fk_peg_default_source")
+  provisional_trees provisional_trees[] @relation("ProvisionalTreeGrant")
+
+  @@index([tenant_id, grantee_member_id, status], map: "idx_peg_tenant_grantee_member")
+  @@index([tenant_id, grantee_user_id, status], map: "idx_peg_tenant_grantee_user")
+  @@index([target_member_id], map: "idx_peg_target_member")
+  @@index([target_branch_id], map: "idx_peg_target_branch")
+  @@index([default_source_id], map: "idx_peg_default_source")
   @@map("profile_edit_grants")
 }
 
+// ============================================================================
+// V5.0.0-PATCH 8: Thay thế `model member_offices` (bổ sung đầy đủ FK & Index SSOT)
+// ============================================================================
 model member_offices {
   id           String               @id @default(dbgenerated("(gen_random_uuid())::text")) @db.VarChar(36)
   tenant_id    String               @db.VarChar(36)
@@ -1446,9 +1520,14 @@ model member_offices {
   changed_by   String?              @db.VarChar(36)
   deleted_at   DateTime?            @db.Timestamptz(6)
 
-  @@index([tenant_id])
-  @@index([member_id])
-  @@index([branch_id])
+  tenant    tenants   @relation(fields: [tenant_id], references: [id], onDelete: Restrict, map: "fk_mo_tenant")
+  member    members   @relation("MemberOffices", fields: [member_id], references: [id], onDelete: Restrict, map: "fk_mo_member")
+  branch    branches? @relation(fields: [branch_id], references: [id], onDelete: SetNull, map: "fk_mo_branch")
+  appointer users?    @relation("MemberOfficeAppointer", fields: [appointed_by], references: [id], onDelete: SetNull, map: "fk_mo_appointer")
+
+  @@index([tenant_id, member_id, status], map: "idx_mo_tenant_member_status")
+  @@index([tenant_id, branch_id, office, status], map: "idx_mo_tenant_branch_office_status")
+  @@index([deleted_at], map: "idx_mo_deleted_at")
   @@map("member_offices")
 }
 
@@ -1563,6 +1642,12 @@ model sources {
   root_generation_offset Int                            @default(0)
   generation_assertions  member_generation_assertions[]
 
+  // ============================================================================
+  // V5.0.0-PATCH 6: Bổ sung relations ngược vào `model sources` (FTDI v1.0.5)
+  // ============================================================================
+  delegated_grants  profile_edit_grants[] @relation("GrantDefaultSource")
+  provisional_trees provisional_trees[]   @relation("ProvisionalTreeSource")
+
   @@index([tenant_id])
   @@map("sources")
 }
@@ -1652,9 +1737,17 @@ model user_member_links {
   //Kiến trúc Single 5L Pipeline & Adaptive Two-Gate Governance (`PLAN-MFO-2026-IMPLEMENTATION-V3.0`)
   metadata Json? @default("{}")
 
+  // ============================================================================
+  // V5.0.0-PATCH 5: Bổ sung `approved_ep_member_id` vào `model user_member_links`
+  // ============================================================================
+  approved_ep_member_id String?  @db.VarChar(36)
+  approved_ep_member    members? @relation("UmlApprovedEpMember", fields: [approved_ep_member_id], references: [id], onDelete: SetNull, map: "fk_uml_approved_ep")
+
   ///Khóa ràng buộc nghiệp vụ Multi-Home
   @@unique([user_id, tenant_id], map: "uq_uml_user_tenant")
   @@unique([user_id, member_id], map: "uq_uml_user_member")
+  @@index([tenant_id, approved_ep_member_id], map: "idx_uml_tenant_approved_ep")
+  //===========================================================================
   // Chỉ mục tra cứu tiêu chuẩn của Prisma
   @@index([user_id], map: "idx_uml_user")
   @@index([tenant_id], map: "idx_uml_tenant")
@@ -1703,6 +1796,98 @@ model member_generation_assertions {
   @@index([source_id], map: "idx_mga_source")
   @@index([deleted_at], map: "idx_mga_deleted_at")
   @@map("member_generation_assertions")
+}
+
+// ============================================================================
+// V5.0.0-PATCH 9: Tạo mới Kho Cụm Dự Bị `provisional_trees` & `provisional_tree_nodes`
+// ============================================================================
+model provisional_trees {
+  id          String  @id @default(dbgenerated("(gen_random_uuid())::text")) @db.VarChar(36)
+  tenant_id   String  @db.VarChar(36)
+  code        String  @db.VarChar(30)
+  title       String  @db.VarChar(255)
+  description String? @db.Text
+
+  created_by_user_id   String  @db.VarChar(36)
+  created_by_member_id String? @db.VarChar(36)
+  grant_id             String? @db.VarChar(36)
+  source_id            String? @db.VarChar(36)
+
+  status provisional_tree_status @default(DRAFT)
+
+  proposed_anchor_member_id String?   @db.VarChar(36)
+  proposed_anchor_relation  String?   @db.VarChar(30)
+  resolved_anchor_member_id String?   @db.VarChar(36)
+  merged_into_branch_id     String?   @db.VarChar(36)
+  merged_at                 DateTime? @db.Timestamptz(6)
+  merged_by                 String?   @db.VarChar(36)
+
+  reviewed_by String?   @db.VarChar(36)
+  reviewed_at DateTime? @db.Timestamptz(6)
+  review_note String?   @db.Text
+
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at DateTime  @default(now()) @updatedAt @db.Timestamptz(6)
+  deleted_at DateTime? @db.Timestamptz(6)
+
+  tenant           tenants                  @relation(fields: [tenant_id], references: [id], onDelete: Restrict, map: "fk_pt_tenant")
+  createdByUser    users                    @relation("ProvisionalTreeCreatorUser", fields: [created_by_user_id], references: [id], onDelete: Restrict, map: "fk_pt_creator_user")
+  createdByMember  members?                 @relation("ProvisionalTreeCreatorMember", fields: [created_by_member_id], references: [id], onDelete: SetNull, map: "fk_pt_creator_member")
+  grant            profile_edit_grants?     @relation("ProvisionalTreeGrant", fields: [grant_id], references: [id], onDelete: SetNull, map: "fk_pt_grant")
+  source           sources?                 @relation("ProvisionalTreeSource", fields: [source_id], references: [id], onDelete: SetNull, map: "fk_pt_source")
+  proposedAnchor   members?                 @relation("ProvisionalProposedAnchor", fields: [proposed_anchor_member_id], references: [id], onDelete: SetNull, map: "fk_pt_proposed_anchor")
+  resolvedAnchor   members?                 @relation("ProvisionalResolvedAnchor", fields: [resolved_anchor_member_id], references: [id], onDelete: SetNull, map: "fk_pt_resolved_anchor")
+  mergedIntoBranch branches?                @relation("ProvisionalMergedBranch", fields: [merged_into_branch_id], references: [id], onDelete: SetNull, map: "fk_pt_merged_branch")
+  reviewer         users?                   @relation("ProvisionalReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull, map: "fk_pt_reviewer")
+  merger           users?                   @relation("ProvisionalMerger", fields: [merged_by], references: [id], onDelete: SetNull, map: "fk_pt_merger")
+  nodes            provisional_tree_nodes[]
+
+  @@unique([tenant_id, code])
+  @@index([tenant_id, status, created_at], map: "idx_pt_tenant_status_created")
+  @@index([tenant_id, created_by_member_id], map: "idx_pt_tenant_creator_member")
+  @@map("provisional_trees")
+}
+
+model provisional_tree_nodes {
+  id        String @id @default(dbgenerated("(gen_random_uuid())::text")) @db.VarChar(36)
+  tenant_id String @db.VarChar(36)
+  tree_id   String @db.VarChar(36)
+
+  full_name           String         @db.VarChar(255)
+  alias               String?        @db.VarChar(255)
+  gender              members_gender
+  relative_generation Int
+  birth_year          Int?
+  death_year          Int?
+  is_alive            Boolean        @default(true)
+  note                String?        @db.VarChar(500)
+
+  parent_node_id    String?             @db.VarChar(36)
+  spouse_of_node_id String?             @db.VarChar(36)
+  spouse_order      Int?                @default(1)
+  child_type        members_child_type? @default(CON_DE)
+
+  hint_main_member_id      String? @db.VarChar(36)
+  hint_provisional_node_id String? @db.VarChar(36)
+
+  materialized_member_id String?   @db.VarChar(36)
+  merged_at              DateTime? @db.Timestamptz(6)
+
+  tree                provisional_trees        @relation(fields: [tree_id], references: [id], onDelete: Cascade, map: "fk_ptn_tree")
+  parentNode          provisional_tree_nodes?  @relation("ProvisionalNodeParent", fields: [parent_node_id], references: [id], onDelete: SetNull, map: "fk_ptn_parent_node")
+  childNodes          provisional_tree_nodes[] @relation("ProvisionalNodeParent")
+  spouseOfNode        provisional_tree_nodes?  @relation("ProvisionalNodeSpouse", fields: [spouse_of_node_id], references: [id], onDelete: SetNull, map: "fk_ptn_spouse_node")
+  spouses             provisional_tree_nodes[] @relation("ProvisionalNodeSpouse")
+  hintMainMember      members?                 @relation("ProvisionalNodeHintMain", fields: [hint_main_member_id], references: [id], onDelete: SetNull, map: "fk_ptn_hint_main")
+  hintProvisionalNode provisional_tree_nodes?  @relation("ProvisionalNodeCrossHint", fields: [hint_provisional_node_id], references: [id], onDelete: SetNull, map: "fk_ptn_hint_prov")
+  referencedByNodes   provisional_tree_nodes[] @relation("ProvisionalNodeCrossHint")
+  materializedMember  members?                 @relation("ProvisionalNodeMaterialized", fields: [materialized_member_id], references: [id], onDelete: SetNull, map: "fk_ptn_materialized")
+
+  @@index([tenant_id, tree_id], map: "idx_ptn_tenant_tree")
+  @@index([tenant_id, full_name, tree_id], map: "idx_ptn_tenant_name_tree")
+  @@index([hint_main_member_id], map: "idx_ptn_hint_main")
+  @@index([hint_provisional_node_id], map: "idx_ptn_hint_prov")
+  @@map("provisional_tree_nodes")
 }
 
 // -----------------------------------------------------------------------------
@@ -2260,9 +2445,17 @@ enum profile_grant_status {
   THU_HOI
 }
 
+// ============================================================================
+// V5.0.0-PATCH 10: Mở rộng & Thêm mới Enums
+// ============================================================================
 enum profile_grant_scope {
   PROFILE
   BRANCH_PROFILE
+  SUBTREE_EXPAND
+  UNANCHORED_5L
+  FUND_MANAGE
+  ASSET_WORSHIP_MANAGE
+  EVENT_MANAGE
 }
 
 enum member_office_code {
@@ -2271,7 +2464,21 @@ enum member_office_code {
   TRUONG_NGANH
   TRUONG_CHI
   TRUONG_BRANCH
+  THU_QUY
+  BIEN_SOAN
+  QUAN_LY_TU_DUONG
 }
+
+enum provisional_tree_status {
+  DRAFT
+  SUBMITTED_GATE1
+  VERIFIED_CLUSTER
+  READY_FOR_GATE2
+  MERGED
+  REJECTED
+}
+
+//==================================================
 
 enum member_office_status {
   HIEU_LUC

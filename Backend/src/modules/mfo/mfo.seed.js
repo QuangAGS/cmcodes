@@ -1,3 +1,4 @@
+const { resolveMfoSeedContext: resolveUnified5LSeedContext } = require('../governance');
 /**
  * ============================================================================
  * PATH       : backend/src/modules/mfo/mfo.seed.js
@@ -297,7 +298,13 @@ async function consumeRapSeedOnce(tx, { caseId, proposalId, consumedAt = new Dat
   return { consumed: false, reason: 'ALREADY_CONSUMED', rowCount };
 }
 
+
+async function resolveMfoSeedContext(tenantId, userId, tx) {
+  return resolveUnified5LSeedContext(tenantId, userId, tx);
+}
+
 module.exports = {
+  resolveMfoSeedContext,
   isRapSeedFeatureEnabled,
   getSeedContext,
   consumeRapSeedOnce,

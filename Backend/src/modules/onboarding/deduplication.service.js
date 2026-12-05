@@ -227,7 +227,46 @@ async function assertNoUnconfirmedDuplicate(db, {
   return result;
 }
 
+
+function assertDeduplicationResolved(candidates = [], decisionPayload = {}) {
+  const highRisk = (Array.isArray(candidates) ? candidates : []).filter(
+    (c) => Number(c?.score || 0) >= 75
+  );
+  if (highRisk.length === 0) return { blocked: false };
+
+  const confirmedDistinct = Boolean(
+    decisionPayload?.confirm_distinct_person ||
+    decisionPayload?.confirmDistinctPerson
+  );
+  const linkedExistingMemberId =
+    decisionPayload?.target_existing_member_id ||
+    decisionPayload?.existing_member_id ||
+    decisionPayload?.member_id ||
+    null;
+
+  if (!confirmedDistinct && !linkedExistingMemberId) {
+    const err = new Error(
+      "Phát hiện thành viên trùng lặp với độ tương đồng >= 75%. Vui lòng chọn ghép vào hồ sơ có sẵn hoặc tick xác nhận đây là người khác biệt (confirm_distinct_person)."
+    );
+    err.status = 422;
+    err.statusCode = 422;
+    err.code = "DEDUPLICATION_CONFIRMATION_REQUIRED";
+    err.details = {
+      threshold: 75,
+      matched_candidates: highRisk.map((c) => ({
+        member_id: c.member_id || c.id,
+        full_name: c.full_name,
+        score: c.score,
+      })),
+    };
+    throw err;
+  }
+
+  return { blocked: false, confirmedDistinct, linkedExistingMemberId };
+}
+
 module.exports = {
+  assertDeduplicationResolved,
   normalizeVietnameseText,
   evaluateMemberDuplication,
   assertNoUnconfirmedDuplicate,
