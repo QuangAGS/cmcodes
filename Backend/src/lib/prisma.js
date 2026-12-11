@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * PATH       : src/lib/prisma.js
- * DATETIME   : 2026-11-11T11:30:00+07:00
+ * DATETIME   : 2026-12-05T23:21:00+07:00
  * VERSION    : 23.4.2-V250-TRANSIENT-RECONNECT-HARDENED
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 1/7 Prisma Layer hoàn chỉnh:
@@ -13,6 +13,8 @@
  *   + GLOBAL_MODELS loại trừ hoàn toàn bảng Identity khỏi auto-inject tenant_id.
  *   + Cung cấp helper updateMemberInTenant (trả về Record Object, không trả { count }).
  * CHANGE LOGS:
+ * - [2026-12-05T23:21:00+07:00] Bổ sung provisional_trees, provisional_tree_nodes, member_offices,
+ *   profile_edit_grants vào STRICT_TENANT_MODELS & SOFT_DELETE_MODELS (Tuân thủ QX Q1-Q4).
  * - [2026-11-27T16:18:00+07:00] Nhận diện lỗi rớt kết nối PostgreSQL tạm thời từ Prisma Engine
  *   (P1017: Server has closed the connection, P1001/P1002/P1008/P2024, ECONNRESET, socket hang up).
  * ============================================================================
@@ -136,6 +138,7 @@ const STRICT_TENANT_MODELS = new Set([
   'notifications', 'onboarding_cases', 'tenant_communication_providers',
   'tenant_social_spaces', 'worships', 'clan_profiles', 'generation_naming_rules', 
   'proposals', 'member_privacy_rules', 'member_residences',
+  'provisional_trees', 'provisional_tree_nodes', 'member_offices', 'profile_edit_grants',
 ]);
 
 const SOFT_DELETE_MODELS = new Set([
@@ -144,7 +147,7 @@ const SOFT_DELETE_MODELS = new Set([
   'fund_transactions', 'funds', 'graves', 'inbound_messages', 'marriages', 'media',
   'members', 'notifications', 'onboarding_cases', 'tenants', 'users', 'worships', 
   'clan_profiles', 'generation_naming_rules', 'proposals', 'member_privacy_rules',
-  'member_residences', 'user_member_links',
+  'member_residences', 'user_member_links', 'provisional_trees', 'member_offices', 'profile_edit_grants',
 ]);
 
 const APPEND_ONLY_MODELS = new Set([

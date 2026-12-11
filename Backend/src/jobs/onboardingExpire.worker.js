@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * PATH       : src/jobs/onboardingExpire.worker.js
- * DATETIME   : 2026-11-19T14:28:00+07:00
+ * DATETIME   : 2026-12-10T17:45:00+07:00
  * VERSION    : 1.2.0-AMEND-RP-OP-2026-03-SPRINT4
  * DESCRIPTION:
  * - PR-W5-2 & [AMEND-RP-OP-2026-03-BASELINE v7.0 - Sprint 4]:
@@ -14,6 +14,7 @@
  *   + Atomic TX: status EXPIRED + notification PENDING + BPL ONBOARDING_CASE_EXPIRE.
  * ============================================================================
  * CHANGELOGS:
+ * - 1.3.0-UAT-IMP10-11-DRAFT-72H (2026-12-10): Áp dụng TTL 72 giờ (3 ngày) riêng cho trạng thái DRAFT (REGISTER_DRAFT) để chống Bot làm phình dữ liệu, giữ nguyên 30 ngày cho các trạng thái còn lại (Tuân thủ QX Q1-Q4).
  * - 1.0.0-W5 (2026-07-27): policy Q1 confirmed.
  * - 1.1.0-AMEND-RP-OP-2026-03-SPRINT4 (2026-11-19):
  *   + Chuyển sang basePrisma để chạy nền không bị STRICT_TENANT_MODELS chặn.
@@ -39,11 +40,23 @@ const { BPL_ACTIONS } = require('../shared/constants/bplActions');
 const { mergeOnboardingMetadata } = require('../types/metadata');
 const { deleteObjectsByPrefix } = require('../shared/storage/r2.storage.service');
 
+/**
+ * [UAT-IMP10/11] CẤU HÌNH TTL DỌN DẸP HỒ SƠ NHÁP CHỐNG BOT
+ * - Mục đích: Tự động đóng các hồ sơ trạng thái DRAFT quá 72 giờ (3 ngày) và
+ *   thu hồi draft_token (Magic Link/QR), trong khi vẫn giữ hạn 30 ngày cho
+ *   các hồ sơ đã nộp hoặc đang chờ Ban Quản trị / người bảo lãnh xử lý.
+ * - Lý do: Ngăn chặn Bot tạo hàng loạt bản nháp ở Bước 1 làm phình bảng
+ *   onboarding_cases, nhưng vẫn đủ thời gian (3 ngày) để người cao tuổi hỏi
+ *   lại thông tin gia phả và quay lại hoàn thiện.
+ * - Cách giải quyết: Phân tách điều kiện thời gian trong claimExpiredCases:
+ *   status = 'DRAFT' dùng draftExpireHours (72h), các trạng thái khác dùng
+ *   expireDays (30 ngày).
+ */
 const DEFAULTS = {
   batchSize: 100,
   expireDays: 30,
-  whitelist: [
-    'DRAFT',
+  draftExpireHours: 72,
+  nonDraftWhitelist: [
     'PENDING_VERIFICATION',
     'PROFILE_COMPLETED',
     'FAMILY_TREE_DRAFT',
@@ -52,20 +65,29 @@ const DEFAULTS = {
 };
 
 /**
- * Claim batch case đủ điều kiện expire.
+ * Claim batch case đủ điều kiện expire (72h với DRAFT, 30 ngày với các trạng thái chờ khác).
  */
 async function claimExpiredCases(options = {}) {
   const batchSize = options.batchSize || DEFAULTS.batchSize;
   const expireDays = options.expireDays || DEFAULTS.expireDays;
-  const whitelist = options.whitelist || DEFAULTS.whitelist;
+  const draftExpireHours = options.draftExpireHours || DEFAULTS.draftExpireHours;
+  const nonDraftWhitelist = options.nonDraftWhitelist || DEFAULTS.nonDraftWhitelist;
 
   return basePrisma.$transaction(async (tx) => {
     const rows = await tx.$queryRaw`
       SELECT id, correlation_id, user_id, tenant_id, status, metadata, updated_at
       FROM onboarding_cases
       WHERE deleted_at IS NULL
-        AND status::text = ANY(${whitelist}::text[])
-        AND updated_at < (NOW() - (${expireDays}::text || ' days')::interval)
+        AND (
+          (
+            status::text = 'DRAFT'
+            AND updated_at < (NOW() - (${draftExpireHours}::text || ' hours')::interval)
+          )
+          OR (
+            status::text = ANY(${nonDraftWhitelist}::text[])
+            AND updated_at < (NOW() - (${expireDays}::text || ' days')::interval)
+          )
+        )
       ORDER BY updated_at ASC
       LIMIT ${batchSize}
       FOR UPDATE SKIP LOCKED

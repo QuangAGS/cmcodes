@@ -1,8 +1,10 @@
 /**
  * PATH       : frontend/src/features/mfo/components/MfoAlarmOverlay.jsx
- * DATETIME   : 2026-12-04T15:45:00+07:00
+ * DATETIME   : 2026-12-10T22:05:00+07:00
  * VERSION    : 3.7.0-ISO29148-QX-AUTO-SPEAK-IMMEDIATE
  * DESCRIPTION:
+ * - 2026-12-10T22:05:00+07:00 | 3.8.1-ISO29148-QX-ALARM-NO-CLIP-FOOTER | Tăng max-h-[92dvh] và gắn shrink-0 cho cụm nút Nghe/Đóng để không bị cắt khuất nội dung hành động bổ sung (Tuân thủ QX Q1).
+ * - 2026-12-10T18:05:00+07:00 | 3.8.0-ISO29148-QX-SHARED-ALARM-CHILDREN | Bổ sung prop tùy chọn children để tái sử dụng MfoAlarmOverlay làm chuẩn thông báo chung toàn hệ thống (hỗ trợ đính kèm Mã QR & Magic Link khi lưu tạm hồ sơ, giữ nguyên 100% interface cũ).
  * - 2026-12-04T15:45:00+07:00 | 3.7.0-ISO29148-QX-AUTO-SPEAK-IMMEDIATE | Sửa lỗi Chrome/Safari nuốt tiếng khi gọi cancel() sát speak(), bổ sung resume() và export speakMfoText để đọc ngay lập tức khi bật thông báo (Elder Support Doctrine).
  * - Vá dứt điểm lỗi Alarm không đọc tiếng cho EU nghe.
  * - Bổ sung Fallback TTS Reader cho cả Local Instance & Host Instance.
@@ -67,7 +69,8 @@ export default function MfoAlarmOverlay({
   code,
   onClose,
   host = false,
-  alarmId
+  alarmId,
+  children = null,
 }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -176,7 +179,7 @@ export default function MfoAlarmOverlay({
         role="dialog"
         aria-modal="true"
         aria-labelledby="mfo-alarm-message"
-        className="flex max-h-[85dvh] min-h-[260px] w-[calc(100%-2rem)] max-w-[380px] sm:max-w-[420px] flex-col justify-between rounded-[2.25rem] bg-white p-5 sm:p-6 shadow-2xl border border-slate-100/80 animate-in zoom-in-95 duration-200"
+        className="flex max-h-[92dvh] min-h-[260px] w-[calc(100%-2rem)] max-w-[380px] sm:max-w-[420px] flex-col justify-between rounded-[2.25rem] bg-white p-5 sm:p-6 shadow-2xl border border-slate-100/80 animate-in zoom-in-95 duration-200"
       >
         {/* HEADER: ICON VÀ BADGE TRẠNG THÁI */}
         <div className="flex flex-col items-center text-center space-y-2.5 pt-1 shrink-0">
@@ -203,9 +206,14 @@ export default function MfoAlarmOverlay({
           >
             {message}
           </p>
+          {children && (
+            <div className="mt-3 text-left">
+              {children}
+            </div>
+          )}
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-2 shrink-0 pt-1">
           <button
             type="button"
             onClick={() => speakTextForEU(message)}

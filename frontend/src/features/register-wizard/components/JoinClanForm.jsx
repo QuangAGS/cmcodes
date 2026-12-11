@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/features/register-wizard/components/JoinClanForm.jsx
  * OLD PATH   : src/features/auth/components/JoinClanForm.jsx
- * DATETIME   : 2026-11-22T18:10:00+07:00
+ * DATETIME   : 2026-12-11T09:50:00+07:00
  * VERSION    : EGAL-25.X. R6.5.0-ISO29148-UAT-IMP5-RULES
  * DESCRIPTION:
  * - PURPOSE EGAL-25.X. R6.4.0-PHASE2-SPRINT-FE2 (IMPL-PLAN-FE-PHASE2-V1.8-ISO29148):
@@ -86,6 +86,7 @@ import { useTts } from '../../../shared/hooks/useTts.js';
 import ZoneVoiceButton from '../../elder-doctrine/components/ZoneVoiceButton.jsx';
 import useCaptchaZone from '../../elder-doctrine/hooks/useCaptchaZone.js';
 import CaptchaAttentionField from '../../elder-doctrine/components/CaptchaAttentionField.jsx';
+import MfoAlarmOverlay from '../../mfo/components/MfoAlarmOverlay.jsx';
 import ClaimMemberWizard, {
   resolveMemberClanRelation,
 } from '../../membership/components/ClaimMemberWizard.jsx';
@@ -108,6 +109,80 @@ import useTurnstileFailClosed, {
  * - Chỉ phục vụ UI label/select.
  * - Không chứa business logic.
  */
+/**
+ * ============================================================================
+ * [UAT-IMP11-FIX] CHUẨN HÓA MÃ QUAN HỆ CON CÁI (DB ENUM <-> FORM ZOD ENUM)
+ * - Mục đích: Ánh xạ tương thích giữa enum lưu trữ cây gia phả ('BIOLOGICAL',
+ *   'DAUGHTER_IN_LAW', 'SON_IN_LAW', 'ADOPTED', 'GODCHILD', 'OTHER') với enum
+ *   của form đăng ký ('CON_DE', 'CON_DAU', 'CON_RE', 'CON_NUOI', 'CON_DO_DAU', 'KHAC').
+ * - Lý do: Khi chọn hồ sơ có sẵn ở nhánh CLAIM_EM hoặc khôi phục bản nháp
+ *   ?draft=..., claimed_member_summary.child_type trả về 'BIOLOGICAL' khiến
+ *   Zod schema joinClanSchema báo lỗi "Invalid enum value".
+ * - Cách giải quyết: Chuẩn hóa tập trung qua map hằng số trước khi validate
+ *   và khi đóng gói registration_profile.
+ * ============================================================================
+ */
+/**
+ * ============================================================================
+ * [UAT-Bug11-QX] BẢO TOÀN ĐỒNG BỘ DỮ LIỆU ĐỊA CHỈ (QUÊ QUÁN & CHỖ Ở HIỆN TẠI)
+ * - Mục đích: Giữ nguyên 100% các trường địa chỉ (dạng object hometown/current_address
+ *   lẫn dạng trường phẳng hometown_*, current_*, address...) khi lưu nháp và khi
+ *   khôi phục hồ sơ từ ?draft=... hoặc quay lại từ WaitingPage.
+ * - Lý do: Hàm normalizeJoinDraft trước đây chỉ liệt kê một số trường nhân thân
+ *   cơ bản nên vô tình làm rơi dữ liệu Quê quán & Chỗ ở khi tải lại bản nháp.
+ * - Cách giải quyết: Hợp nhất nguyên vẹn mọi khóa địa chỉ từ raw draft và đồng
+ *   bộ 2 chiều giữa object lồng nhau với các trường phẳng.
+ * ============================================================================
+ */
+const preserveAddressFieldsInDraft = (raw = {}) => {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const preserved = {};
+  const extendedKeyRegex = /(hometown|current|address|province|district|ward|origin|residence|permanent|domicile|birth_place|alias|social|sp_extended|father|mother|grandfather|grandmother|spouse|anchor|branch|generation|referrer|note)/i;
+
+  for (const [k, v] of Object.entries(src)) {
+    if (extendedKeyRegex.test(k) && v !== undefined) {
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        preserved[k] = JSON.parse(JSON.stringify(v));
+      } else if (Array.isArray(v)) {
+        preserved[k] = [...v];
+      } else {
+        preserved[k] = v;
+      }
+    }
+  }
+
+  if (src.alias_name !== undefined) preserved.alias_name = String(src.alias_name || '');
+  if (src.birth_place !== undefined) preserved.birth_place = String(src.birth_place || '');
+  if (src.birth_place_obj) preserved.birth_place_obj = JSON.parse(JSON.stringify(src.birth_place_obj));
+  if (src.current_residence !== undefined) preserved.current_residence = String(src.current_residence || '');
+  if (src.current_residence_obj) preserved.current_residence_obj = JSON.parse(JSON.stringify(src.current_residence_obj));
+  if (src.sp_extended && typeof src.sp_extended === 'object') {
+    preserved.sp_extended = JSON.parse(JSON.stringify(src.sp_extended));
+  }
+
+  return preserved;
+};
+
+const DB_TO_FORM_CHILD_TYPE_MAP = {
+  BIOLOGICAL: 'CON_DE',
+  DAUGHTER_IN_LAW: 'CON_DAU',
+  SON_IN_LAW: 'CON_RE',
+  ADOPTED: 'CON_NUOI',
+  GODCHILD: 'CON_DO_DAU',
+  OTHER: 'KHAC',
+  CON_DE: 'CON_DE',
+  CON_DAU: 'CON_DAU',
+  CON_RE: 'CON_RE',
+  CON_NUOI: 'CON_NUOI',
+  CON_DO_DAU: 'CON_DO_DAU',
+  KHAC: 'KHAC',
+};
+
+const normalizeChildTypeToFormEnum = (rawVal, fallback = 'CON_DE') => {
+  const key = String(rawVal || '').trim().toUpperCase();
+  return DB_TO_FORM_CHILD_TYPE_MAP[key] || fallback;
+};
+
 const RELATIONSHIP_OPTIONS = [
   { value: '', label: 'Chọn quan hệ với dòng họ' },
   { value: 'CON_DE', label: 'Con đẻ' },
@@ -147,7 +222,9 @@ const normalizeJoinDraft = (data) => {
         ? String(resolvedBirthYear)
         : '',
     temp_relationship:
-      resolvedRelationship != null ? String(resolvedRelationship) : '',
+      resolvedRelationship != null && resolvedRelationship !== ''
+        ? normalizeChildTypeToFormEnum(resolvedRelationship, '')
+        : '',
     temp_note: resolvedNote != null ? String(resolvedNote) : '',
     phone: data.phone != null ? String(data.phone) : '',
     email: data.email != null ? String(data.email) : '',
@@ -289,7 +366,7 @@ const JoinClanForm = ({
     ) {
       return 'NEW_PROFILE_21';
     }
-    return 'CLAIM_EM';
+    return null;
   });
 
   const [profileDraft, setProfileDraft] = useState(() => ({
@@ -406,6 +483,72 @@ const JoinClanForm = ({
   const [rulesError, setRulesError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [attentionMessage, setAttentionMessage] = useState('');
+  const [loginIdentifier, setLoginIdentifier] = useState(() => {
+    const initPhone = initialData?.phone ? String(initialData.phone).trim() : '';
+    const initEmail = initialData?.email ? String(initialData.email).trim() : '';
+    return initPhone || initEmail || '';
+  });
+  const [confirmPassword, setConfirmPassword] = useState(() =>
+    initialData?.password ? String(initialData.password) : ''
+  );
+
+  /**
+   * ==========================================================================
+   * [UAT-IMP10/11] STATE & HELPER QUẢN LÝ PHIÊN NHÁP (72H) + MAGIC LINK / QR
+   * - Mục đích: Ghi nhận ngay tài khoản & bản nháp DRAFT ở Bước 1, cấp
+   *   draftToken để tạo Magic Link (?draft=<token>) và Mã QR trong hộp thoại
+   *   Alarm khi bấm "Lưu tạm hồ sơ".
+   * - Lý do: Ngăn chặn Bot ngay từ Bước 1 bằng Anti-Bot của auth/register-draft,
+   *   đồng thời giúp người cao tuổi mở lại hồ sơ trên bất kỳ thiết bị nào mà
+   *   không phải tự ghi nhớ thông tin.
+   * - Cách giải quyết: Lưu draftToken vào state + URL query (?draft=...) +
+   *   localStorage; tự động gọi GET /auth/register-draft/:draftToken khi mở link.
+   * ==========================================================================
+   */
+  const [draftToken, setDraftToken] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const urlToken = new URLSearchParams(window.location.search).get('draft');
+      if (urlToken) return urlToken.trim();
+      try {
+        const saved = JSON.parse(window.localStorage.getItem('myclan_join_clan_draft_v1') || '{}');
+        if (saved?.draftToken) return String(saved.draftToken).trim();
+      } catch (_) {}
+    }
+    return '';
+  });
+  const [draftExpiresAt, setDraftExpiresAt] = useState('');
+  const [draftActionFeedback, setDraftActionFeedback] = useState('');
+  /**
+   * [UAT-Bug11-QX] Lưu mục tiêu định vị trường lỗi/hết hạn sau khi EU đóng MfoAlarmOverlay
+   * - Mục đích: Khi EU bấm "Đóng" hộp thoại cảnh báo, tự động mở rộng Card tương ứng,
+   *   cuộn mượt tới đúng trường cần thao tác và bật viền nhấn mạnh.
+   * - Lý do: Người cao tuổi dễ lúng túng nếu chỉ báo chữ chung chung "phía trên"
+   *   trong khi trường cần thao tác đang nằm trong Card thu gọn hoặc khuất màn hình.
+   * - Cách giải quyết: Lưu { cardKey, fieldName, selector } và kích hoạt trong
+   *   onClose của MfoAlarmOverlay.
+   */
+  const [pendingLocateTarget, setPendingLocateTarget] = useState(null);
+  const [accountStepConfirmed, setAccountStepConfirmed] = useState(() => Boolean(isRevision));
+  const [accountStepLoading, setAccountStepLoading] = useState(false);
+
+  const buildMagicDraftLink = useCallback((tokenVal) => {
+    const tk = String(tokenVal || draftToken || '').trim();
+    if (!tk || typeof window === 'undefined') return '';
+    const url = new URL(window.location.href);
+    url.searchParams.set('draft', tk);
+    return url.toString();
+  }, [draftToken]);
+
+  const syncDraftTokenToBrowser = useCallback((tokenVal) => {
+    const tk = String(tokenVal || '').trim();
+    if (!tk || typeof window === 'undefined') return;
+    setDraftToken(tk);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('draft', tk);
+      window.history.replaceState({}, '', url.toString());
+    } catch (_) {}
+  }, []);
   const { speak } = useTts();
 
   // Đếm ngược thời gian khóa tìm kiếm khi dính HTTP 429 [NFR-02]
@@ -524,6 +667,77 @@ const JoinClanForm = ({
 
   const formValues = watch();
 
+  /**
+   * [UAT-IMP10/11] Tự động khôi phục hồ sơ nháp từ Backend khi mở Magic Link / QR (?draft=...)
+   */
+  useEffect(() => {
+    if (isRevision) return;
+    if (typeof window === 'undefined') return;
+    const urlToken = new URLSearchParams(window.location.search).get('draft');
+    if (!urlToken || urlToken.trim().length < 16) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiClient.get(`/auth/register-draft/${encodeURIComponent(urlToken.trim())}`);
+        if (cancelled) return;
+        const data = res?.data?.data || res?.data || {};
+        if (data.draftToken) {
+          setDraftToken(data.draftToken);
+          setDraftExpiresAt(data.expiresAt || '');
+          setAccountStepConfirmed(true);
+          setAccountGateConfirmed(true);
+          setAccountGateCollapsed(true);
+        }
+        const restoredId = data.identifier || data.phone || data.email || '';
+        if (restoredId) {
+          setLoginIdentifier(restoredId);
+          if (restoredId.includes('@')) {
+            setValue('email', restoredId, { shouldValidate: false });
+            setValue('phone', '', { shouldValidate: false });
+          } else {
+            setValue('phone', restoredId, { shouldValidate: false });
+            setValue('email', '', { shouldValidate: false });
+          }
+        }
+        if (data.tenant && data.tenant.id) {
+          setSelectedTenant(data.tenant);
+          setValue('tenantId', data.tenant.id, { shouldValidate: false });
+          setValue('clanName', data.tenant.name || '', { shouldValidate: false });
+        }
+        if (data.claimMode) {
+          setClaimMode(data.claimMode);
+        }
+        console.warn('[DRAFT-AUDIT-FE][2-RESTORE-GET]', {
+          hasProfileDraft: Boolean(data.profileDraft),
+          keys: Object.keys(data.profileDraft || {}),
+          alias_name: data.profileDraft?.alias_name || null,
+          birth_place: data.profileDraft?.birth_place || null,
+          birth_place_obj: data.profileDraft?.birth_place_obj || null,
+          current_residence: data.profileDraft?.current_residence || null,
+          current_residence_obj: data.profileDraft?.current_residence_obj || null,
+          has_sp_extended: Boolean(data.profileDraft?.sp_extended),
+        });
+        if (data.profileDraft && typeof data.profileDraft === 'object' && Object.keys(data.profileDraft).length > 0) {
+          setProfileDraft((prev) => normalizeJoinDraft({ ...prev, ...data.profileDraft }));
+        }
+        setAttentionMessage(
+          '✓ Đã mở lại hồ sơ lưu tạm của bác từ liên kết khôi phục. Bác vui lòng nhập lại mật khẩu đã đặt để tiếp tục khai báo.'
+        );
+      } catch (err) {
+        if (cancelled) return;
+        const msg =
+          err?.response?.data?.message ||
+          'Liên kết khôi phục hồ sơ không tồn tại hoặc đã hết hạn 72 giờ.';
+        setAttentionMessage(msg);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isRevision, setValue]);
+
   const showAzVoiceButton = (zoneId) => guidedFlow.activeField === zoneId;
 
   const selectedClanDisplayName = String(selectedTenant?.name || '').trim();
@@ -532,8 +746,8 @@ const JoinClanForm = ({
     () => ({
       clanSearch: ttsMessages?.joinClan?.clanSearch || 'Bác nhập tên dòng họ cần tìm.',
       personalInfo: selectedClanDisplayName
-        ? `Nhận diện nhân thân trong dòng họ ${selectedClanDisplayName}. Bấm vào ô thứ nhất nếu bác đã có tên trong sổ họ ${selectedClanDisplayName} để tiếp tục khai báo. Bấm vào ô thứ hai nếu bác chưa có tên trong sổ họ ${selectedClanDisplayName} để tiếp tục khai báo.`
-        : 'Nhận diện nhân thân trong dòng họ. Bấm vào ô thứ nhất nếu bác đã có tên trong sổ họ đã chọn để tiếp tục khai báo. Bấm vào ô thứ hai nếu bác chưa có tên trong sổ họ đã chọn để tiếp tục khai báo.',
+        ? `Bác đã có tên trong sổ họ ${selectedClanDisplayName} chưa? Bấm Đã có hoặc Chưa có để tiếp tục khai báo.`
+        : 'Bác đã có tên trong sổ họ chưa? Bấm Đã có hoặc Chưa có để tiếp tục khai báo.',
       accountInfo:
         ttsMessages?.joinClan?.accountInfo ||
         'Bác nhập số điện thoại, email nếu có, và mật khẩu để tạo tài khoản đăng nhập.',
@@ -559,7 +773,7 @@ const JoinClanForm = ({
         title: 'Nhập thông tin cá nhân',
         description:
           ttsMessages?.joinClan?.personalInfo ||
-          'Bác nhập thông tin cá nhân để Ban quản trị xác minh.',
+          '',
         nextLabel: 'Tiếp theo: tạo thông tin đăng nhập.',
       },
       {
@@ -1308,11 +1522,11 @@ const JoinClanForm = ({
       return Boolean(emId && l1 && l2 && l3);
     }
     const fName = String(profileDraft.full_name || '').trim();
+    const spExt = profileDraft.sp_extended || {};
     const faName = String(profileDraft.father_name || '').trim();
+    const faOk = Boolean(faName || spExt.father_unknown);
     const bYearRaw = String(profileDraft.birth_year ?? '').trim();
-    const noteText = String(profileDraft.note || '').trim();
-    const rel = String(profileDraft.temp_relationship || 'CON_DE').trim();
-    if (!fName || !faName || !rel || noteText.length <= 10) return false;
+    if (!fName || !faOk) return false;
     if (bYearRaw && !/^\d{4}$/.test(bYearRaw)) return false;
     return true;
   }, [isCard1Complete, claimMode, isClaimHoppingBlocked, profileDraft]);
@@ -1359,45 +1573,61 @@ const JoinClanForm = ({
         reason: 'Bác vui lòng hoàn thành đầy đủ Bước 2 (nhận diện nhân thân).',
       };
     }
-    const rawPhone = String(formValues.phone || '').trim();
-    if (!rawPhone) {
+    const rawId = String(loginIdentifier || formValues.phone || formValues.email || '').trim();
+    const isEmailMode = rawId.includes('@');
+    if (!rawId) {
       return {
         enabled: false,
-        reason: 'Bác vui lòng nhập số điện thoại đăng nhập ở Bước 3.',
+        reason: 'Bác vui lòng nhập Số điện thoại hoặc Email đăng nhập ở Bước 3.',
       };
     }
-    if (!isRevision) {
-      const phoneFmt = validatePhoneWithCountry(rawPhone, phoneCountry);
-      if (!phoneFmt.valid) {
+    if (isEmailMode) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawId)) {
         return {
           enabled: false,
-          reason: phoneFmt.message || 'Bác vui lòng nhập số điện thoại đúng định dạng.',
+          reason: 'Email chưa đúng định dạng (ví dụ: ten@gmail.com).',
         };
       }
-      if (phoneRemoteError) {
+      if (!isRevision && emailRemoteError) {
         return {
           enabled: false,
-          reason: phoneRemoteError,
+          reason: emailRemoteError,
         };
       }
+    } else {
+      if (!isRevision) {
+        const phoneFmt = validatePhoneWithCountry(rawId, phoneCountry);
+        if (!phoneFmt.valid) {
+          return {
+            enabled: false,
+            reason: phoneFmt.message || 'Bác vui lòng nhập số điện thoại đúng định dạng.',
+          };
+        }
+        if (phoneRemoteError) {
+          return {
+            enabled: false,
+            reason: phoneRemoteError,
+          };
+        }
+      }
     }
-    const rawEmail = String(formValues.email || '').trim();
-    if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
-      return {
-        enabled: false,
-        reason: 'Email chưa đúng định dạng (ví dụ: ten@gmail.com).',
-      };
-    }
-    if (!isRevision && emailRemoteError) {
-      return {
-        enabled: false,
-        reason: emailRemoteError,
-      };
-    }
-    if (!String(formValues.password || '').trim()) {
+    const rawPwd = String(formValues.password || '').trim();
+    if (!rawPwd) {
       return {
         enabled: false,
         reason: 'Bác vui lòng nhập mật khẩu đăng nhập ở Bước 3.',
+      };
+    }
+    if (rawPwd.length < 6) {
+      return {
+        enabled: false,
+        reason: 'Mật khẩu đăng nhập cần tối thiểu 6 ký tự.',
+      };
+    }
+    if (String(confirmPassword || '') !== rawPwd) {
+      return {
+        enabled: false,
+        reason: 'Mật khẩu nhập lại chưa khớp với mật khẩu phía trên.',
       };
     }
     if (!rulesAgreement.agreed) {
@@ -1405,17 +1635,6 @@ const JoinClanForm = ({
         enabled: false,
         reason:
           'Bác vui lòng đọc và tích cam kết tuân thủ Nội quy chung và Nội quy dòng họ ở Bước 4.',
-      };
-    }
-    const isCaptchaDone = Boolean(
-      guidedFlow.isCompleted('captcha') ||
-        captchaZone?.isVerified ||
-        captchaZone?.getToken?.()
-    );
-    if (!isCaptchaDone) {
-      return {
-        enabled: false,
-        reason: 'Bác vui lòng tích vào ô xác minh bảo mật phía trên để mở nút Tiếp tục rà soát.',
       };
     }
     return {
@@ -1428,6 +1647,8 @@ const JoinClanForm = ({
     emailChecking,
     isCard1Complete,
     isCard2Complete,
+    loginIdentifier,
+    confirmPassword,
     formValues.phone,
     formValues.email,
     formValues.password,
@@ -1567,6 +1788,142 @@ const JoinClanForm = ({
   /**
    * Submit-gated transition to WaitingPage / Direct Submit (Bypass OTP)
    */
+  /**
+   * ==========================================================================
+   * [UAT-IMP10/11] XÁC NHẬN BƯỚC 1: TẠO / KHÔI PHỤC BẢN NHÁP TÀI KHOẢN (72H)
+   * - Mục đích: Xác thực identifier (SĐT hoặc Email), mật khẩu 2 lần và
+   *   Turnstile Captcha ngay tại Bước 1 rồi ghi bản nháp DRAFT xuống Backend.
+   * - Lý do: Chặn Bot ngay từ cửa ngõ và cấp draftToken (Magic Link / QR)
+   *   trước khi người dùng chuyển sang Bước 2 (Chọn dòng họ) & Bước 3.
+   * - Cách giải quyết: Gọi POST /api/auth/register-draft; nếu SĐT/Email đã có
+   *   nháp hợp lệ và khớp mật khẩu thì tự động khôi phục dữ liệu cũ.
+   * ==========================================================================
+   */
+  const handleConfirmAccountStep1 = async () => {
+    const rawId = String(loginIdentifier || formValues.phone || formValues.email || '').trim();
+    const isEmailMode = rawId.includes('@');
+
+    if (!rawId) {
+      setAttentionMessage('Bác vui lòng nhập Số điện thoại hoặc Email đăng nhập ở Bước 1.');
+      return;
+    }
+
+    let normalizedPhone = '';
+    let normalizedEmail = '';
+
+    if (isEmailMode) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawId)) {
+        setAttentionMessage('Địa chỉ Email chưa đúng định dạng (ví dụ: ten@gmail.com).');
+        return;
+      }
+      normalizedEmail = rawId.toLowerCase();
+      setValue('email', normalizedEmail, { shouldValidate: true });
+      setValue('phone', '', { shouldValidate: false });
+    } else {
+      const phoneFmt = validatePhoneWithCountry(rawId, phoneCountry);
+      if (!phoneFmt.valid) {
+        setAttentionMessage(phoneFmt.message || 'Bác vui lòng nhập số điện thoại đúng định dạng.');
+        return;
+      }
+      normalizedPhone = phoneFmt.normalized || rawId;
+      setValue('phone', normalizedPhone, { shouldValidate: true });
+      setValue('email', '', { shouldValidate: false });
+    }
+
+    const rawPwd = String(formValues.password || '').trim();
+    if (!rawPwd || rawPwd.length < 6) {
+      setAttentionMessage('Mật khẩu đăng nhập cần tối thiểu 6 ký tự.');
+      return;
+    }
+    if (String(confirmPassword || '') !== rawPwd) {
+      setAttentionMessage('Mật khẩu nhập lại chưa khớp với mật khẩu phía trên.');
+      return;
+    }
+
+    if (isRevision) {
+      setAccountStepConfirmed(true);
+      setAccountCardCollapsed(true);
+      setClanCardCollapsed(false);
+      guidedFlow.markCompleted?.('accountInfo');
+      guidedFlow.goToField('clanSearch');
+      return;
+    }
+
+    const captchaCheck = captchaZone.validateBeforeSubmit();
+    if (!captchaCheck.valid) {
+      const captchaMessage =
+        captchaCheck.message ||
+        ttsMessages?.joinClan?.captcha ||
+        'Bác hãy bấm vào ô vuông xác nhận không phải người máy trước khi tiếp tục.';
+      setAttentionMessage(captchaMessage);
+      setPendingLocateTarget({ cardKey: 'accountInfo', fieldName: 'captcha' });
+        captchaZone.applyValidationFailure({
+        validationResult: captchaCheck,
+        guidedFlow,
+        speak: speakMandatoryError,
+        focus: focusFieldByName,
+        focusDelayMs: 420,
+      });
+      return;
+    }
+
+    setAccountStepLoading(true);
+    try {
+      const res = await apiClient.post('/auth/register-draft', {
+        identifier: isEmailMode ? normalizedEmail : normalizedPhone,
+        phone: normalizedPhone || undefined,
+        email: normalizedEmail || undefined,
+        phoneCountry,
+        password: rawPwd,
+        tenantId: selectedTenant?.id || undefined,
+        claimMode: claimMode || undefined,
+        profileDraft,
+        turnstileToken: captchaCheck.token || captchaZone.getToken(),
+        hp_field: formValues.hp_field || '',
+      });
+
+      const draftData = res?.data?.data || res?.data || {};
+      if (draftData.draftToken) {
+        syncDraftTokenToBrowser(draftData.draftToken);
+      }
+      if (draftData.expiresAt) {
+        setDraftExpiresAt(draftData.expiresAt);
+      }
+
+      if (draftData.isResumed) {
+        if (draftData.profileDraft && Object.keys(draftData.profileDraft).length > 0) {
+          setProfileDraft((prev) => normalizeJoinDraft({ ...prev, ...draftData.profileDraft }));
+        }
+        if (draftData.claimMode) {
+          setClaimMode(draftData.claimMode);
+        }
+        setAttentionMessage(
+          '✓ Hệ thống đã tìm thấy và mở lại hồ sơ lưu tạm trước đó của bác. Bác có thể tiếp tục khai báo ngay.'
+        );
+      } else {
+        setAttentionMessage(
+          '✓ Đã ghi nhận thông tin tài khoản và tạo hồ sơ lưu tạm (hiệu lực 72 giờ). Mời bác chọn dòng họ ở Bước 2.'
+        );
+      }
+
+      captchaZone.consume({ guidedFlow });
+      setAccountStepConfirmed(true);
+      setAccountCardCollapsed(true);
+      setClanCardCollapsed(false);
+      guidedFlow.markCompleted?.('accountInfo');
+      guidedFlow.goToField('clanSearch');
+    } catch (err) {
+      const errMsg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        err?.message ||
+        'Không thể ghi nhận thông tin tài khoản. Bác vui lòng kiểm tra lại.';
+      setAttentionMessage(errMsg);
+    } finally {
+      setAccountStepLoading(false);
+    }
+  };
+
   const nextStep = async () => {
     if (selectedTenant?.id) {
       setValue('tenantId', selectedTenant.id, {
@@ -1694,7 +2051,7 @@ const JoinClanForm = ({
         return;
       }
       if (!l1) {
-        const msg = 'Bác vui lòng nhập Lớp 1 gia mật (họ tên Cha/Mẹ/Ông nội hoặc ngày giỗ tổ).';
+        const msg = 'Bác vui lòng nhập Lớp 1 gia mật (họ tên Cha/Mẹ/Ông/Bà hoặc ngày giỗ tổ).';
         setProfileErrors({ layer1_lineage: msg });
         routeFieldError('layer1_lineage', msg, 'personalInfo');
         return;
@@ -1723,20 +2080,24 @@ const JoinClanForm = ({
       latestValues.temp_full_name = mappedFullName;
       latestValues.temp_father_name = mappedFatherName;
       latestValues.temp_birth_year = mappedBirthYear;
-      latestValues.temp_relationship = 'CON_DE';
+      const mappedClaimRel = normalizeChildTypeToFormEnum(
+        emSummary.child_type || profileDraft.temp_relationship,
+        'CON_DE'
+      );
+      latestValues.temp_relationship = mappedClaimRel;
       latestValues.temp_note = mappedNote;
 
       setValue('temp_full_name', mappedFullName, { shouldValidate: false });
       setValue('temp_father_name', mappedFatherName, { shouldValidate: false });
       setValue('temp_birth_year', mappedBirthYear, { shouldValidate: false });
-      setValue('temp_relationship', 'CON_DE', { shouldValidate: false });
+      setValue('temp_relationship', mappedClaimRel, { shouldValidate: false });
       setValue('temp_note', mappedNote, { shouldValidate: false });
     } else {
       const fName = String(profileDraft.full_name || '').trim();
       const faName = String(profileDraft.father_name || '').trim();
       const bYearRaw = String(profileDraft.birth_year ?? '').trim();
       const noteText = String(profileDraft.note || '').trim();
-      const rel = String(profileDraft.temp_relationship || 'CON_DE').trim();
+      const rel = normalizeChildTypeToFormEnum(profileDraft.temp_relationship, 'CON_DE');
 
       if (!fName) {
         const msg = 'Bác vui lòng nhập họ và tên khai sinh.';
@@ -1782,17 +2143,31 @@ const JoinClanForm = ({
       return;
     }
 
+    const rawProceedId = String(
+      loginIdentifier || latestValues.phone || latestValues.email || ''
+    ).trim();
+    const isProceedEmail = rawProceedId.includes('@');
+    if (!rawProceedId) {
+      routeFieldError('phone', 'Bác vui lòng nhập Số điện thoại hoặc Email đăng nhập.', 'accountInfo');
+      return;
+    }
     if (!isRevision) {
-      const phoneFormatCheck = validatePhoneWithCountry(
-        latestValues.phone,
-        phoneCountry
-      );
-      if (!phoneFormatCheck.valid) {
-        routeFieldError('phone', phoneFormatCheck.message, 'accountInfo');
-        return;
+      if (isProceedEmail) {
+        latestValues.email = rawProceedId.toLowerCase();
+        latestValues.phone = '';
+      } else {
+        const phoneFormatCheck = validatePhoneWithCountry(
+          rawProceedId,
+          phoneCountry
+        );
+        if (!phoneFormatCheck.valid) {
+          routeFieldError('phone', phoneFormatCheck.message, 'accountInfo');
+          return;
+        }
+        latestValues.phone = phoneFormatCheck.normalized;
+        latestValues.email = '';
+        setValue('phone', phoneFormatCheck.normalized, { shouldValidate: false });
       }
-      latestValues.phone = phoneFormatCheck.normalized;
-      setValue('phone', phoneFormatCheck.normalized, { shouldValidate: false });
     }
 
     if (!latestValues?.password?.trim?.()) {
@@ -1812,29 +2187,30 @@ const JoinClanForm = ({
       return;
     }
 
-    if (!isRevision) {
-      const phoneCheck = await checkPhoneAvailability(latestValues.phone);
-
-      if (!phoneCheck.valid) {
-        routeFieldError(
-          'phone',
-          phoneCheck.message || 'Số điện thoại cần được kiểm tra lại.',
-          'accountInfo',
-        );
-        guidedFlow.unmarkCompleted('accountInfo');
-        return;
+    if (!isRevision && !draftToken) {
+      if (latestValues.phone) {
+        const phoneCheck = await checkPhoneAvailability(latestValues.phone);
+        if (!phoneCheck.valid) {
+          routeFieldError(
+            'phone',
+            phoneCheck.message || 'Số điện thoại cần được kiểm tra lại.',
+            'accountInfo',
+          );
+          guidedFlow.unmarkCompleted('accountInfo');
+          return;
+        }
       }
-
-      const emailCheck = await checkEmailAvailability(latestValues.email);
-
-      if (!emailCheck.valid) {
-        routeFieldError(
-          'email',
-          emailCheck.message || 'Email cần được kiểm tra lại.',
-          'accountInfo',
-        );
-        guidedFlow.unmarkCompleted('accountInfo');
-        return;
+      if (latestValues.email) {
+        const emailCheck = await checkEmailAvailability(latestValues.email);
+        if (!emailCheck.valid) {
+          routeFieldError(
+            'email',
+            emailCheck.message || 'Email cần được kiểm tra lại.',
+            'accountInfo',
+          );
+          guidedFlow.unmarkCompleted('accountInfo');
+          return;
+        }
       }
     }
 
@@ -1848,7 +2224,8 @@ const JoinClanForm = ({
 
       setAttentionMessage(captchaMessage);
 
-      captchaZone.applyValidationFailure({
+      setPendingLocateTarget({ cardKey: 'accountInfo', fieldName: 'captcha' });
+        captchaZone.applyValidationFailure({
         validationResult: captchaCheck,
         guidedFlow,
         speak: speakMandatoryError,
@@ -1869,7 +2246,6 @@ const JoinClanForm = ({
         'temp_birth_year',
         'temp_relationship',
         'temp_note',
-        'phone',
         'password',
       ],
       asyncValidationState: {
@@ -1973,8 +2349,10 @@ const JoinClanForm = ({
         ? {
             claim_mode: 'CLAIM_EM',
             claimed_member_id: profileDraft.claimed_member_id,
-            child_type:
-              profileDraft.claimed_member_summary?.child_type || undefined,
+            child_type: normalizeChildTypeToFormEnum(
+              profileDraft.claimed_member_summary?.child_type || profileDraft.temp_relationship,
+              'CON_DE'
+            ),
             full_name:
               profileDraft.claimed_member_summary?.full_name ||
               profileDraft.full_name ||
@@ -2082,9 +2460,11 @@ const JoinClanForm = ({
       tenantId: selectedTenant.id,
       clanName: selectedTenant.name,
       tenantSlug: selectedTenant.slug || '',
-      phone: resolvedPhone,
+      identifier: resolvedPhone || resolvedEmail || String(loginIdentifier || '').trim(),
+      draftToken: draftToken || undefined,
+      phone: resolvedPhone || undefined,
       phoneCountry,
-      email: resolvedEmail,
+      email: resolvedEmail || undefined,
       password: latestValues.password,
       gender: builtRegistrationProfile.gender,
       claim_mode:
@@ -2202,6 +2582,80 @@ const JoinClanForm = ({
   const renderActionFooter = (isStep1) => (
     <div className="pt-6">
       {isStep1 ? (
+        <>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5">
+          <button
+            type="button"
+            disabled={effectiveLoading}
+            onClick={async () => {
+              try {
+                const nowStr = new Date().toLocaleTimeString('vi-VN', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                });
+                const secretKeys = new Set(['password', 'confirmPassword', 'turnstileToken', 'hp_field']);
+                const safeFormFields = {};
+                if (formValues && typeof formValues === 'object') {
+                  for (const [k, v] of Object.entries(formValues)) {
+                    if (!secretKeys.has(k) && v !== undefined) {
+                      safeFormFields[k] = v;
+                    }
+                  }
+                }
+                const fullSnapshot = normalizeJoinDraft({
+                  ...safeFormFields,
+                  ...(profileDraft && typeof profileDraft === 'object' ? profileDraft : {}),
+                });
+                console.warn('[DRAFT-AUDIT-FE][1-SAVE-PUT]', {
+                  draftTokenPrefix: String(draftToken || '').slice(0, 8),
+                  keys: Object.keys(fullSnapshot || {}),
+                  alias_name: fullSnapshot?.alias_name || null,
+                  birth_place: fullSnapshot?.birth_place || null,
+                  birth_place_obj: fullSnapshot?.birth_place_obj || null,
+                  current_residence: fullSnapshot?.current_residence || null,
+                  current_residence_obj: fullSnapshot?.current_residence_obj || null,
+                  has_sp_extended: Boolean(fullSnapshot?.sp_extended),
+                });
+                window.localStorage.setItem(
+                  'myclan_join_clan_draft_v1',
+                  JSON.stringify({
+                    savedAt: nowStr,
+                    draftToken: draftToken || '',
+                    claimMode,
+                    profileDraft: fullSnapshot,
+                    phone: formValues?.phone || '',
+                    email: formValues?.email || '',
+                  })
+                );
+                if (draftToken && !isRevision) {
+                  await apiClient.put(`/auth/register-draft/${encodeURIComponent(draftToken)}`, {
+                    tenantId: selectedTenant?.id || null,
+                    claimMode: claimMode || null,
+                    profileDraft: fullSnapshot,
+                  });
+                }
+                setAttentionMessage(
+                  draftToken
+                    ? `✓ Đã lưu tạm hồ sơ lên hệ thống lúc ${nowStr} (hiệu lực 72 giờ). Bác hãy bấm Lưu ảnh mã QR về máy (hoặc gửi vào Zalo) để mở lại hồ sơ trên bất kỳ máy nào.`
+                    : `✓ Đã lưu tạm toàn bộ hồ sơ vào máy lúc ${nowStr}. Bác có thể yên tâm tiếp tục hoặc quay lại sửa bất cứ lúc nào.`
+                );
+              } catch (saveErr) {
+                console.error('[DRAFT-AUDIT-FE][SAVE-ERROR]', saveErr);
+                setAttentionMessage(
+                  saveErr?.response?.data?.message ||
+                    'Không thể lưu tạm lên máy chủ lúc này. Bác vui lòng kiểm tra kết nối mạng và thử lại.'
+                );
+              }
+            }}
+            className="min-h-[46px] rounded-xl border-2 border-sky-600 bg-white px-4 py-2 text-sm font-extrabold text-sky-900 shadow-xs hover:bg-sky-100"
+          >
+            💾 Lưu tạm hồ sơ
+          </button>
+          <span className="text-xs font-semibold text-slate-600">
+            Dữ liệu được bảo toàn khi chuyển sang trang Rà soát &amp; quay lại sửa
+          </span>
+        </div>
+
         <GuidedFieldWrapper
           fieldKey="submit"
           activeField={guidedFlow.activeField}
@@ -2246,6 +2700,7 @@ const JoinClanForm = ({
             </p>
           )}
         </GuidedFieldWrapper>
+        </>
       ) : (
         <button
           type="submit"
@@ -2361,60 +2816,129 @@ const JoinClanForm = ({
           </div>
         )}
 
-        {/* [UAT-IMP3] Banner thông báo lớp trên cùng — ẩn mã UUID, chỉ đóng khi EU bấm "Đã hiểu" */}
-        {phase2Banner && (
-          <PersistentMessageBanner
-            type={phase2Banner.type}
-            mode={phase2Banner.mode || 'fullscreen'}
-            autoSpeak
-            title={phase2Banner.title}
-            message={phase2Banner.message}
-            actionButton={phase2Banner.actionButton}
-            onClose={() => setPhase2Banner(null)}
-          />
-        )}
+        {/* [UAT-IMP10/11] Quy chuẩn thông báo dùng chung MfoAlarmOverlay (Elder Support Doctrine QX Q1-Q4) */}
+        {(() => {
+          const rawAlarmMsg = String(attentionMessage || phase2Banner?.message || '').trim();
+          const cleanAlarmMsg = rawAlarmMsg.replace(/^[✓!⚠\s]+/, '').trim();
+          const resolvedAlarmType = !rawAlarmMsg
+            ? 'INFO'
+            : rawAlarmMsg.startsWith('✓')
+              ? 'SUCCESS'
+              : phase2Banner?.type === 'error' ||
+                  /lỗi|không thể|thất bại|không hợp lệ|chưa khớp|tối thiểu|đã được đăng ký|hết hạn|cannot|not found/i.test(rawAlarmMsg)
+                ? 'ERROR'
+                : 'WARN';
+          const showDraftQr = Boolean(draftToken && rawAlarmMsg.includes('lưu tạm'));
+          const magicUrl = showDraftQr ? buildMagicDraftLink(draftToken) : '';
+          const qrImgUrl = magicUrl
+            ? `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(magicUrl)}`
+            : '';
 
-        {isRevision && effectiveReviewNote && (
-          <div
-            role="region"
-            aria-label="Bút phê yêu cầu bổ sung của Ban Quản trị"
-            className="rounded-3xl border-2 border-amber-300 bg-amber-50 p-5 text-amber-950 shadow-sm space-y-2"
-            data-testid="join-clan-revision-note"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-black uppercase tracking-wider text-amber-800">
-                Bút phê / Yêu cầu bổ sung từ Ban Quản trị:
-              </p>
-              <AudioHelpButton
-                text={`Yêu cầu bổ sung từ Ban Quản trị: ${effectiveReviewNote}`}
-                label="Nghe bút phê"
-                variant="soft"
-              />
-            </div>
-            <p className="whitespace-pre-wrap text-base font-bold leading-relaxed text-amber-950">
-              {effectiveReviewNote}
-            </p>
-          </div>
-        )}
+          return (
+            <MfoAlarmOverlay
+              host
+              open={Boolean(cleanAlarmMsg)}
+              message={cleanAlarmMsg}
+              type={resolvedAlarmType}
+              alarmId={`join-clan-${resolvedAlarmType}-${cleanAlarmMsg.slice(0, 24)}`}
+              onClose={() => {
+                const target = pendingLocateTarget;
+                setAttentionMessage('');
+                setPhase2Banner?.(null);
+                setPendingLocateTarget(null);
+                if (target) {
+                  if (target.cardKey === 'accountInfo') {
+                    setAccountGateCollapsed(false);
+                  } else if (target.cardKey === 'clanSelect') {
+                    setClanCardExpanded?.(true);
+                  } else if (target.cardKey === 'personalInfo') {
+                    setPersonalCardExpanded?.(true);
+                  }
+                  window.setTimeout(() => {
+                    const el =
+                      (target.fieldName &&
+                        (document.querySelector(`[data-field-key="${target.fieldName}"]`) || document.querySelector(`[name="${target.fieldName}"]`) ||
+                          document.getElementById(target.fieldName))) ||
+                      (target.fieldName === 'captcha' &&
+                        document.querySelector('[data-captcha-zone], .cf-turnstile, iframe[src*="turnstile"]')) ||
+                      null;
+                    if (el && typeof el.scrollIntoView === 'function') {
+                      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      el.focus?.({ preventScroll: true });
+                      el.classList?.add('ring-4', 'ring-amber-400', 'transition-all');
+                      window.setTimeout(() => {
+                        el.classList?.remove('ring-4', 'ring-amber-400');
+                      }, 3500);
+                    }
+                  }, 260);
+                }
+              }}
+            >
+              {showDraftQr && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3 space-y-2">
+                  <p className="text-xs sm:text-sm font-extrabold text-emerald-950 text-center">
+                    Phiếu lưu tạm hồ sơ (hiệu lực 72 giờ)
+                  </p>
 
-        {attentionMessage && (
-          <AttentionZone
-            active={!!attentionMessage}
-            priority="high"
-            role="alert"
-            ariaLive="assertive"
-            autoScroll
-            autoFocus
-            flash
-            lock
-            recoveryKey="join-clan-form-attention"
-            className="flex items-start gap-3 border-rose-100 bg-rose-50 text-rose-700"
-            data-testid="join-clan-attention-message"
-          >
-            <AlertCircle size={20} className="mt-0.5 shrink-0" />
-            <span className="text-base font-bold leading-relaxed">{attentionMessage}</span>
-          </AttentionZone>
-        )}
+                  <div className="flex items-center gap-3">
+                    {qrImgUrl && (
+                      <img
+                        src={qrImgUrl}
+                        alt="Mã QR phiếu lưu tạm hồ sơ"
+                        className="h-24 w-24 shrink-0 rounded-xl border-2 border-emerald-300 bg-white p-1 shadow-xs"
+                      />
+                    )}
+
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const resp = await fetch(qrImgUrl);
+                            const blob = await resp.blob();
+                            const blobUrl = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = blobUrl;
+                            a.download = 'phieu-luu-tam-gia-pha.png';
+                            document.body.appendChild(a);
+                            a.click();
+                            a.remove();
+                            URL.revokeObjectURL(blobUrl);
+                            setDraftActionFeedback('qr_saved');
+                            window.setTimeout(() => setDraftActionFeedback(''), 4000);
+                          } catch (_) {
+                            window.open(qrImgUrl, '_blank', 'noopener,noreferrer');
+                          }
+                        }}
+                        className="min-h-[48px] w-full rounded-xl bg-emerald-700 px-3 py-2 text-xs sm:text-sm font-extrabold text-white shadow-xs hover:bg-emerald-800 leading-snug"
+                      >
+                        {draftActionFeedback === 'qr_saved'
+                          ? '✓ Đã lưu ảnh QR về máy!'
+                          : '📥 Lưu ảnh mã QR về máy'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            navigator.clipboard.writeText(magicUrl).catch(() => {});
+                          }
+                          setDraftActionFeedback('link_copied');
+                          window.setTimeout(() => setDraftActionFeedback(''), 4000);
+                        }}
+                        className="min-h-[48px] w-full rounded-xl border border-emerald-600 bg-white px-3 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 leading-snug"
+                      >
+                        {draftActionFeedback === 'link_copied'
+                          ? '✓ Đã chép! Mở Zalo bấm Dán'
+                          : '📋 Chép địa chỉ mở lại'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </MfoAlarmOverlay>
+          );
+        })()}
 
         <>
           <>
@@ -2564,9 +3088,309 @@ const JoinClanForm = ({
             </div>
 
             {/* =================================================================
-                CARD BƯỚC 1: TÌM DÒNG HỌ GIA NHẬP (Card 2 dòng / 3 cột chuẩn UAT-IMP3)
+                CARD BƯỚC 3: THÔNG TIN TÀI KHOẢN ĐĂNG NHẬP + CAPTCHA + RÀ SOÁT
                ================================================================= */}
             {accountGateConfirmed && (
+              <div ref={accountCardRef} className="space-y-6">
+                <GuidedFieldWrapper
+                  fieldKey="accountInfo"
+                  activeField={guidedFlow.activeField}
+                  autoScroll={false}
+                  helperText={
+                    ttsMessages?.joinClan?.accountInfo ||
+                    'Bác nhập số điện thoại và mật khẩu để tạo tài khoản đăng nhập.'
+                  }
+                  completed={guidedFlow.isCompleted('accountInfo')}
+                >
+                  <CollapsibleDetailCard
+                    title="Bước 1: Thông tin tài khoản đăng nhập"
+                    statusLabel={
+                      (loginIdentifier || formValues.phone || formValues.email) &&
+                      formValues.password &&
+                      confirmPassword === formValues.password
+                        ? 'Hoàn chỉnh'
+                        : 'Chưa hoàn chỉnh'
+                    }
+                    statusVariant={
+                      (loginIdentifier || formValues.phone || formValues.email) &&
+                      formValues.password &&
+                      confirmPassword === formValues.password
+                        ? 'complete'
+                        : 'pending'
+                    }
+                    voiceText={zoneHelpText.accountInfo}
+                    expanded={!accountCardCollapsed}
+                    onToggle={(next) => setAccountCardCollapsed(!next)}
+                    disabled={effectiveLoading}
+                  >
+                    <div className="space-y-5">
+                      {/* 1. Trường hợp nhất: Số điện thoại hoặc Email */}
+                      <div className="space-y-1.5">
+                        <label className="block text-base font-bold text-slate-900">
+                          Số điện thoại hoặc Email <span className="font-bold text-rose-600">*</span>
+                        </label>
+
+                        {(() => {
+                          const currentId = String(
+                            loginIdentifier || formValues.phone || formValues.email || ''
+                          );
+                          const isEmailInput = currentId.includes('@');
+
+                          const handleIdentifierChange = (rawVal) => {
+                            setLoginIdentifier(rawVal);
+                            const trimmed = String(rawVal || '').trim();
+                            if (trimmed.includes('@')) {
+                              setValue('email', trimmed, { shouldValidate: true });
+                              setValue('phone', '', { shouldValidate: false });
+                              clearFieldErrorOnEdit('email', { clearEmailRemoteError: true });
+                              clearFieldErrorOnEdit('phone', { clearPhoneRemoteError: true });
+                            } else {
+                              setValue('phone', trimmed, { shouldValidate: true });
+                              setValue('email', '', { shouldValidate: false });
+                              clearFieldErrorOnEdit('phone', { clearPhoneRemoteError: true });
+                              clearFieldErrorOnEdit('email', { clearEmailRemoteError: true });
+                            }
+                          };
+
+                          return (
+                            <div className="flex flex-row items-center gap-2">
+                              {!isEmailInput && (
+                                <select
+                                  aria-label="Chọn mã quốc gia"
+                                  value={phoneCountry}
+                                  disabled={isRevision || effectiveLoading}
+                                  onFocus={() => guidedFlow.goToField('accountInfo')}
+                                  onChange={(e) => {
+                                    setPhoneCountry(e.target.value);
+                                    checkedPhoneCacheRef.current = null;
+                                    clearFieldErrorOnEdit('phone', {
+                                      clearPhoneRemoteError: true,
+                                    });
+                                  }}
+                                  className={`min-h-[48px] h-12 w-[126px] sm:w-[136px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 text-base font-bold text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 ${
+                                    isRevision ? 'opacity-80 cursor-not-allowed bg-slate-50' : ''
+                                  }`}
+                                >
+                                  {COUNTRY_PHONE_OPTIONS.map((c) => (
+                                    <option key={c.code} value={c.code}>
+                                      {c.shortLabel || c.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+
+                              <div className="relative flex-1 min-w-0">
+                                {isEmailInput ? (
+                                  <Mail
+                                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                    size={18}
+                                  />
+                                ) : (
+                                  <Phone
+                                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                                    size={18}
+                                  />
+                                )}
+
+                                <input
+                                  type="text"
+                                  inputMode={isEmailInput ? 'email' : 'text'}
+                                  value={currentId}
+                                  onFocus={() => guidedFlow.goToField('accountInfo')}
+                                  onChange={(e) => handleIdentifierChange(e.target.value)}
+                                  onBlur={async (e) => {
+                                    if (isRevision) return;
+                                    const val = String(e.target.value || '').trim();
+                                    if (!val) return;
+                                    if (val.includes('@')) {
+                                      await checkEmailAvailability(val);
+                                    } else {
+                                      await checkPhoneAvailability(val, {
+                                        showFormatError: true,
+                                      });
+                                    }
+                                  }}
+                                  readOnly={isRevision}
+                                  className={`min-h-[48px] h-12 w-full pl-10 pr-3 font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 ${uiSystem.input} ${
+                                    isRevision ? 'opacity-80 cursor-not-allowed bg-slate-50' : ''
+                                  }`}
+                                  placeholder="Nhập số điện thoại hoặc email..."
+                                />
+
+                                {(phoneChecking || emailChecking) && (
+                                  <Loader2
+                                    className="absolute right-3.5 top-1/2 -translate-y-1/2 animate-spin text-blue-500"
+                                    size={18}
+                                  />
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {errors.phone && (
+                          <p className="text-base font-bold text-rose-600">{errors.phone.message}</p>
+                        )}
+                        {errors.email && (
+                          <p className="text-base font-bold text-rose-600">{errors.email.message}</p>
+                        )}
+
+                        {(phoneRemoteError || emailRemoteError) && (
+                          <div className="mt-1.5 space-y-2">
+                            <p className="text-base font-bold text-rose-600">
+                              {phoneRemoteError || emailRemoteError}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (typeof onSwitchToLogin === 'function') {
+                                  onSwitchToLogin();
+                                } else if (typeof window !== 'undefined') {
+                                  window.location.assign('/auth');
+                                }
+                              }}
+                              className="min-h-[48px] h-12 inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 text-base font-bold text-blue-800 whitespace-nowrap hover:bg-blue-100"
+                            >
+                              <span>Chuyển sang màn hình Đăng nhập →</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 2. Mật khẩu */}
+                      <div className="space-y-1.5">
+                        <label className="block text-base font-bold text-slate-900">
+                          Mật khẩu <span className="font-bold text-rose-600">*</span>
+                        </label>
+
+                        <div className="relative">
+                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            {...passwordRegister}
+                            ref={(el) => {
+                              passwordRegister.ref(el);
+                              passwordRef.current = el;
+                            }}
+                            onFocus={() => guidedFlow.goToField('accountInfo')}
+                            placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
+                            autoComplete="new-password"
+                            className="min-h-[48px] h-12 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-14 text-base font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="min-h-[48px] h-12 min-w-[48px] rounded-xl flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-slate-600 transition hover:text-slate-900"
+                            aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                          >
+                            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                          </button>
+                        </div>
+
+                        {errors.password && (
+                          <p className="text-base font-bold text-rose-600">{errors.password.message}</p>
+                        )}
+                      </div>
+
+                      {/* 3. Nhập lại mật khẩu (Re-enter password) */}
+                      <div className="space-y-1.5">
+                        <label className="block text-base font-bold text-slate-900">
+                          Nhập lại mật khẩu <span className="font-bold text-rose-600">*</span>
+                        </label>
+
+                        <div className="relative">
+                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            value={confirmPassword}
+                            disabled={effectiveLoading}
+                            onFocus={() => guidedFlow.goToField('accountInfo')}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                            placeholder="Nhập lại đúng mật khẩu phía trên"
+                            autoComplete="new-password"
+                            className="min-h-[48px] h-12 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-14 text-base font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                          />
+
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="min-h-[48px] h-12 min-w-[48px] rounded-xl flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-slate-600 transition hover:text-slate-900"
+                            aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                          >
+                            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                          </button>
+                        </div>
+
+                        {confirmPassword &&
+                          String(formValues.password || '') !== String(confirmPassword) && (
+                            <p className="text-base font-bold text-rose-600">
+                              Mật khẩu nhập lại chưa khớp với mật khẩu phía trên.
+                            </p>
+                          )}
+
+                        {confirmPassword &&
+                          String(formValues.password || '').length >= 6 &&
+                          String(formValues.password || '') === String(confirmPassword) && (
+                            <p className="text-sm font-bold text-emerald-700">
+                              ✓ Hai lần nhập mật khẩu đã trùng khớp.
+                            </p>
+                          )}
+                      </div>
+
+                      <input
+                        type="text"
+                        name="hp_field"
+                        value={formValues.hp_field || ''}
+                        onChange={(e) => setValue('hp_field', e.target.value)}
+                        tabIndex="-1"
+                        autoComplete="off"
+                        className="hidden"
+                      />
+
+                      {/* 4. Xác thực Anti-Bot & Nút xác nhận Bước 1 */}
+                      {!isRevision && (
+                        <div className="pt-2 space-y-3 border-t border-slate-100">
+                          <CaptchaAttentionField
+                            captchaZone={captchaZone}
+                            guidedFlow={guidedFlow}
+                            fieldKey="captcha"
+                            nextZone=""
+                            disabled={effectiveLoading || accountStepLoading}
+                            loading={effectiveLoading || accountStepLoading}
+                            elderAssistMode
+                            helperText={zoneHelpText.captcha}
+                            voiceText={zoneHelpText.captcha}
+                            voiceLabel="Nghe"
+                            onFocus={() => guidedFlow.goToField('captcha')}
+                          />
+
+                          <button
+                            type="button"
+                            disabled={effectiveLoading || accountStepLoading}
+                            onClick={handleConfirmAccountStep1}
+                            className="min-h-[52px] w-full rounded-xl bg-emerald-700 px-5 py-3 text-base font-extrabold text-white shadow-md transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {accountStepLoading
+                              ? 'Đang ghi nhận tài khoản...'
+                              : accountStepConfirmed
+                                ? '✓ Đã ghi nhận tài khoản — Tiếp tục Bước 2 →'
+                                : 'Tiếp tục khai báo hồ sơ (Lưu tạm 72 giờ) →'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </CollapsibleDetailCard>
+                </GuidedFieldWrapper>
+              </div>
+            )}
+
+{/* =================================================================
+                CARD BƯỚC 1: TÌM DÒNG HỌ GIA NHẬP (Card 2 dòng / 3 cột chuẩn UAT-IMP3)
+               ================================================================= */}
+            {accountGateConfirmed && accountStepConfirmed && (
               <div ref={clanCardRef}>
                 <GuidedFieldWrapper
                   fieldKey="clanSearch"
@@ -2578,8 +3402,8 @@ const JoinClanForm = ({
                   <CollapsibleDetailCard
                     title={
                       selectedTenant
-                        ? `Bước 1: Tìm dòng họ gia nhập (${selectedTenant.name})`
-                        : 'Bước 1: Tìm dòng họ gia nhập'
+                        ? `Bước 2: Tìm dòng họ gia nhập (${selectedTenant.name})`
+                        : 'Bước 2: Tìm dòng họ gia nhập'
                     }
                     statusLabel={isCard1Complete ? 'Đã chọn' : 'Chưa chọn'}
                     statusVariant={isCard1Complete ? 'complete' : 'default'}
@@ -2711,7 +3535,7 @@ const JoinClanForm = ({
             {/* =================================================================
                 CARD BƯỚC 2: NHẬN DIỆN NHÂN THÂN TRONG DÒNG HỌ (Card 2 dòng / 3 cột)
                ================================================================= */}
-            {accountGateConfirmed && isCard1Complete && (
+            {accountGateConfirmed && accountStepConfirmed && isCard1Complete && (
               <div ref={personalCardRef}>
                 <GuidedFieldWrapper
                   fieldKey="personalInfo"
@@ -2726,8 +3550,8 @@ const JoinClanForm = ({
                   <CollapsibleDetailCard
                     title={
                       selectedMemberNonClanBadge
-                        ? `Bước 2: Nhận diện nhân thân (${selectedMemberNonClanBadge})`
-                        : 'Bước 2: Nhận diện nhân thân trong dòng họ'
+                        ? `Bước 3: Nhận diện nhân thân (${selectedMemberNonClanBadge})`
+                        : 'Bước 3: Nhận diện nhân thân trong dòng họ'
                     }
                     statusLabel={isCard2Complete ? 'Hoàn chỉnh' : 'Chưa hoàn chỉnh'}
                     statusVariant={isCard2Complete ? 'complete' : 'pending'}
@@ -2736,9 +3560,18 @@ const JoinClanForm = ({
                     onToggle={(next) => setPersonalCardCollapsed(!next)}
                     disabled={effectiveLoading}
                   >
-                    <div className="space-y-5">
-                      <div className="grid grid-cols-1 gap-3">
-                        <div>
+                    <div className="space-y-4">
+                      {/* Câu hỏi gọn nhẹ + 2 nút trả lời Đã có / Chưa có */}
+                      <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                        <p className="text-base font-extrabold text-slate-900 leading-snug">
+                          Bác đã có tên trong sổ họ{' '}
+                          <span className="text-emerald-800">
+                            {selectedClanDisplayName || 'đã chọn'}
+                          </span>{' '}
+                          chưa?
+                        </p>
+
+                        <div className="grid grid-cols-2 gap-2.5">
                           <button
                             type="button"
                             disabled={effectiveLoading || isClaimHoppingBlocked}
@@ -2748,63 +3581,45 @@ const JoinClanForm = ({
                               setAttentionMessage('');
                               guidedFlow.goToField('personalInfo');
                             }}
-                            className={`min-h-[56px] w-full rounded-xl border-2 p-4 text-left transition ${
+                            className={`min-h-[48px] rounded-xl border-2 px-4 py-2.5 text-base font-extrabold transition ${
                               isClaimHoppingBlocked
-                                ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-500'
+                                ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
                                 : claimMode === 'CLAIM_EM'
-                                  ? 'border-emerald-600 bg-emerald-50 text-emerald-950 shadow-sm'
-                                  : 'border-slate-200 bg-white text-slate-800 hover:border-emerald-300 hover:bg-slate-50'
+                                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                                  : 'border-slate-300 bg-white text-slate-800 hover:border-emerald-500 hover:bg-emerald-50/50'
                             }`}
                           >
-                            <p className="text-base font-bold leading-relaxed">
-                              Bấm vào đây nếu bác{' '}
-                              <strong className="font-black text-emerald-800 underline decoration-emerald-400 underline-offset-4">
-                                đã có tên
-                              </strong>{' '}
-                              trong sổ họ{' '}
-                              <strong className="font-black text-slate-950">
-                                {selectedClanDisplayName || 'đã chọn'}
-                              </strong>{' '}
-                              để tiếp tục khai báo.
-                            </p>
+                            Đã có
                           </button>
-                          {isClaimHoppingBlocked && (
-                            <p className="mt-1.5 text-base font-semibold text-rose-700">
-                              Tạm khóa do từ chối nhiều lần trong 90 ngày.
-                            </p>
-                          )}
+
+                          <button
+                            type="button"
+                            disabled={effectiveLoading}
+                            onClick={() => {
+                              setClaimMode('NEW_PROFILE_21');
+                              setProfileErrors({});
+                              setAttentionMessage('');
+                              guidedFlow.goToField('personalInfo');
+                            }}
+                            className={`min-h-[48px] rounded-xl border-2 px-4 py-2.5 text-base font-extrabold transition ${
+                              claimMode === 'NEW_PROFILE_21'
+                                ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                                : 'border-slate-300 bg-white text-slate-800 hover:border-indigo-500 hover:bg-indigo-50/50'
+                            }`}
+                          >
+                            Chưa có
+                          </button>
                         </div>
 
-                        <button
-                          type="button"
-                          disabled={effectiveLoading}
-                          onClick={() => {
-                            setClaimMode('NEW_PROFILE_21');
-                            setProfileErrors({});
-                            setAttentionMessage('');
-                            guidedFlow.goToField('personalInfo');
-                          }}
-                          className={`min-h-[56px] rounded-xl border-2 p-4 text-left transition ${
-                            claimMode === 'NEW_PROFILE_21'
-                              ? 'border-indigo-600 bg-indigo-50 text-indigo-950 shadow-sm'
-                              : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-slate-50'
-                          }`}
-                        >
-                          <p className="text-base font-bold leading-relaxed">
-                            Bấm vào đây nếu bác{' '}
-                            <strong className="font-black text-indigo-800 underline decoration-indigo-400 underline-offset-4">
-                              chưa có tên
-                            </strong>{' '}
-                            trong sổ họ{' '}
-                            <strong className="font-black text-slate-950">
-                              {selectedClanDisplayName || 'đã chọn'}
-                            </strong>{' '}
-                            để tiếp tục khai báo.
+                        {isClaimHoppingBlocked && (
+                          <p className="text-sm font-semibold text-rose-700">
+                            Tạm khóa lựa chọn "Đã có" do từ chối nhiều lần trong 90 ngày.
                           </p>
-                        </button>
+                        )}
                       </div>
 
-                      {claimMode === 'CLAIM_EM' ? (
+                      {/* Chỉ mở tiếp form tương ứng sau khi người dùng chọn câu trả lời */}
+                      {claimMode === 'CLAIM_EM' && (
                         <ClaimMemberWizard
                           tenantId={selectedTenant.id}
                           tenantName={selectedTenant.name}
@@ -2825,7 +3640,9 @@ const JoinClanForm = ({
                             setAttentionMessage('');
                           }}
                         />
-                      ) : (
+                      )}
+
+                      {claimMode === 'NEW_PROFILE_21' && (
                         <RegistrationProfileForm
                           value={profileDraft}
                           disabled={effectiveLoading}
@@ -2839,223 +3656,14 @@ const JoinClanForm = ({
                           }}
                         />
                       )}
-
                     </div>
                   </CollapsibleDetailCard>
                 </GuidedFieldWrapper>
               </div>
             )}
 
-            {/* =================================================================
-                CARD BƯỚC 3: THÔNG TIN TÀI KHOẢN ĐĂNG NHẬP + CAPTCHA + RÀ SOÁT
-               ================================================================= */}
-            {accountGateConfirmed && isCard1Complete && isCard2Complete && (
-              <div ref={accountCardRef} className="space-y-6">
-                <GuidedFieldWrapper
-                  fieldKey="accountInfo"
-                  activeField={guidedFlow.activeField}
-                  autoScroll={false}
-                  helperText={
-                    ttsMessages?.joinClan?.accountInfo ||
-                    'Bác nhập số điện thoại và mật khẩu để tạo tài khoản đăng nhập.'
-                  }
-                  completed={guidedFlow.isCompleted('accountInfo')}
-                >
-                  <CollapsibleDetailCard
-                    title="Bước 3: Thông tin tài khoản đăng nhập"
-                    statusLabel={
-                      formValues.phone && formValues.password
-                        ? 'Hoàn chỉnh'
-                        : 'Chưa hoàn chỉnh'
-                    }
-                    statusVariant={
-                      formValues.phone && formValues.password ? 'complete' : 'pending'
-                    }
-                    voiceText={zoneHelpText.accountInfo}
-                    expanded={!accountCardCollapsed}
-                    onToggle={(next) => setAccountCardCollapsed(!next)}
-                    disabled={effectiveLoading}
-                  >
-                    <div className="space-y-5">
-                      <div className="space-y-1.5">
-                        <label className="block text-base font-normal text-slate-600">
-                          Số điện thoại đăng nhập <span className="font-bold text-rose-600">*</span>
-                        </label>
-
-                        <div className="flex flex-row items-center gap-2">
-                          <select
-                            aria-label="Chọn mã quốc gia"
-                            value={phoneCountry}
-                            disabled={isRevision || effectiveLoading}
-                            onFocus={() => guidedFlow.goToField('accountInfo')}
-                            onChange={(e) => {
-                              setPhoneCountry(e.target.value);
-                              checkedPhoneCacheRef.current = null;
-                              clearFieldErrorOnEdit('phone', {
-                                clearPhoneRemoteError: true,
-                              });
-                            }}
-                            className={`min-h-[48px] h-12 w-[126px] sm:w-[136px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 text-base font-bold text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 ${
-                              isRevision ? 'opacity-80 cursor-not-allowed bg-slate-50' : ''
-                            }`}
-                          >
-                            {COUNTRY_PHONE_OPTIONS.map((c) => (
-                              <option key={c.code} value={c.code}>
-                                {c.shortLabel || c.label}
-                              </option>
-                            ))}
-                          </select>
-
-                          <div className="relative flex-1 min-w-0">
-                            <Phone
-                              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                              size={18}
-                            />
-
-                            <input
-                              {...phoneRegister}
-                              type="tel"
-                              ref={(el) => {
-                                phoneRegister.ref(el);
-                                phoneRef.current = el;
-                              }}
-                              onFocus={() => guidedFlow.goToField('accountInfo')}
-                              onBlur={async (e) => {
-                                if (isRevision) return;
-                                await checkPhoneAvailability(e.target.value, {
-                                  showFormatError: true,
-                                });
-                              }}
-                              readOnly={isRevision}
-                              className={`min-h-[48px] h-12 w-full pl-10 pr-3 font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 ${uiSystem.input} ${
-                                isRevision ? 'opacity-80 cursor-not-allowed bg-slate-50' : ''
-                              }`}
-                              placeholder={selectedCountryMeta.placeholder}
-                            />
-
-                            {phoneChecking && (
-                              <Loader2
-                                className="absolute right-3.5 top-1/2 -translate-y-1/2 animate-spin text-blue-500"
-                                size={18}
-                              />
-                            )}
-                          </div>
-                        </div>
-
-                        {errors.phone && (
-                          <p className="text-base font-bold text-rose-600">{errors.phone.message}</p>
-                        )}
-
-                        {phoneRemoteError && (
-                          <div className="mt-1.5 space-y-2">
-                            <p className="text-base font-bold text-rose-600">
-                              {phoneRemoteError}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (typeof onSwitchToLogin === 'function') {
-                                  onSwitchToLogin();
-                                } else if (typeof window !== 'undefined') {
-                                  window.location.assign('/auth');
-                                }
-                              }}
-                              className="min-h-[48px] h-12 inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 text-base font-bold text-blue-800 whitespace-nowrap hover:bg-blue-100"
-                            >
-                              <span>Chuyển sang màn hình Đăng nhập →</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-base font-normal text-slate-600">
-                          Email <span className="font-normal text-slate-500">(không bắt buộc)</span>
-                        </label>
-
-                        <div className="relative">
-                          <Mail
-                            className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-                            size={18}
-                          />
-
-                          <input
-                            {...emailRegister}
-                            ref={(el) => {
-                              emailRegister.ref(el);
-                              emailRef.current = el;
-                            }}
-                            type="email"
-                            onBlur={async (e) => {
-                              if (isRevision) return;
-                              await checkEmailAvailability(e.target.value);
-                            }}
-                            readOnly={isRevision}
-                            className={`min-h-[48px] h-12 pl-11 font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 ${uiSystem.input} ${
-                              isRevision ? 'opacity-80 cursor-not-allowed bg-slate-50' : ''
-                            }`}
-                            placeholder="Email (không bắt buộc)"
-                          />
-                        </div>
-
-                        {errors.email && (
-                          <p className="text-base font-bold text-rose-600">{errors.email.message}</p>
-                        )}
-
-                        {emailRemoteError && (
-                          <p className="text-base font-bold text-rose-600">{emailRemoteError}</p>
-                        )}
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-base font-normal text-slate-600">
-                          Mật khẩu <span className="font-bold text-rose-600">*</span>
-                        </label>
-
-                        <div className="relative">
-                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-
-                          <input
-                            type={showPassword ? 'text' : 'password'}
-                            {...passwordRegister}
-                            ref={(el) => {
-                              passwordRegister.ref(el);
-                              passwordRef.current = el;
-                            }}
-                            onFocus={() => guidedFlow.goToField('accountInfo')}
-                            placeholder="Nhập mật khẩu"
-                            autoComplete="new-password"
-                            className="min-h-[48px] h-12 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-14 text-base font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                          />
-
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            className="min-h-[48px] h-12 min-w-[48px] rounded-xl flex items-center justify-center absolute right-0 top-1/2 -translate-y-1/2 text-slate-600 transition hover:text-slate-900"
-                            aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                          >
-                            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                          </button>
-                        </div>
-
-                        {errors.password && (
-                          <p className="text-base font-bold text-rose-600">{errors.password.message}</p>
-                        )}
-                      </div>
-
-                      <input
-                        type="text"
-                        name="hp_field"
-                        value={formValues.hp_field || ''}
-                        onChange={(e) => setValue('hp_field', e.target.value)}
-                        tabIndex="-1"
-                        autoComplete="off"
-                        className="hidden"
-                      />
-                    </div>
-                  </CollapsibleDetailCard>
-                </GuidedFieldWrapper>
-
+            {accountGateConfirmed && accountStepConfirmed && isCard1Complete && isCard2Complete && (
+              <div className="space-y-6">
                 <RulesAgreementCard
                   mode="MEMBER_JOIN"
                   tenantId={selectedTenant?.id || ''}
@@ -3073,19 +3681,7 @@ const JoinClanForm = ({
                   }}
                 />
 
-                <CaptchaAttentionField
-                  captchaZone={captchaZone}
-                  guidedFlow={guidedFlow}
-                  fieldKey="captcha"
-                  nextZone=""
-                  disabled={effectiveLoading}
-                  loading={effectiveLoading}
-                  elderAssistMode
-                  helperText={zoneHelpText.captcha}
-                  voiceText={zoneHelpText.captcha}
-                  voiceLabel="Nghe"
-                  onFocus={() => guidedFlow.goToField('captcha')}
-                />
+                
 
                 {renderActionFooter(true)}
               </div>

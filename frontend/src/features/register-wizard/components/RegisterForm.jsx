@@ -1,7 +1,7 @@
 /**
  * PATH: src/features/register-wizard/components/RegisterForm.jsx
  * OLD PATH       : src/features/auth/components/RegisterForm.jsx
- * DATETIME   : 2026-11-14T22:45:00+07:00
+ * DATETIME   : 2026-12-10T22:25:00+07:00
  * VERSION    : 24.8.0-UAT-BUG8-REVISION-NOTE-PROP
  * DESCRIPTION:
  * 24.6.7.R1.9 - PR-OP4:NEEDS_REVISION
@@ -30,6 +30,7 @@ import {
 
 import JoinClanForm from './JoinClanForm.jsx';
 import CreateClanForm from './CreateClanForm.jsx';
+import MfoAlarmOverlay from '../../mfo/components/MfoAlarmOverlay.jsx';
 
 import AttentionZone from '../../../components/AttentionZone.jsx';
 import AudioHelpButton from '../../elder-doctrine/components/AudioHelpButton.jsx';

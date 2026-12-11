@@ -1,6 +1,6 @@
 /**
  * PATH       : src/modules/auth/auth.controller.js
- * DATETIME   : 2026-12-01T22:50:00+07:00
+ * DATETIME   : 2026-12-10T17:45:00+07:00
  * VERSION    : 23.11.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
@@ -15,6 +15,7 @@
  * - [23.3.1-OP1a] Register: truyền correlationId vào extraData (CED / notifications).
  * - [23.3.0-W4] Turnstile theo TURNSTILE_REQUIRED; Q1 honeypot, Assert Order login.
  * CHANGELOGS :
+ * - 2026-12-10 (23.12.0-UAT-IMP10-11-REGISTER-DRAFT-CTRL): Bổ sung registerDraft, getRegisterDraft, saveRegisterDraft tái sử dụng đầy đủ lá chắn Anti-Bot (IP Block, Honeypot, Turnstile) (Tuân thủ QX Q1-Q4).
  * - 2026-11-22 (23.10.0): UAT Bug 10 Status.
  * - 2026-12-01 (23.11.0): Hỗ trợ Deduplication 422 & Pre-checked Grant tại processApproval.
  */
@@ -919,6 +920,119 @@ const authController = {
         status: 'error',
         code: error.code || 'GET_AVAILABLE_CLANS_FAILED',
         message: error.message || 'Không thể lấy danh sách dòng họ.',
+      });
+    }
+  },
+
+  /**
+   * ==========================================================================
+   * [UAT-IMP10/11] CONTROLLER TẠO / KHÔI PHỤC / LƯU TẠM BẢN NHÁP ĐĂNG KÝ (72H)
+   * - Mục đích: Đưa Bước 1 (Tài khoản đăng nhập) đi qua toàn bộ lá chắn chống
+   *   Bot sẵn có của auth.controller trước khi ghi bản nháp xuống DB.
+   * - Lý do: Đảm bảo Guest phải vượt qua IP Block, Honeypot và Turnstile ngay
+   *   tại Bước 1, đồng thời cung cấp API khôi phục/lưu tạm qua Magic Link/QR.
+   * - Cách giải quyết: Tái sử dụng cùng quy trình kiểm tra bảo mật như register.
+   * ==========================================================================
+   */
+  registerDraft: async (req, res) => {
+    try {
+      const { turnstileToken, hp_field, ...payload } = req.body || {};
+      const ip = req.headers['cf-connecting-ip'] || req.ip || 'unknown';
+      const userAgent = req.headers['user-agent'] || 'unknown';
+
+      if (isIPBlocked(ip)) {
+        const record = ipBlockList.get(ip);
+        const minutesLeft = Math.ceil((record.blockedUntil - Date.now()) / 60000);
+        return res.status(403).json({
+          error: `IP của bạn đang bị tạm khóa. Vui lòng thử lại sau ${minutesLeft} phút.`,
+        });
+      }
+
+      if (hp_field && String(hp_field).trim().length > 0) {
+        blockIP(ip, securityConfig.HONEYPOT_BLOCK_MINUTES, 'HONEYPOT_DETECTED');
+        await authLogService.logAttempt({
+          identifier: payload.identifier || payload.phone || payload.email || 'unknown',
+          ip_address: ip,
+          user_agent: userAgent,
+          status: 'THAT_BAI',
+          failure_reason: 'HONEYPOT_DETECTED_DRAFT',
+        });
+        return res.status(403).json({ error: 'Hành vi đáng ngờ. Vui lòng thử lại sau.' });
+      }
+
+      if (securityConfig.TURNSTILE_REQUIRED) {
+        if (!turnstileToken) {
+          return res.status(403).json({ error: 'Vui lòng hoàn thành xác thực CAPTCHA trước khi tiếp tục.' });
+        }
+        const turnstileResult = await validateTurnstile(turnstileToken, ip, 'register');
+        if (!turnstileResult.success) {
+          await authLogService.logAttempt({
+            identifier: payload.identifier || payload.phone || payload.email || 'unknown',
+            ip_address: ip,
+            user_agent: userAgent,
+            status: 'THAT_BAI',
+            failure_reason: `TURNSTILE_FAILED_DRAFT_${turnstileResult.errors?.join(',') || 'unknown'}`,
+          });
+          return res.status(403).json({
+            error: turnstileResult.message || 'CAPTCHA không hợp lệ. Vui lòng thử lại.',
+          });
+        }
+      }
+
+      const result = await authService.createOrResumeRegistrationDraft(payload, {
+        ip_address: ip,
+        user_agent: userAgent,
+        correlationId: req.correlationId || req.headers['x-correlation-id'] || null,
+      });
+
+      return res.status(result.isResumed ? 200 : 201).json({
+        status: 'success',
+        data: result,
+        message: result.isResumed
+          ? 'Đã mở lại hồ sơ lưu tạm trước đó của bác.'
+          : 'Đã ghi nhận thông tin tài khoản và khởi tạo hồ sơ lưu tạm (hiệu lực 72 giờ).',
+      });
+    } catch (error) {
+      console.error('[registerDraft Error]:', error);
+      return res.status(error.status || 400).json({
+        status: 'error',
+        code: error.code || 'REGISTER_DRAFT_FAILED',
+        message: error.message || 'Không thể khởi tạo hồ sơ lưu tạm.',
+      });
+    }
+  },
+
+  getRegisterDraft: async (req, res) => {
+    try {
+      const { draftToken } = req.params;
+      const result = await authService.getRegistrationDraftByToken(draftToken);
+      return res.status(200).json({
+        status: 'success',
+        data: result,
+      });
+    } catch (error) {
+      return res.status(error.status || 400).json({
+        status: 'error',
+        code: error.code || 'GET_REGISTER_DRAFT_FAILED',
+        message: error.message || 'Không thể tải hồ sơ lưu tạm.',
+      });
+    }
+  },
+
+  saveRegisterDraft: async (req, res) => {
+    try {
+      const { draftToken } = req.params;
+      const result = await authService.saveRegistrationDraftByToken(draftToken, req.body || {});
+      return res.status(200).json({
+        status: 'success',
+        data: result,
+        message: 'Đã lưu tạm hồ sơ vào hệ thống.',
+      });
+    } catch (error) {
+      return res.status(error.status || 400).json({
+        status: 'error',
+        code: error.code || 'SAVE_REGISTER_DRAFT_FAILED',
+        message: error.message || 'Không thể lưu tạm hồ sơ.',
       });
     }
   },

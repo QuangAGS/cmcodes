@@ -11,5 +11,5 @@ import { subscribeMfoAlarm, getMfoAlarmSnapshot, getMfoAlarmServerSnapshot, clos
 /** <2026-10-13T19:41:00+07:00> Mục đích: Không dựng giao diện mới; truyền entry đang đầu queue vào component hiện có. */
 export default function MfoAlarmHost(){
  const alarm=useSyncExternalStore(subscribeMfoAlarm,getMfoAlarmSnapshot,getMfoAlarmServerSnapshot);
- return <MfoAlarmOverlay host open={Boolean(alarm)} message={alarm?.message || ''} alarmId={alarm?.id} onClose={()=>{if(alarm)closeMfoAlarm(alarm.id);}} />;
+ return <MfoAlarmOverlay host open={Boolean(alarm)} message={alarm?.message || ''} type={alarm?.type || 'INFO'} code={alarm?.code} alarmId={alarm?.id} onClose={()=>{if(alarm)closeMfoAlarm(alarm.id);}} />;
 }

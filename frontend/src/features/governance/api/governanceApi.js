@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * PATH        : FrontEnd/gia-pha-frontend/src/features/governance/api/governanceApi.js
- * DATETIME    : 2026-12-05T23:30:00+07:00
+ * DATETIME    : 2026-12-05T23:21:00+07:00
  * VERSION     : 1.0.0-WAVE5-UI
  * DESCRIPTION : API Client cho Quản trị 4 tầng (/api/governance/*):
  *               - Ngữ cảnh quyền & Seed Context 5 chế độ
@@ -9,6 +9,7 @@
  *               - Cấp & thu hồi Ủy quyền Đa miền / MX (profile_edit_grants)
  * SSOT        : ARCH-SPEC-RBAC-REBAC-2026-V1.3 | PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.3
  * CHANGELOGS  :
+ *   - [v1.0.1-WAVE5-QX] (2026-12-05): Sửa endpoint getMfoSeedContext sang /mfo/seed-context khớp route Backend (Tuân thủ Q1-Q4).
  *   - [v1.0.0-WAVE5-UI] (2026-12-05): Khởi tạo API client quản trị Wave 5.
  * ============================================================================
  */
@@ -21,7 +22,7 @@ export async function getGovernanceContext() {
 }
 
 export async function getMfoSeedContext() {
-  const res = await apiClient.get('/governance/seed-context');
+  const res = await apiClient.get('/mfo/seed-context');
   return res.data?.data || res.data;
 }
 

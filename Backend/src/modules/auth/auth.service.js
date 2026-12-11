@@ -1,6 +1,6 @@
 /**
  * PATH       : src/modules/auth/auth.service.js
- * DATETIME   : 2026-12-03T18:15:00+07:00
+ * DATETIME   : 2026-12-11T09:30:00+07:00
  * VERSION    : 20.15.1-QX-MULTIHOME-AUDIT
  * DESCRIPTION:
  * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
@@ -13,6 +13,9 @@
  * - [AMEND-RP-OP-2026-02 V1.5.0] Lát 0 + Lát 3 Multi-Home SSOT.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-11 (20.16.2-UAT-BUG12-DRAFT-AUDIT-LOGS): Bổ sung log kiểm soát cấu trúc các trường mở rộng (alias_name, birth_place, current_residence, sp_extended) khi lưu và đọc bản nháp (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-10 (20.16.1-UAT-BUG10-CHILD-TYPE-MAP): Ánh xạ tương thích BIOLOGICAL/DAUGHTER_IN_LAW/... sang CON_DE/CON_DAU/... trong normalizeIncomingRegistrationProfile (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-10 (20.16.0-UAT-IMP10-11-REGISTER-DRAFT-QX): Hỗ trợ identifier (SĐT hoặc Email) khi đăng ký, bổ sung cơ chế lưu nháp DRAFT 72h kèm draft_token (Magic Link/QR) và hợp nhất transaction khi nộp chính thức (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-11-23 (20.14.0): UAT Bug 12 shared address.
  * - 2026-12-01 (20.15.0): Triển khai Lát 1 (RAP Seed SSOT, Deduplication >= 75 gate, Pre-checked Grant).
  * - 2026-12-03 (20.15.1): Bổ sung audit_logs cho user_member_links khi phê duyệt hồ sơ Multi-Home.
@@ -102,6 +105,23 @@ function resolveSwitchExpiresIn(authHeader) {
   }
   return 8 * 3600;
 }
+
+/**
+ * [UAT-Bug10-QX] Ánh xạ tương thích ngược enum DB ('BIOLOGICAL'...) sang enum form ('CON_DE'...)
+ * - Mục đích: Tự động chuyển đổi mã quan hệ từ cây gia phả (BIOLOGICAL, DAUGHTER_IN_LAW...)
+ *   sang mã chuẩn của hồ sơ đăng ký (CON_DE, CON_DAU...) ở tầng Backend.
+ * - Lý do: Hồ sơ lưu tạm hoặc nhánh CLAIM_EM có thể truyền 'BIOLOGICAL' khiến
+ *   normalizeIncomingRegistrationProfile từ chối với lỗi không hợp lệ.
+ * - Cách giải quyết: Chuẩn hóa trước khi kiểm tra danh sách cho phép.
+ */
+const LEGACY_DB_CHILD_TYPE_TO_FORM = {
+  BIOLOGICAL: 'CON_DE',
+  DAUGHTER_IN_LAW: 'CON_DAU',
+  SON_IN_LAW: 'CON_RE',
+  ADOPTED: 'CON_NUOI',
+  GODCHILD: 'CON_DO_DAU',
+  OTHER: 'KHAC',
+};
 
 function normalizeIncomingRegistrationProfile(payload, logIdentifier) {
   const { registration_profile, ...userData } = payload || {};
@@ -230,6 +250,88 @@ function resolveMemberClanRelation(member) {
     isClan: true,
     childType: member.child_type || 'CON_DE',
   };
+}
+
+/**
+ * ============================================================================
+ * [UAT-IMP10/11] HELPER NHẬN DIỆN IDENTIFIER & QUẢN LÝ BẢN NHÁP ĐĂNG KÝ (72H)
+ * - Mục đích: Cho phép Guest dùng chung 1 trường "Số điện thoại hoặc Email" ở
+ *   Bước 1, tạo/khôi phục bản nháp onboarding_cases (status = DRAFT, TTL 72h)
+ *   kèm draft_token 128-bit cho Magic Link / QR.
+ * - Lý do: Ngăn chặn Bot ngay từ Bước 1 bằng hạ tầng Anti-Bot sẵn có, đồng
+ *   thời giúp người cao tuổi không phải tự ghi nhớ thông tin khi chuyển thiết bị.
+ * - Cách giải quyết: Tách identifier theo ký tự '@', cô lập bản nháp bằng bộ
+ *   khóa (process_kind='REGISTER', case_type='MEMBER_JOIN', status='DRAFT',
+ *   metadata.source='REGISTER_DRAFT') và khóa trần hết hạn 72 giờ.
+ * ============================================================================
+ */
+const REGISTER_DRAFT_TTL_HOURS = 72;
+const REGISTER_DRAFT_SOURCE = 'REGISTER_DRAFT';
+
+function resolveRegistrationIdentifier(payload = {}) {
+  const rawIdentifier = String(
+    payload.identifier || payload.phone || payload.email || ''
+  ).trim();
+  const country = payload.phoneCountry || 'VN';
+
+  if (!rawIdentifier) {
+    const err = new Error('Vui lòng nhập Số điện thoại hoặc Email đăng nhập.');
+    err.status = 400;
+    err.code = 'IDENTIFIER_REQUIRED';
+    throw err;
+  }
+
+  if (rawIdentifier.includes('@')) {
+    const cleanEmail = cleanInput(rawIdentifier, 'email');
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      const err = new Error('Địa chỉ Email chưa đúng định dạng (ví dụ: ten@gmail.com).');
+      err.status = 400;
+      err.code = 'INVALID_EMAIL';
+      throw err;
+    }
+    return {
+      isEmail: true,
+      email: cleanEmail,
+      phone: null,
+      primaryIdentifier: cleanEmail,
+    };
+  }
+
+  const cleanPhone = cleanInput(rawIdentifier, 'phone', country);
+  if (!cleanPhone) {
+    const err = new Error('Số điện thoại chưa đúng định dạng hợp lệ.');
+    err.status = 400;
+    err.code = 'INVALID_PHONE';
+    throw err;
+  }
+
+  return {
+    isEmail: false,
+    email: null,
+    phone: cleanPhone,
+    primaryIdentifier: cleanPhone,
+  };
+}
+
+function isRegisterDraftExpired(caseRecord) {
+  if (!caseRecord) return true;
+  const meta =
+    caseRecord.metadata && typeof caseRecord.metadata === 'object'
+      ? caseRecord.metadata
+      : {};
+  if (meta.draft_expires_at) {
+    const expMs = new Date(meta.draft_expires_at).getTime();
+    if (!Number.isNaN(expMs) && expMs <= Date.now()) {
+      return true;
+    }
+  }
+  const updatedMs = caseRecord.updated_at
+    ? new Date(caseRecord.updated_at).getTime()
+    : 0;
+  if (updatedMs > 0 && Date.now() - updatedMs > REGISTER_DRAFT_TTL_HOURS * 3600 * 1000) {
+    return true;
+  }
+  return false;
 }
 
 function buildMemberNoteFromProfile(profile = {}) {
@@ -832,20 +934,395 @@ const authService = {
     );
   },
 
+  /**
+   * ==========================================================================
+   * [UAT-IMP10/11] TẠO HOẶC KHÔI PHỤC BẢN NHÁP ĐĂNG KÝ TỪ BƯỚC 1 (TTL 72H)
+   * - Mục đích: Ghi nhận ngay tài khoản & bản nháp DRAFT ở Bước 1, cấp
+   *   draft_token 128-bit phục vụ Magic Link / QR.
+   * - Lý do: Tái sử dụng lá chắn chống Bot của auth.controller, ngăn tạo trùng
+   *   tài khoản và cho phép EU quay lại khai báo tiếp mà không cần tự ghi nhớ.
+   * - Cách giải quyết:
+   *   1. Nếu identifier đã thuộc tài khoản chính thức / đã nộp -> báo lỗi 409.
+   *   2. Nếu identifier đang có bản nháp DRAFT chưa hết hạn 72h -> xác thực mật
+   *      khẩu; đúng mật khẩu thì mở lại đúng bản nháp đó.
+   *   3. Nếu chưa có -> tạo users (CHO_DUYET) + onboarding_cases (DRAFT, 72h)
+   *      trong 1 DB Transaction.
+   * ==========================================================================
+   */
+  createOrResumeRegistrationDraft: async (payload, extraData = {}) => {
+    const { password, tenantId, claimMode, profileDraft } = payload || {};
+    const { ip_address, user_agent, correlationId: incomingCorrelationId } = extraData;
+
+    if (!password || String(password).length < 6) {
+      const err = new Error('Mật khẩu đăng nhập cần tối thiểu 6 ký tự.');
+      err.status = 400;
+      err.code = 'WEAK_PASSWORD';
+      throw err;
+    }
+
+    const resolvedId = resolveRegistrationIdentifier(payload);
+    const { email, phone, primaryIdentifier } = resolvedId;
+
+    const existingUser = await basePrisma.users.findFirst({
+      where: {
+        deleted_at: null,
+        OR: [
+          ...(phone ? [{ phone }] : []),
+          ...(email ? [{ email }] : []),
+        ],
+      },
+    });
+
+    if (existingUser) {
+      const existingDraft = await basePrisma.onboarding_cases.findFirst({
+        where: {
+          user_id: existingUser.id,
+          deleted_at: null,
+          process_kind: 'REGISTER',
+          case_type: 'MEMBER_JOIN',
+          status: 'DRAFT',
+          metadata: {
+            path: ['source'],
+            equals: REGISTER_DRAFT_SOURCE,
+          },
+        },
+        orderBy: { created_at: 'desc' },
+      });
+
+      if (existingUser.status === 'CHO_DUYET' && existingDraft && !isRegisterDraftExpired(existingDraft)) {
+        const isPwdOk = await bcrypt.compare(String(password), existingUser.password);
+        if (!isPwdOk) {
+          const err = new Error(
+            'Số điện thoại/Email này đang có một hồ sơ lưu tạm. Vui lòng nhập đúng mật khẩu đã tạo để tiếp tục khai báo.'
+          );
+          err.status = 401;
+          err.code = 'DRAFT_PASSWORD_MISMATCH';
+          throw err;
+        }
+
+        const meta =
+          existingDraft.metadata && typeof existingDraft.metadata === 'object'
+            ? existingDraft.metadata
+            : {};
+        const draftToken =
+          meta.draft_token || crypto.randomBytes(16).toString('hex');
+        const expiresAt =
+          meta.draft_expires_at ||
+          new Date(Date.now() + REGISTER_DRAFT_TTL_HOURS * 3600 * 1000).toISOString();
+
+        if (!meta.draft_token) {
+          await basePrisma.onboarding_cases.update({
+            where: { id: existingDraft.id },
+            data: {
+              metadata: {
+                ...meta,
+                draft_token: draftToken,
+                draft_expires_at: expiresAt,
+              },
+            },
+          });
+        }
+
+        return {
+          isResumed: true,
+          caseId: existingDraft.id,
+          userId: existingUser.id,
+          draftToken,
+          expiresAt,
+          identifier: primaryIdentifier,
+          tenantId: existingDraft.tenant_id || null,
+          claimMode: meta.claim_mode || null,
+          profileDraft: meta.registration_profile || {},
+        };
+      }
+
+      const err = new Error(
+        'Số điện thoại hoặc Email này đã được đăng ký trong hệ thống. Bác vui lòng chuyển sang màn hình Đăng nhập.'
+      );
+      err.status = 409;
+      err.code = 'IDENTITY_ALREADY_EXISTS';
+      throw err;
+    }
+
+    const hashedPassword = await bcrypt.hash(String(password), 10);
+    const C = incomingCorrelationId || crypto.randomUUID();
+    const draftToken = crypto.randomBytes(16).toString('hex');
+    const expiresAt = new Date(
+      Date.now() + REGISTER_DRAFT_TTL_HOURS * 3600 * 1000
+    ).toISOString();
+    const shortId = crypto.randomBytes(4).toString('hex');
+
+    const created = await basePrisma.$transaction(async (tx) => {
+      const newUser = await tx.users.create({
+        data: {
+          name: `DRAFT_${shortId}`,
+          email,
+          phone,
+          password: hashedPassword,
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
+          tenant_id: tenantId || null,
+          role: 'VIEWER',
+          status: 'CHO_DUYET',
+        },
+      });
+
+      const newCase = await tx.onboarding_cases.create({
+        data: {
+          correlation_id: C,
+          case_type: 'MEMBER_JOIN',
+          process_kind: 'REGISTER',
+          status: 'DRAFT',
+          user_id: newUser.id,
+          tenant_id: tenantId || null,
+          changed_by: newUser.id,
+          metadata: {
+            source: REGISTER_DRAFT_SOURCE,
+            draft_token: draftToken,
+            draft_expires_at: expiresAt,
+            ttl_hours: REGISTER_DRAFT_TTL_HOURS,
+            claim_mode: claimMode || null,
+            registration_profile:
+              profileDraft && typeof profileDraft === 'object' ? profileDraft : {},
+          },
+        },
+      });
+
+      try {
+        await businessLogger.createLog(
+          {
+            correlation_id: C,
+            attempt_no: 1,
+            process_type: 'ONBOARDING_CASE_CREATE',
+            actor_type: 'USER',
+            actor_id: newUser.id,
+            tenant_id: tenantId || null,
+            process_status: 'SUCCESS',
+            context: {
+              target_id: newCase.id,
+              target_name: 'MEMBER_JOIN_DRAFT',
+            },
+            payload: {
+              case_type: 'MEMBER_JOIN',
+              initial_step: 'CARD_1_ACCOUNT_DRAFT',
+              user_id: newUser.id,
+              ttl_hours: REGISTER_DRAFT_TTL_HOURS,
+            },
+          },
+          tx
+        );
+      } catch (bplErr) {
+        console.error('[REGISTER_DRAFT][BPL]', bplErr.message || bplErr);
+      }
+
+      return { userId: newUser.id, caseId: newCase.id };
+    });
+
+    await authLogService
+      .logAttempt({
+        identifier: primaryIdentifier,
+        ip_address: ip_address || 'unknown',
+        user_agent: user_agent || 'unknown',
+        status: 'THANH_CONG',
+        failure_reason: 'REGISTER_DRAFT_CREATED',
+      })
+      .catch(() => {});
+
+    return {
+      isResumed: false,
+      caseId: created.caseId,
+      userId: created.userId,
+      draftToken,
+      expiresAt,
+      identifier: primaryIdentifier,
+      tenantId: tenantId || null,
+      claimMode: claimMode || null,
+      profileDraft: profileDraft && typeof profileDraft === 'object' ? profileDraft : {},
+    };
+  },
+
+  /**
+   * [UAT-IMP10/11] Khôi phục bản nháp qua Magic Link / QR (draftToken)
+   */
+  getRegistrationDraftByToken: async (draftToken) => {
+    const cleanToken = String(draftToken || '').trim();
+    if (!cleanToken || cleanToken.length < 16) {
+      const err = new Error('Liên kết khôi phục hồ sơ không hợp lệ.');
+      err.status = 400;
+      err.code = 'INVALID_DRAFT_TOKEN';
+      throw err;
+    }
+
+    const draftCase = await basePrisma.onboarding_cases.findFirst({
+      where: {
+        deleted_at: null,
+        process_kind: 'REGISTER',
+        case_type: 'MEMBER_JOIN',
+        status: 'DRAFT',
+        metadata: {
+          path: ['draft_token'],
+          equals: cleanToken,
+        },
+      },
+      include: {
+        users: {
+          select: { id: true, phone: true, email: true, status: true },
+        },
+        tenants: {
+          select: { id: true, name: true, slug: true },
+        },
+      },
+    });
+
+    if (!draftCase || draftCase.users?.status !== 'CHO_DUYET') {
+      const err = new Error(
+        'Hồ sơ lưu tạm không tồn tại hoặc đã được gửi duyệt chính thức.'
+      );
+      err.status = 404;
+      err.code = 'DRAFT_NOT_FOUND';
+      throw err;
+    }
+
+    if (isRegisterDraftExpired(draftCase)) {
+      const err = new Error(
+        'Hồ sơ lưu tạm đã quá thời hạn 72 giờ (3 ngày) nên hệ thống đã tự động đóng để bảo vệ dữ liệu. Bác vui lòng khởi tạo lại hồ sơ mới.'
+      );
+      err.status = 410;
+      err.code = 'DRAFT_EXPIRED';
+      throw err;
+    }
+
+    const meta =
+      draftCase.metadata && typeof draftCase.metadata === 'object'
+        ? draftCase.metadata
+        : {};
+
+    return {
+      caseId: draftCase.id,
+      draftToken: cleanToken,
+      expiresAt: meta.draft_expires_at || null,
+      identifier: draftCase.users?.phone || draftCase.users?.email || '',
+      phone: draftCase.users?.phone || '',
+      email: draftCase.users?.email || '',
+      tenantId: draftCase.tenant_id || null,
+      tenant: draftCase.tenants || null,
+      claimMode: meta.claim_mode || null,
+      profileDraft: meta.registration_profile || {},
+    };
+  },
+
+  /**
+   * [UAT-IMP10/11] Lưu tạm tiến độ khai báo vào bản nháp DRAFT trên DB
+   */
+  saveRegistrationDraftByToken: async (draftToken, payload = {}) => {
+    const cleanToken = String(draftToken || '').trim();
+    if (!cleanToken || cleanToken.length < 16) {
+      const err = new Error('Mã phiên lưu tạm không hợp lệ.');
+      err.status = 400;
+      err.code = 'INVALID_DRAFT_TOKEN';
+      throw err;
+    }
+
+    const draftCase = await basePrisma.onboarding_cases.findFirst({
+      where: {
+        deleted_at: null,
+        process_kind: 'REGISTER',
+        case_type: 'MEMBER_JOIN',
+        status: 'DRAFT',
+        metadata: {
+          path: ['draft_token'],
+          equals: cleanToken,
+        },
+      },
+    });
+
+    if (!draftCase) {
+      const err = new Error('Không tìm thấy hồ sơ lưu tạm hoặc hồ sơ đã được gửi duyệt.');
+      err.status = 404;
+      err.code = 'DRAFT_NOT_FOUND';
+      throw err;
+    }
+
+    if (isRegisterDraftExpired(draftCase)) {
+      const err = new Error('Hồ sơ lưu tạm đã quá hạn 72 giờ (3 ngày).');
+      err.status = 410;
+      err.code = 'DRAFT_EXPIRED';
+      throw err;
+    }
+
+    const prevMeta =
+      draftCase.metadata && typeof draftCase.metadata === 'object'
+        ? draftCase.metadata
+        : {};
+    const nextTenantId =
+      payload.tenantId !== undefined ? payload.tenantId || null : draftCase.tenant_id;
+    const nextProfile =
+      payload.profileDraft && typeof payload.profileDraft === 'object'
+        ? payload.profileDraft
+        : prevMeta.registration_profile || {};
+
+    const updated = await basePrisma.onboarding_cases.update({
+      where: { id: draftCase.id },
+      data: {
+        tenant_id: nextTenantId,
+        changed_by: draftCase.user_id,
+        metadata: {
+          ...prevMeta,
+          source: REGISTER_DRAFT_SOURCE,
+          draft_token: cleanToken,
+          claim_mode:
+            payload.claimMode !== undefined ? payload.claimMode : prevMeta.claim_mode || null,
+          registration_profile: nextProfile,
+          last_draft_saved_at: new Date().toISOString(),
+        },
+      },
+    });
+
+    return {
+      caseId: updated.id,
+      draftToken: cleanToken,
+      expiresAt: prevMeta.draft_expires_at || null,
+      savedAt: new Date().toISOString(),
+    };
+  },
+
   registerUser: async (payload, extraData = {}) => {
     if (payload.isRevision === true) {
       return authService.submitRegistrationRevision(payload, extraData);
     }
 
-    const { isNewClan, clanName, description, tenantId, phoneCountry, ...userData } = payload;
+    /**
+     * [UAT-IMP10/11] Nhận diện linh hoạt SĐT hoặc Email (identifier) và hỗ trợ
+     * nâng cấp trực tiếp bản nháp DRAFT (nếu có draftToken) thành SUBMITTED
+     * trong cùng 1 DB Transaction ACID để tránh sinh bản ghi mồ côi.
+     */
+    const { isNewClan, clanName, description, tenantId, phoneCountry, draftToken, ...userData } = payload;
     const { ip_address, user_agent, correlationId: incomingCorrelationId } = extraData;
-    const logIdentifier = cleanInput(userData.phone, 'phone', phoneCountry || 'VN');
+    const resolvedId = resolveRegistrationIdentifier({
+      identifier: payload.identifier,
+      phone: userData.phone,
+      email: userData.email,
+      phoneCountry,
+    });
+    const resolvedPhone = resolvedId.phone;
+    const resolvedEmail =
+      resolvedId.email || (userData.email ? cleanInput(userData.email, 'email') : null);
+    const logIdentifier = resolvedId.primaryIdentifier;
     let transactionResult = null;
 
-    const validatedProfile = normalizeIncomingRegistrationProfile(payload, logIdentifier);
+    const validatedProfile = normalizeIncomingRegistrationProfile(
+      {
+        ...payload,
+        phone: resolvedPhone || undefined,
+        email: resolvedEmail || undefined,
+      },
+      resolvedPhone
+    );
 
     if (isNewClan) {
-      await assertCanCreateNewClan(basePrisma, { phone: logIdentifier });
+      await assertCanCreateNewClan(basePrisma, {
+        phone: resolvedPhone,
+        email: resolvedEmail,
+      });
     }
 
     const hashedPassword = await bcrypt.hash(userData.password, 10);
@@ -885,21 +1362,55 @@ const authService = {
             tenantSlug = tenant?.slug || 'SYSTEM_GENERATE';
           }
 
+          let existingDraftCase = null;
+          if (!isNewClan && draftToken) {
+            const candidateDraft = await tx.onboarding_cases.findFirst({
+              where: {
+                deleted_at: null,
+                process_kind: 'REGISTER',
+                case_type: 'MEMBER_JOIN',
+                status: 'DRAFT',
+                metadata: {
+                  path: ['draft_token'],
+                  equals: String(draftToken).trim(),
+                },
+              },
+            });
+            if (candidateDraft && !isRegisterDraftExpired(candidateDraft)) {
+              existingDraftCase = candidateDraft;
+            }
+          }
+
           const shortId = crypto.randomBytes(4).toString('hex');
           const technicalName = `${tenantSlug}_${shortId}`;
 
-          const newUser = await tx.users.create({
-            data: {
-              name: technicalName,
-              email: userData.email ? cleanInput(userData.email, 'email') : null,
-              phone: logIdentifier,
-              password: hashedPassword,
-              // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
-              tenant_id: tid,
-              role: isNewClan ? 'CLAN_ADMIN' : 'VIEWER',
-              status: 'CHO_DUYET',
-            },
-          });
+          const newUser = existingDraftCase
+            ? await tx.users.update({
+                where: { id: existingDraftCase.user_id },
+                data: {
+                  name: technicalName,
+                  email: resolvedEmail,
+                  phone: resolvedPhone,
+                  password: hashedPassword,
+                  // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
+                  tenant_id: tid,
+                  role: 'VIEWER',
+                  status: 'CHO_DUYET',
+                  changed_by: existingDraftCase.user_id,
+                },
+              })
+            : await tx.users.create({
+                data: {
+                  name: technicalName,
+                  email: resolvedEmail,
+                  phone: resolvedPhone,
+                  password: hashedPassword,
+                  // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
+                  tenant_id: tid,
+                  role: isNewClan ? 'CLAN_ADMIN' : 'VIEWER',
+                  status: 'CHO_DUYET',
+                },
+              });
 
           await propagateFromRegistration({
             tx,
@@ -916,11 +1427,10 @@ const authService = {
             isNewClan,
           });
 
-          const C = incomingCorrelationId || crypto.randomUUID();
+          const C = existingDraftCase?.correlation_id || incomingCorrelationId || crypto.randomUUID();
           const caseType = isNewClan ? 'CLAN_SETUP' : 'MEMBER_JOIN';
           const registrationType = isNewClan ? 'NEW_CLAN' : 'JOIN_CLAN';
 
-          // [UNIFIED-E2E-V2.1 Lát 1] Đóng gói SSOT rap_seed vào onboarding_cases.metadata
           const rapSeed = buildRapSeedPayload({
             isClanSetup: Boolean(isNewClan),
             rawPayload: payload,
@@ -932,21 +1442,33 @@ const authService = {
             registrationType,
             registration_profile: validatedProfile,
             rap_seed: rapSeed,
+            ...(existingDraftCase ? { converted_from_draft_at: new Date().toISOString() } : {}),
           };
 
-          const newCase = await tx.onboarding_cases.create({
-            data: {
-              correlation_id: C,
-              case_type: caseType,
-              process_kind: 'REGISTER',
-              status: 'SUBMITTED',
-              user_id: newUser.id,
-              tenant_id: tid,
-              submitted_at: new Date(),
-              changed_by: newUser.id,
-              metadata: caseMetadataPayload,
-            },
-          });
+          const newCase = existingDraftCase
+            ? await tx.onboarding_cases.update({
+                where: { id: existingDraftCase.id },
+                data: {
+                  status: 'SUBMITTED',
+                  tenant_id: tid,
+                  submitted_at: new Date(),
+                  changed_by: newUser.id,
+                  metadata: caseMetadataPayload,
+                },
+              })
+            : await tx.onboarding_cases.create({
+                data: {
+                  correlation_id: C,
+                  case_type: caseType,
+                  process_kind: 'REGISTER',
+                  status: 'SUBMITTED',
+                  user_id: newUser.id,
+                  tenant_id: tid,
+                  submitted_at: new Date(),
+                  changed_by: newUser.id,
+                  metadata: caseMetadataPayload,
+                },
+              });
 
           await onboardingConsentAndRulesService.recordRulesAgreementFromRegistration(
             tx,

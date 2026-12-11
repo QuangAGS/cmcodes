@@ -38,6 +38,9 @@ const { tenantGate } = require('../../middlewares/tenantGate.middleware');
 // ==================== PUBLIC ROUTES ====================
 router.get('/check-identity', checkIdentityRateLimiter, authController.checkIdentity);
 router.post('/register', registerRateLimiter, authController.register);
+router.post('/register-draft', registerRateLimiter, authController.registerDraft);
+router.get('/register-draft/:draftToken', checkIdentityRateLimiter, authController.getRegisterDraft);
+router.put('/register-draft/:draftToken', registerRateLimiter, authController.saveRegisterDraft);
 router.post('/login', loginRateLimiter, authController.login);
 router.post('/forgot-password', resetRateLimiter, authController.forgotPassword);
 router.post('/reset-password', resetRateLimiter, authController.resetPassword);

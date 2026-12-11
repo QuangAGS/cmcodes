@@ -1,815 +1,832 @@
 /**
- * ============================================================================
  * PATH       : frontend/src/features/membership/components/RegistrationProfileForm.jsx
- * DATETIME   : 2026-12-01T22:50:00+07:00
- * VERSION    : 2.1.0-UNIFIED-E2E-V2.1
+ * DATETIME   : 2026-12-11T09:30:00+07:00
+ * VERSION    : v3.8.0-SAMF-UAT-IMP11-NATIVE-MODAL
  * DESCRIPTION:
- * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Mục 2.2 & Lát 1]:
- *   1. Phân tầng rõ Standard Profile thành 2 cấp độ ngay tại form RAP:
- *      - SP-CORE (5 trường bắt buộc tối thiểu ở RAP): Họ tên khai sinh, Giới tính,
- *        Năm sinh, Tình trạng sống/mất, Tên Cha hoặc Mẹ (`primary_parent_name`).
- *      - SP-EXTENDED (Mở rộng tùy chọn ở RAP, có thể bổ sung sau ở MFO Cửa 2):
- *        Tên tự/hiệu, Ngày/tháng sinh, Nơi sinh/Nguyên quán, Ông/Bà nội, Chi/Phái,
- *        Đời thứ, Địa chỉ cư trú, Mạng xã hội, và Khai báo điểm neo BUAD
- *        (`KNOWN_EP` vs `UNKNOWN_EP`, tên nhánh gợi nhớ `suggested_lot_title`,
- *        nguồn sử liệu `source_citation` để kích hoạt Pre-checked `UNANCHORED_GRANT`).
- *   2. Xuất đồng thời `sp_core`, `sp_extended`, `anchor_discovery_status`,
- *      `needs_unanchored_grant`, `suggested_lot_title`, `source_citation` trong
- *      callback `onChange` để `JoinClanForm` gửi trọn vẹn SSOT `rap_seed` lên BE.
- * - Bảo toàn 100% UI/UX CollapsibleDetailCard, Voice Guidance và Tứ giác UAT-IMP4.
- * ============================================================================
- * CHANGELOGS:
- * - 2026-11-21 (2.0.0): UAT-IMP4 4 Card thu gọn & người giới thiệu bắt buộc.
- * - 2026-12-01 (2.1.0): Phân tầng SP-CORE / SP-EXTENDED & BUAD Anchor Discovery (V2.1).
- * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Tích hợp RAP V2.1 vào Unified E2E Flow.
- * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `source_citation` cho nhánh thất lạc.
- * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `suggested_lot_title` cho nhánh thất lạc.
- * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `needs_unanchored_grant` cho nhánh thất lạc.
- * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `anchor_discovery_status` cho nhánh thất lạc.
- * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `sp_core` & `sp_extended` cho nhánh thất lạc.
- * - 2026-12-01 (2.1.0-UNIFIED-E2E-V2.1): Bổ sung `claim_mode` & `claimed_member_id` cho nhánh thất lạc.
- * ============================================================================
- * QX: Tuân thủ chặt chẽ Q1–Q4.
+ * - 2026-12-11T09:15:00+07:00 | UAT-BUG11-SYNC-ASYNC-DRAFT-VALUE | Đồng bộ state nội bộ khi prop value được khôi phục bất đồng bộ từ API bản nháp ?draft=... để giữ nguyên Tên tự, Quê quán, Nơi thường trú và Tiền nhân 3 đời (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ *   - Form hồ sơ đăng ký gia nhập dòng họ (NEW_PROFILE_21) sử dụng trực tiếp
+ *     MemberSamfSummaryBox (kèm buildSamfSummaryRows) và StandardMemberForm (asModal=true).
+ *   - Tích hợp đầy đủ:
+ *     + UAT-IMP5..9: Bảng tóm tắt 2 cột MemberSamfSummaryBox & Modal StandardMemberForm
+ *       chuẩn xác props (rows, onOpen, allowUnknown, isUnknown, onToggleUnknown, onConfirm, onClose).
+ *     + UAT-IMP10: Hỗ trợ Âm/Dương lịch, Hoa giáp 60 năm (birth_note, death_note),
+ *       Thân phận con (child_type), Huyết thống (is_clan) và nút "Không biết" cho thân nhân.
+ *     + UAT-IMP11: Chuẩn hóa danh xưng chung (Cha, Mẹ, Ông, Bà, Vợ/Chồng); bộ chọn
+ *       duy nhất 1 điểm nối từ danh sách thân nhân đã khai báo; gắn ngữ cảnh số đời
+ *       theo đúng người được nối và loại bỏ trường thừa "Quan hệ với dòng họ".
+ *     + Q4 Safety: Tự động lưu nháp vào localStorage chống mất dữ liệu khi tải lại trang.
+ * CHANGELOGS :
+ *   - [v3.9.0-SAMF-UAT-IMP11-QX-VERIFIED] (2026-12-10): Sửa đúng props CollapsibleDetailCard (statusLabel, statusVariant, defaultExpanded) để chuyển màu xanh khi hoàn chỉnh và xuất đầy đủ referrer_name/referrer_phone ra top-level (Tuân thủ QX Q1-Q4).
+ *   - [v3.8.0-SAMF-UAT-IMP11-NATIVE-MODAL] (2026-12-10): Sửa đúng chữ ký props của MemberSamfSummaryBox (rows, onOpen, allowUnknown) và StandardMemberForm (isOpen, asModal, onConfirm, onClose) để loại bỏ nút thừa và khôi phục hoạt động nút Quay lại / Xác nhận (Tuân thủ QX Q1-Q4).
+ *   - [v3.7.0-SAMF-UAT-IMP11] (2026-12-09): Hoàn thiện UAT-IMP11 (Single Anchor từ danh sách thân nhân, ngữ cảnh số đời theo người được nối, chuẩn hóa Ông/Bà/Vợ-Chồng) và auto-draft localStorage (Tuân thủ QX Q1-Q4).
+ *   - [v3.3.0-UAT-IMP10] (2026-12-09): Tích hợp FlexibleLunarDateInput (Âm/Dương lịch + Hoa giáp 60 năm từ 784 SCN), child_type, is_clan và nút "Không biết" cho thân nhân (Tuân thủ QX Q1-Q4).
+ *   - [v3.1.0-UAT-IMP10] (2026-12-09): Mở khóa is_clan trên thân nhân để hỗ trợ ngoại tộc và hôn nhân kết nối (Tuân thủ QX Q1-Q4).
+ *   - [v2.5.0-UAT-IMP8] (2026-12-07): Chuẩn hóa SAMF 2 cột (MemberSamfSummaryBox + Modal StandardMemberForm) dùng chung toàn biểu mẫu (Tuân thủ QX Q1-Q4).
  */
 
-import { useState, useEffect, useRef } from 'react';
-import {
-  Plus,
-  Trash2,
-  CheckCircle2,
-  CircleDashed,
-  Phone,
-  GitBranch,
-} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CollapsibleDetailCard from '../../../components/common/CollapsibleDetailCard.jsx';
-import {
-  COUNTRY_PHONE_OPTIONS,
-  validatePhoneWithCountry,
-} from '../../../shared/utils/validationRules.js';
+import StandardMemberForm, {
+  MemberSamfSummaryBox,
+  buildSamfSummaryRows,
+  normalizeSamfMember,
+} from '../../member/components/StandardMemberForm.jsx';
 
-const GENDER_OPTIONS = [
-  { value: 'NAM', label: 'Nam' },
-  { value: 'NU', label: 'Nữ' },
-  { value: 'KHAC', label: 'Khác' },
-];
+const RPF_DRAFT_STORAGE_KEY = 'giapha_rpf_new_profile_draft_v1';
+
+function loadSavedRpfDraft() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(RPF_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveRpfDraft(draftState) {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(RPF_DRAFT_STORAGE_KEY, JSON.stringify(draftState));
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn storage hoặc đầy bộ nhớ
+  }
+}
+
+export function clearRpfDraftStorage() {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(RPF_DRAFT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
 
 const MEMBER_ROLE_OPTIONS = [
-  { value: 'THANH_VIEN', label: 'Thành viên trong họ' },
-  { value: 'TRUONG_CHI', label: 'Trưởng chi / Trưởng phái' },
-  { value: 'TRUONG_NGANH', label: 'Trưởng ngành' },
-  { value: 'TRUONG_TOC', label: 'Trưởng tộc' },
-  { value: 'KHAC', label: 'Vai vế khác' },
+  { value: 'MEMBER', label: 'Thành viên trong họ' },
+  { value: 'BRANCH_HEAD', label: 'Trưởng chi / Trưởng phái / Trưởng nhánh' },
+  { value: 'SECRETARY', label: 'Thư ký / Người chép phả' },
+  { value: 'TREASURER', label: 'Thủ quỹ dòng họ' },
+  { value: 'COUNCIL_MEMBER', label: 'Thành viên Hội đồng Gia tộc' },
 ];
 
-const RELATIONSHIP_OPTIONS = [
-  { value: 'CON_DE', label: 'Con đẻ' },
-  { value: 'CON_DAU', label: 'Con dâu' },
-  { value: 'CON_RE', label: 'Con rể' },
-  { value: 'CON_NUOI', label: 'Con nuôi' },
-  { value: 'CON_DO_DAU', label: 'Con đỡ đầu' },
-  { value: 'KHAC', label: 'Khác' },
-];
-
-const SOCIAL_NETWORK_OPTIONS = [
-  { value: 'Zalo', label: 'Zalo' },
-  { value: 'Facebook', label: 'Facebook' },
-  { value: 'Telegram', label: 'Telegram' },
-  { value: 'WhatsApp', label: 'WhatsApp' },
-  { value: 'Viber', label: 'Viber' },
-  { value: 'YouTube', label: 'YouTube' },
-  { value: 'TikTok', label: 'TikTok' },
-  { value: 'Khác', label: 'Khác' },
-];
-
-function buildInitialSocialLinks(profile) {
-  if (Array.isArray(profile?.social_links) && profile.social_links.length > 0) {
-    return profile.social_links.map((item, idx) => ({
-      id: item?.id || `soc-${idx + 1}`,
-      type: item?.type || 'Zalo',
-      value: item?.value || '',
-    }));
-  }
-  const sp =
-    profile?.social_profiles && typeof profile.social_profiles === 'object'
-      ? profile.social_profiles
-      : {};
-  const entries = Object.entries(sp).filter(
-    ([, val]) => val !== undefined && val !== null && String(val).trim() !== ''
-  );
-  if (entries.length > 0) {
-    return entries.map(([k, val], idx) => {
-      const matched = SOCIAL_NETWORK_OPTIONS.find(
-        (opt) => opt.value.toLowerCase() === String(k).toLowerCase()
-      );
-      return {
-        id: `soc-${idx + 1}`,
-        type: matched ? matched.value : k,
-        value: String(val),
-      };
-    });
-  }
-  return [{ id: 'soc-1', type: 'Zalo', value: '' }];
-}
-
-function serializeSocialProfilesObject(links) {
-  const obj = {};
-  (links || []).forEach((item) => {
-    const val = String(item?.value || '').trim();
-    if (!val) return;
-    const key = String(item?.type || 'khac')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '_');
-    obj[key] = obj[key] ? `${obj[key]}, ${val}` : val;
-  });
-  return obj;
-}
-
-const FIELD_TO_CARD_MAP = {
-  full_name: 'basic',
-  temp_full_name: 'basic',
-  alias: 'basic',
-  gender: 'basic',
-  is_alive: 'basic',
-  death_year: 'basic',
-  birth_day: 'basic',
-  birth_month: 'basic',
-  birth_year: 'basic',
-  temp_birth_year: 'basic',
-  birth_place: 'basic',
-  father_name: 'lineage',
-  temp_father_name: 'lineage',
-  mother_name: 'lineage',
-  grandfather_name: 'lineage',
-  grandmother_name: 'lineage',
-  branch_name: 'lineage',
-  generation: 'lineage',
-  temp_relationship: 'lineage',
-  member_role: 'lineage',
-  anchor_discovery_status: 'lineage',
-  suggested_lot_title: 'lineage',
-  source_citation: 'lineage',
-  address: 'residence',
-  social_profiles: 'residence',
-  referrer_name: 'note',
-  referrer_phone: 'note',
-  note: 'note',
-  temp_note: 'note',
+const MODAL_META = {
+  applicant: {
+    title: 'Hồ sơ người xin gia nhập họ',
+    subtitle: 'Phần 1: Thông tin chuẩn · Phần 2: Quê quán, Nơi ở & Mạng xã hội',
+  },
+  father: {
+    title: 'Thông tin Cha',
+    subtitle: 'Khai báo chuẩn SAMF cho Cha',
+  },
+  mother: {
+    title: 'Thông tin Mẹ',
+    subtitle: 'Khai báo chuẩn SAMF cho Mẹ',
+  },
+  grandfather: {
+    title: 'Thông tin Ông',
+    subtitle: 'Khai báo chuẩn SAMF cho Ông',
+  },
+  grandmother: {
+    title: 'Thông tin Bà',
+    subtitle: 'Khai báo chuẩn SAMF cho Bà',
+  },
+  spouse: {
+    title: 'Thông tin Vợ / Chồng',
+    subtitle: 'Khai báo chuẩn SAMF cho Vợ hoặc Chồng',
+  },
 };
 
-/**
- * Xây dựng cấu trúc SP-CORE & SP-EXTENDED chuẩn V2.1 từ state của form RAP.
- */
-function buildTieredStandardProfile(p) {
-  const primaryParentName = String(p.father_name || p.mother_name || '').trim();
-  const anchorStatus =
-    p.anchor_discovery_status === 'UNKNOWN_EP' ? 'UNKNOWN_EP' : 'KNOWN_EP';
+function toNullableInt(val) {
+  if (val === '' || val === null || val === undefined) return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
 
-  const spCore = {
-    full_name: String(p.full_name || '').trim(),
-    gender: p.gender || 'NAM',
-    birth_year:
-      p.birth_year !== '' && p.birth_year != null
-        ? Number(p.birth_year)
-        : null,
-    is_alive: p.is_alive !== false,
-    primary_parent_name: primaryParentName,
-  };
-
-  const spExtended = {
-    alias: String(p.alias || '').trim() || null,
-    birth_day:
-      p.birth_day !== '' && p.birth_day != null ? Number(p.birth_day) : null,
-    birth_month:
-      p.birth_month !== '' && p.birth_month != null
-        ? Number(p.birth_month)
-        : null,
-    death_year:
-      p.is_alive === false && p.death_year !== '' && p.death_year != null
-        ? Number(p.death_year)
-        : null,
-    generation:
-      p.generation !== '' && p.generation != null ? Number(p.generation) : null,
-    branch_name: String(p.branch_name || '').trim() || null,
-    child_type: p.temp_relationship || 'CON_DE',
-    father_name: String(p.father_name || '').trim() || null,
-    mother_name: String(p.mother_name || '').trim() || null,
-    grandfather_name: String(p.grandfather_name || '').trim() || null,
-    grandmother_name: String(p.grandmother_name || '').trim() || null,
-    birth_place: String(p.birth_place || '').trim() || null,
-    current_address: String(p.address || '').trim() || null,
-    social_profiles: p.social_profiles || {},
-    social_links: Array.isArray(p.social_links) ? p.social_links : [],
-    source_citation: String(p.source_citation || '').trim() || null,
-    note: String(p.note || '').trim() || null,
-  };
+function serializeSamfPerson(person) {
+  if (!person) return null;
+  const p = normalizeSamfMember(person);
+  const fullName = String(p.full_name || '').trim();
+  if (!fullName) return null;
 
   return {
-    anchor_discovery_status: anchorStatus,
-    needs_unanchored_grant: anchorStatus === 'UNKNOWN_EP',
-    suggested_lot_title:
-      String(p.suggested_lot_title || '').trim() ||
-      (spCore.full_name ? `Nhánh gia đình ${spCore.full_name}` : ''),
-    source_citation: String(p.source_citation || '').trim(),
-    sp_core: spCore,
-    sp_extended: spExtended,
+    full_name: fullName,
+    alias_name: String(p.alias_name || '').trim() || null,
+    gender: p.gender || 'OTHER',
+    is_alive: p.is_alive !== false,
+    birth_day: toNullableInt(p.birth_day),
+    birth_month: toNullableInt(p.birth_month),
+    birth_year: toNullableInt(p.birth_year),
+    is_birth_lunar: Boolean(p.is_birth_lunar),
+    birth_note: String(p.birth_note || '').trim() || null,
+    death_day: p.is_alive === false ? toNullableInt(p.death_day) : null,
+    death_month: p.is_alive === false ? toNullableInt(p.death_month) : null,
+    death_year: p.is_alive === false ? toNullableInt(p.death_year) : null,
+    is_death_lunar: p.is_alive === false ? p.is_death_lunar !== false : null,
+    death_note:
+      p.is_alive === false ? String(p.death_note || '').trim() || null : null,
+    is_clan: Boolean(p.is_clan),
+    child_type: p.child_type || 'BIOLOGICAL',
+    birth_place: String(p.birth_place || '').trim() || null,
+    birth_place_obj: p.birth_place_obj || null,
+    current_residence: String(p.current_residence || '').trim() || null,
+    current_residence_obj: p.current_residence_obj || null,
+    phone: String(p.phone || '').trim() || null,
+    email: String(p.email || '').trim() || null,
+    social_links: Array.isArray(p.social_links) ? p.social_links : [],
+    social_profiles: p.social_profiles || {},
   };
 }
 
-const RegistrationProfileForm = ({
-  value = {},
-  onChange,
-  onFocusZone,
+function buildInitialState(value) {
+  const v = value && typeof value === 'object' ? value : {};
+  const sp = v.sp_extended && typeof v.sp_extended === 'object' ? v.sp_extended : {};
+
+  return {
+    applicant: normalizeSamfMember(
+      {
+        full_name: v.full_name || '',
+        alias_name: v.alias_name || '',
+        gender: v.gender || 'MALE',
+        is_alive: v.is_alive !== false,
+        birth_day: v.birth_day ?? '',
+        birth_month: v.birth_month ?? '',
+        birth_year: v.birth_year ?? '',
+        is_birth_lunar: Boolean(v.is_birth_lunar),
+        birth_note: v.birth_note || '',
+        death_day: v.death_day ?? '',
+        death_month: v.death_month ?? '',
+        death_year: v.death_year ?? '',
+        is_death_lunar: v.is_death_lunar !== false,
+        death_note: v.death_note || '',
+        is_clan: v.is_clan !== false,
+        child_type: v.child_type || 'BIOLOGICAL',
+        birth_place: v.birth_place || '',
+        birth_place_obj: v.birth_place_obj || null,
+        current_residence: v.current_residence || '',
+        current_residence_obj: v.current_residence_obj || null,
+        phone: v.phone || '',
+        email: v.email || '',
+        social_links: v.social_links || [],
+        social_profiles: v.social_profiles || {},
+      },
+      { gender: 'MALE', is_alive: true, is_clan: true, child_type: 'BIOLOGICAL' }
+    ),
+    father: normalizeSamfMember(
+      sp.father || (v.father_name ? { full_name: v.father_name } : {}),
+      { gender: 'MALE', is_alive: true, is_clan: false, child_type: 'BIOLOGICAL' }
+    ),
+    father_unknown: Boolean(sp.father_unknown),
+    mother: normalizeSamfMember(
+      sp.mother || (v.mother_name ? { full_name: v.mother_name } : {}),
+      { gender: 'FEMALE', is_alive: true, is_clan: false, child_type: 'BIOLOGICAL' }
+    ),
+    mother_unknown: Boolean(sp.mother_unknown),
+    grandfather: normalizeSamfMember(
+      sp.paternal_grandfather || sp.grandfather || {},
+      { gender: 'MALE', is_alive: false, is_clan: false, child_type: 'BIOLOGICAL' }
+    ),
+    grandfather_unknown: Boolean(sp.paternal_grandfather_unknown || sp.grandfather_unknown),
+    grandmother: normalizeSamfMember(
+      sp.paternal_grandmother || sp.grandmother || {},
+      { gender: 'FEMALE', is_alive: false, is_clan: false, child_type: 'BIOLOGICAL' }
+    ),
+    grandmother_unknown: Boolean(sp.paternal_grandmother_unknown || sp.grandmother_unknown),
+    spouse: normalizeSamfMember(sp.spouse || {}, {
+      gender: '',
+      is_alive: true,
+      is_clan: false,
+      child_type: 'BIOLOGICAL',
+    }),
+    spouse_unknown: Boolean(sp.spouse_unknown),
+    anchor_mode: sp.anchor_mode || 'KNOWN_EP',
+    anchor_relation: sp.proposed_anchor_relation || sp.anchor_relation || 'FATHER',
+    anchor_ancestor_note: sp.anchor_ancestor_note || '',
+    branch_name: v.branch_name || sp.branch_name || '',
+    generation: v.generation ?? sp.generation ?? '',
+    member_role: v.member_role || sp.member_role || 'MEMBER',
+    referrer_name: v.referrer_name || sp.referrer_name || '',
+    referrer_relation: v.referrer_relation || sp.referrer_relation || '',
+    referrer_phone: v.referrer_phone || sp.referrer_phone || '',
+    referrer_phone_country: v.referrer_phone_country || sp.referrer_phone_country || 'VN',
+    note: v.note || sp.note || '',
+  };
+}
+
+export default function RegistrationProfileForm({
+  value,
   disabled = false,
   errors = {},
   focusRequest = null,
-}) => {
-  const rootRef = useRef(null);
-  const [expandedCards, setExpandedCards] = useState({
-    basic: true,
-    lineage: true,
-    residence: false,
-    note: true,
+  onFocusZone,
+  onChange,
+}) {
+  const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
+  const [state, setState] = useState(() => {
+    const hasIncomingData = Boolean(String(value?.full_name || '').trim());
+    if (!hasIncomingData) {
+      const saved = loadSavedRpfDraft();
+      if (saved && saved.applicant) {
+        return { ...buildInitialState(value), ...saved };
+      }
+    }
+    return buildInitialState(value);
   });
 
+  const [activeModal, setActiveModal] = useState(null); // 'applicant' | 'father' | 'mother' | 'grandfather' | 'grandmother' | 'spouse'
+  const rootRef = useRef(null);
+
   useEffect(() => {
-    const targetField = focusRequest?.field;
-    if (!targetField) return undefined;
-    const cardKey = FIELD_TO_CARD_MAP[targetField];
-    if (!cardKey) return undefined;
+    if (focusRequest && rootRef.current) {
+      rootRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusRequest]);
 
-    setExpandedCards((prev) => ({
-      ...prev,
-      [cardKey]: true,
-    }));
-
-    const timer = window.setTimeout(() => {
-      const container = rootRef.current || document;
-      const el =
-        container.querySelector(`[data-field-key="${targetField}"]`) ||
-        document.querySelector(`[data-field-key="${targetField}"]`);
-      if (el) {
-        el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-        el.focus?.({ preventScroll: true });
+  useEffect(() => {
+    const hasIncomingData = Boolean(String(value?.full_name || '').trim());
+    if (!hasIncomingData) {
+      const saved = loadSavedRpfDraft();
+      if (saved && String(saved.applicant?.full_name || '').trim()) {
+        setHasRestoredDraft(true);
+        emitChange(state);
       }
-    }, 140);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    return () => window.clearTimeout(timer);
-  }, [focusRequest?.field, focusRequest?.tick]);
-
-  const toggleCard = (key, nextState) => {
-    setExpandedCards((prev) => ({
-      ...prev,
-      [key]: typeof nextState === 'boolean' ? nextState : !prev[key],
-    }));
-  };
-
-  const profile = {
-    full_name: '',
-    alias: '',
-    gender: 'NAM',
-    birth_day: '',
-    birth_month: '',
-    birth_year: '',
-    birth_place: '',
-    is_alive: true,
-    death_year: '',
-    generation: '',
-    member_role: 'THANH_VIEN',
-    branch_name: '',
-    father_name: '',
-    mother_name: '',
-    grandfather_name: '',
-    grandmother_name: '',
-    address: '',
-    note: '',
-    temp_relationship: 'CON_DE',
-    social_profiles: {},
-    social_links: null,
-    proof_documents: [],
-    referrer_name: '',
-    referrer_phone: '',
-    referrer_phone_country: 'VN',
-    anchor_discovery_status: 'KNOWN_EP',
-    needs_unanchored_grant: false,
-    suggested_lot_title: '',
-    source_citation: '',
-    ...(value || {}),
-  };
-
-  const socialLinks = buildInitialSocialLinks(profile);
-  const referrerPhoneCountry = profile.referrer_phone_country || 'VN';
-  const selectedRefCountryMeta =
-    COUNTRY_PHONE_OPTIONS.find((c) => c.code === referrerPhoneCountry) ||
-    COUNTRY_PHONE_OPTIONS[0];
-
-  const emitProfilePatch = (patch) => {
-    onFocusZone?.();
-    if (!onChange) return;
-    const merged = {
-      ...profile,
-      claim_mode: 'NEW_PROFILE_21',
-      claimed_member_id: null,
-      ...patch,
-    };
-    const tiered = buildTieredStandardProfile(merged);
-    onChange({
-      ...merged,
-      ...tiered,
-    });
-  };
-
-  const updateField = (field, fieldVal) => {
-    emitProfilePatch({ [field]: fieldVal });
-  };
-
-  const handleSocialLinkChange = (idx, field, val) => {
-    const nextLinks = socialLinks.map((item, i) =>
-      i === idx ? { ...item, [field]: val } : item
+  /**
+   * [UAT-Bug11/12-QX] Đồng bộ lại state nội bộ khi prop value được khôi phục bất đồng bộ từ API (?draft=...)
+   * - Mục đích: Khi JoinClanForm tải xong dữ liệu bản nháp từ Backend (chứa alias_name,
+   *   birth_place_obj, current_residence_obj, sp_extended...), cập nhật ngay vào
+   *   state hiển thị của RegistrationProfileForm thay vì giữ state trống lúc mount.
+   * - Lý do: RegistrationProfileForm khởi tạo state 1 lần trong useState() trước khi
+   *   API GET /auth/register-draft/:token hoàn tất nên bị mất trắng thông tin mở rộng.
+   * - Cách giải quyết: Theo dõi chữ ký dữ liệu từ prop value; khi có dữ liệu khôi phục
+   *   mới từ bên ngoài và khác với state hiện tại thì gọi setState(buildInitialState(value)).
+   */
+  const lastSyncedValueSigRef = useRef('');
+  useEffect(() => {
+    if (!value || typeof value !== 'object') return;
+    const hasIncomingExtended = Boolean(
+      String(value.full_name || '').trim() ||
+        String(value.alias_name || '').trim() ||
+        String(value.birth_place || '').trim() ||
+        value.birth_place_obj ||
+        String(value.current_residence || '').trim() ||
+        value.current_residence_obj ||
+        (value.sp_extended && Object.keys(value.sp_extended).length > 0)
     );
-    emitProfilePatch({
-      social_links: nextLinks,
-      social_profiles: serializeSocialProfilesObject(nextLinks),
+    if (!hasIncomingExtended) return;
+
+    const incomingSig = JSON.stringify({
+      full_name: value.full_name || '',
+      alias_name: value.alias_name || '',
+      birth_place: value.birth_place || '',
+      birth_place_obj: value.birth_place_obj || null,
+      current_residence: value.current_residence || '',
+      current_residence_obj: value.current_residence_obj || null,
+      sp_extended: value.sp_extended || null,
+    });
+
+    if (incomingSig !== lastSyncedValueSigRef.current) {
+      lastSyncedValueSigRef.current = incomingSig;
+      const _built = buildInitialState(value);
+      console.info('[DRAFT-AUDIT-FE][3-RPF-SYNC]', {
+        incomingAlias: value.alias_name || null,
+        builtApplicantAlias: _built.applicant?.alias_name || null,
+        incomingBirthPlace: value.birth_place || null,
+        builtBirthPlace: _built.applicant?.birth_place || null,
+        builtBirthPlaceObj: _built.applicant?.birth_place_obj || null,
+        incomingResidence: value.current_residence || null,
+        builtResidence: _built.applicant?.current_residence || null,
+        builtResidenceObj: _built.applicant?.current_residence_obj || null,
+      });
+      setState(_built);
+      setHasRestoredDraft(true);
+    }
+  }, [value]);
+
+  useEffect(() => {
+    saveRpfDraft(state);
+  }, [state]);
+
+  const emitChange = (nextState) => {
+    if (!onChange) return;
+    const app = normalizeSamfMember(nextState.applicant);
+
+    const anchorRel = nextState.anchor_relation || 'FATHER';
+    const anchorNameMap = {
+      FATHER: !nextState.father_unknown ? String(nextState.father?.full_name || '').trim() : '',
+      MOTHER: !nextState.mother_unknown ? String(nextState.mother?.full_name || '').trim() : '',
+      GRANDFATHER: !nextState.grandfather_unknown
+        ? String(nextState.grandfather?.full_name || '').trim()
+        : '',
+      GRANDMOTHER: !nextState.grandmother_unknown
+        ? String(nextState.grandmother?.full_name || '').trim()
+        : '',
+      SPOUSE: !nextState.spouse_unknown ? String(nextState.spouse?.full_name || '').trim() : '',
+      ANCESTOR: String(nextState.anchor_ancestor_note || '').trim(),
+    };
+
+    const spExtended = {
+      anchor_mode: nextState.anchor_mode,
+      proposed_anchor_relation:
+        nextState.anchor_mode === 'KNOWN_EP' ? anchorRel : null,
+      proposed_anchor_name:
+        nextState.anchor_mode === 'KNOWN_EP' ? anchorNameMap[anchorRel] || null : null,
+      anchor_ancestor_note:
+        nextState.anchor_mode === 'KNOWN_EP' && anchorRel === 'ANCESTOR'
+          ? String(nextState.anchor_ancestor_note || '').trim() || null
+          : null,
+      generation_of:
+        nextState.anchor_mode === 'KNOWN_EP' ? anchorRel : 'APPLICANT',
+      father_unknown: Boolean(nextState.father_unknown),
+      father: nextState.father_unknown ? null : serializeSamfPerson(nextState.father),
+      mother_unknown: Boolean(nextState.mother_unknown),
+      mother: nextState.mother_unknown ? null : serializeSamfPerson(nextState.mother),
+      paternal_grandfather_unknown: Boolean(nextState.grandfather_unknown),
+      paternal_grandfather: nextState.grandfather_unknown
+        ? null
+        : serializeSamfPerson(nextState.grandfather),
+      paternal_grandmother_unknown: Boolean(nextState.grandmother_unknown),
+      paternal_grandmother: nextState.grandmother_unknown
+        ? null
+        : serializeSamfPerson(nextState.grandmother),
+      spouse_unknown: Boolean(nextState.spouse_unknown),
+      spouse: nextState.spouse_unknown ? null : serializeSamfPerson(nextState.spouse),
+      branch_name: String(nextState.branch_name || '').trim() || null,
+      generation: toNullableInt(nextState.generation),
+      member_role: nextState.member_role || 'MEMBER',
+      referrer_name: String(nextState.referrer_name || '').trim() || null,
+      referrer_relation: String(nextState.referrer_relation || '').trim() || null,
+      referrer_phone: String(nextState.referrer_phone || '').trim() || null,
+      note: String(nextState.note || '').trim() || null,
+    };
+
+    onChange({
+      full_name: String(app.full_name || '').trim(),
+      alias_name: String(app.alias_name || '').trim(),
+      gender: app.gender || 'MALE',
+      is_alive: app.is_alive !== false,
+      birth_day: app.birth_day,
+      birth_month: app.birth_month,
+      birth_year: app.birth_year,
+      is_birth_lunar: Boolean(app.is_birth_lunar),
+      birth_note: String(app.birth_note || '').trim(),
+      death_day: app.is_alive === false ? app.death_day : '',
+      death_month: app.is_alive === false ? app.death_month : '',
+      death_year: app.is_alive === false ? app.death_year : '',
+      is_death_lunar: app.is_alive === false ? app.is_death_lunar !== false : true,
+      death_note: app.is_alive === false ? String(app.death_note || '').trim() : '',
+      is_clan: app.is_clan !== false,
+      child_type: app.child_type || 'BIOLOGICAL',
+      birth_place: String(app.birth_place || '').trim(),
+      birth_place_obj: app.birth_place_obj || null,
+      current_residence: String(app.current_residence || '').trim(),
+      current_residence_obj: app.current_residence_obj || null,
+      phone: String(app.phone || '').trim(),
+      email: String(app.email || '').trim(),
+      social_links: Array.isArray(app.social_links) ? app.social_links : [],
+      social_profiles: app.social_profiles || {},
+      father_name: nextState.father_unknown
+        ? ''
+        : String(nextState.father?.full_name || '').trim(),
+      mother_name: nextState.mother_unknown
+        ? ''
+        : String(nextState.mother?.full_name || '').trim(),
+      branch_name: String(nextState.branch_name || '').trim(),
+      generation: nextState.generation,
+      member_role: nextState.member_role || 'MEMBER',
+      temp_relationship: app.child_type || 'BIOLOGICAL',
+      referrer_name: String(nextState.referrer_name || '').trim(),
+      referrer_relation: String(nextState.referrer_relation || '').trim(),
+      referrer_phone: String(nextState.referrer_phone || '').trim(),
+      referrer_phone_country: nextState.referrer_phone_country || 'VN',
+      note: String(nextState.note || '').trim(),
+      sp_extended: spExtended,
     });
   };
 
-  const handleAddSocialLink = () => {
-    const usedTypes = new Set(socialLinks.map((s) => s.type));
-    const nextSuggested =
-      SOCIAL_NETWORK_OPTIONS.find((opt) => !usedTypes.has(opt.value))?.value ||
-      'Zalo';
-    const nextLinks = [
-      ...socialLinks,
-      {
-        id: `soc-${Date.now()}-${socialLinks.length + 1}`,
-        type: nextSuggested,
-        value: '',
-      },
-    ];
-    emitProfilePatch({
-      social_links: nextLinks,
-      social_profiles: serializeSocialProfilesObject(nextLinks),
+  const updateState = (updater) => {
+    setState((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+      emitChange(next);
+      return next;
     });
   };
 
-  const handleRemoveSocialLink = (idx) => {
-    const filtered = socialLinks.filter((_, i) => i !== idx);
-    const nextLinks =
-      filtered.length > 0
-        ? filtered
-        : [{ id: 'soc-1', type: 'Zalo', value: '' }];
-    emitProfilePatch({
-      social_links: nextLinks,
-      social_profiles: serializeSocialProfilesObject(nextLinks),
-    });
+  const openSamfModal = (roleKey) => {
+    onFocusZone?.();
+    setActiveModal(roleKey);
   };
 
-  const labelClass = 'block text-base font-normal text-slate-600 mb-1.5';
+  const handleModalConfirm = (confirmedMember) => {
+    if (!activeModal) return;
+    const saved = normalizeSamfMember(confirmedMember);
+    updateState((prev) => ({
+      ...prev,
+      [activeModal]: saved,
+      ...(activeModal !== 'applicant' ? { [`${activeModal}_unknown`]: false } : {}),
+    }));
+    setActiveModal(null);
+  };
+
+  const applicantComplete = Boolean(
+    String(state.applicant?.full_name || '').trim() && state.applicant?.gender
+  );
+  const hasValidAnchor =
+    state.anchor_mode === 'UNKNOWN_EP' ||
+    (state.anchor_mode === 'KNOWN_EP' && Boolean(state.anchor_relation));
+  const genealogyComplete = Boolean(
+    (state.father_unknown || String(state.father?.full_name || '').trim()) &&
+      hasValidAnchor
+  );
+  const referrerComplete = Boolean(
+    String(state.referrer_name || '').trim() &&
+      String(state.referrer_phone || '').trim().replace(/\D/g, '').length >= 9
+  );
+
+  const applicantErrorText = [errors.full_name, errors.gender, errors.birth_year]
+    .filter(Boolean)
+    .join(' · ');
+
+  const anchorCandidates = useMemo(
+    () =>
+      [
+        {
+          value: 'FATHER',
+          roleLabel: 'Cha',
+          isUnknown: Boolean(state.father_unknown),
+          personName: !state.father_unknown ? String(state.father?.full_name || '').trim() : '',
+        },
+        {
+          value: 'MOTHER',
+          roleLabel: 'Mẹ',
+          isUnknown: Boolean(state.mother_unknown),
+          personName: !state.mother_unknown ? String(state.mother?.full_name || '').trim() : '',
+        },
+        {
+          value: 'GRANDFATHER',
+          roleLabel: 'Ông',
+          isUnknown: Boolean(state.grandfather_unknown),
+          personName: !state.grandfather_unknown
+            ? String(state.grandfather?.full_name || '').trim()
+            : '',
+        },
+        {
+          value: 'GRANDMOTHER',
+          roleLabel: 'Bà',
+          isUnknown: Boolean(state.grandmother_unknown),
+          personName: !state.grandmother_unknown
+            ? String(state.grandmother?.full_name || '').trim()
+            : '',
+        },
+        {
+          value: 'SPOUSE',
+          roleLabel: 'Vợ / Chồng',
+          isUnknown: Boolean(state.spouse_unknown),
+          personName: !state.spouse_unknown ? String(state.spouse?.full_name || '').trim() : '',
+        },
+        {
+          value: 'ANCESTOR',
+          roleLabel: 'Tổ tiên đời xa hơn (Cụ / Kỵ...)',
+          isUnknown: false,
+          personName: String(state.anchor_ancestor_note || '').trim(),
+          alwaysAvailable: true,
+        },
+      ].filter((item) => item.alwaysAvailable || (!item.isUnknown && Boolean(item.personName))),
+    [
+      state.father_unknown,
+      state.father?.full_name,
+      state.mother_unknown,
+      state.mother?.full_name,
+      state.grandfather_unknown,
+      state.grandfather?.full_name,
+      state.grandmother_unknown,
+      state.grandmother?.full_name,
+      state.spouse_unknown,
+      state.spouse?.full_name,
+      state.anchor_ancestor_note,
+    ]
+  );
+
+  useEffect(() => {
+    if (state.anchor_mode !== 'KNOWN_EP') return;
+    const validValues = anchorCandidates.map((c) => c.value);
+    if (validValues.length > 0 && !validValues.includes(state.anchor_relation)) {
+      updateState({ anchor_relation: validValues[0] });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.anchor_mode, anchorCandidates]);
+
+  const generationLabel = useMemo(() => {
+    if (state.anchor_mode !== 'KNOWN_EP') {
+      return 'Đời thứ mấy của người xin gia nhập';
+    }
+    const rel = state.anchor_relation || 'FATHER';
+    const picked = anchorCandidates.find((c) => c.value === rel);
+    if (!picked) return 'Đời thứ mấy trên Cây Chính';
+    if (rel === 'ANCESTOR') {
+      return picked.personName
+        ? `Đời thứ mấy của vị tổ điểm nối (${picked.personName}) trên Cây Chính`
+        : 'Đời thứ mấy của vị tổ điểm nối trên Cây Chính';
+    }
+    return picked.personName
+      ? `Đời thứ mấy của ${picked.roleLabel} (${picked.personName}) trên Cây Chính`
+      : `Đời thứ mấy của ${picked.roleLabel} trên Cây Chính`;
+  }, [state.anchor_mode, state.anchor_relation, anchorCandidates]);
+
   const inputClass =
-    'min-h-[48px] h-12 w-full rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-500';
-  const textareaClass =
-    'min-h-[76px] w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-base font-bold leading-relaxed text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-500';
-
-  const isCard1Complete = Boolean(String(profile.full_name || '').trim());
-  const isCard2Complete = Boolean(String(profile.father_name || '').trim());
-  const hasAnySocial = socialLinks.some((s) => String(s.value || '').trim() !== '');
-  const isCard3Complete = Boolean(
-    String(profile.address || '').trim() || hasAnySocial
-  );
-
-  const rawRefName = String(profile.referrer_name || '').trim();
-  const rawRefPhone = String(profile.referrer_phone || '').trim();
-  const refPhoneValid = rawRefPhone
-    ? validatePhoneWithCountry(rawRefPhone, referrerPhoneCountry).valid
-    : false;
-  const isCard4Complete = Boolean(
-    rawRefName && refPhoneValid && String(profile.note || '').trim().length > 10
-  );
-
-  const isUnknownAnchor = profile.anchor_discovery_status === 'UNKNOWN_EP';
+    'w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200 disabled:bg-slate-100';
+  const labelClass = 'block text-base font-bold text-slate-900 mb-1.5';
 
   return (
     <div ref={rootRef} className="space-y-4">
-      {/* Chú giải quy ước biểu tượng & Phân tầng SP-CORE / SP-EXTENDED (V2.1) */}
-      <div
-        role="note"
-        className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-700"
-      >
-        <div className="flex flex-wrap items-center gap-4">
-          <span className="inline-flex items-center gap-1.5 font-normal">
-            <CheckCircle2 size={20} strokeWidth={2.5} className="text-emerald-700 shrink-0" />
-            <span>Đã hoàn chỉnh</span>
+      {/* Thanh trạng thái hoàn thiện hồ sơ & Khôi phục nháp tự động (Q4 Safety) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 text-emerald-700">
+            <span>●</span> Đã hoàn chỉnh
           </span>
-          <span className="inline-flex items-center gap-1.5 font-normal">
-            <CircleDashed size={20} strokeWidth={2.2} className="text-amber-600 shrink-0" />
-            <span>Chưa hoàn chỉnh</span>
+          <span className="inline-flex items-center gap-1.5 text-amber-600">
+            <span>○</span> Chưa hoàn chỉnh
           </span>
+          {hasRestoredDraft && (
+            <span className="rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-extrabold text-sky-900">
+              Đã khôi phục bản nháp tự động
+            </span>
+          )}
         </div>
-        <p className="text-sm font-normal text-slate-600">
-          Bác chỉ cần điền <strong>5 thông tin cốt lõi (SP-CORE)</strong> có dấu{' '}
-          <span className="font-bold text-rose-600">*</span>; các thông tin mở rộng (SP-EXTENDED) có thể bổ sung sau khi lập cây gia phả.
-        </p>
+
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            clearRpfDraftStorage();
+            setHasRestoredDraft(false);
+            const fresh = buildInitialState({});
+            setState(fresh);
+            emitChange(fresh);
+          }}
+          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300"
+        >
+          Xóa nháp làm lại
+        </button>
       </div>
 
-      {/* =====================================================================
-          CARD 1: 1. Thông tin nhân thân (SP-CORE & SP-EXTENDED)
-         ===================================================================== */}
+      {/* ===================================================================== */}
+      {/* MỤC 1: HỒ SƠ NGƯỜI XIN GIA NHẬP HỌ (CHUẨN SAMF 2 CỘT + MODAL)         */}
+      {/* ===================================================================== */}
       <CollapsibleDetailCard
-        title="1. Thông tin nhân thân (SP-CORE)"
-        statusLabel={isCard1Complete ? 'Đã hoàn chỉnh' : 'Chưa hoàn chỉnh'}
-        statusVariant={isCard1Complete ? 'complete' : 'pending'}
-        voiceText="Mục 1: Thông tin nhân thân cốt lõi. Bác nhập họ và tên khai sinh, chọn giới tính, tình trạng sống chết, năm sinh. Tên tự và quê quán có thể điền thêm nếu nhớ."
-        expanded={expandedCards.basic}
-        onToggle={(next) => toggleCard('basic', next)}
-        disabled={disabled}
+        title="1. Hồ sơ người xin gia nhập họ"
+        statusLabel={applicantComplete ? 'Hoàn chỉnh' : 'Chưa hoàn chỉnh'}
+        statusVariant={applicantComplete ? 'complete' : 'pending'}
+        defaultExpanded={true}
+        voiceText="Mục 1: Hồ sơ người xin gia nhập họ. Bác bấm nút Nhập hoặc Sửa thông tin để khai báo họ tên, ngày sinh âm dương lịch, huyết thống và nơi ở."
       >
-        <div className="space-y-3.5">
-          <div>
-            <label className={labelClass}>
-              Họ và tên khai sinh <span className="font-bold text-rose-600">*</span>
-            </label>
-            <input
-              type="text"
-              disabled={disabled}
-              value={profile.full_name || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('full_name', e.target.value)}
-              data-field-key="full_name"
-              placeholder="Ví dụ: Nguyễn Văn An"
-              className={inputClass}
-            />
-            {errors.full_name && (
-              <p className="mt-1 text-base font-bold text-rose-600">
-                {errors.full_name}
-              </p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={labelClass}>
-                Giới tính <span className="font-bold text-rose-600">*</span>
-              </label>
-              <select
-                disabled={disabled}
-                value={profile.gender || 'NAM'}
-                onFocus={() => onFocusZone?.()}
-                onChange={(e) => updateField('gender', e.target.value)}
-                className={inputClass}
-              >
-                {GENDER_OPTIONS.map((g) => (
-                  <option key={g.value} value={g.value}>
-                    {g.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className={labelClass}>
-                Sống/Chết <span className="font-bold text-rose-600">*</span>
-              </label>
-              <select
-                disabled={disabled}
-                value={profile.is_alive === false ? 'false' : 'true'}
-                onFocus={() => onFocusZone?.()}
-                onChange={(e) =>
-                  updateField('is_alive', e.target.value === 'true')
-                }
-                className={inputClass}
-              >
-                <option value="true">Còn sống</option>
-                <option value="false">Đã mất</option>
-              </select>
-            </div>
-          </div>
-
-          {profile.is_alive === false && (
-            <div>
-              <label className={labelClass}>Năm mất (nếu khai hộ thân nhân đã mất)</label>
-              <input
-                type="number"
-                min={1800}
-                max={new Date().getFullYear()}
-                disabled={disabled}
-                value={profile.death_year ?? ''}
-                onFocus={() => onFocusZone?.()}
-                onChange={(e) => updateField('death_year', e.target.value)}
-                placeholder="Ví dụ: 2020"
-                className={inputClass}
-              />
-            </div>
-          )}
-
-          <div>
-            <label className={labelClass}>
-              Ngày / Tháng / Năm sinh <span className="text-slate-500">(Năm sinh cốt lõi)</span>
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="number"
-                min={1}
-                max={31}
-                disabled={disabled}
-                value={profile.birth_day ?? ''}
-                onFocus={() => onFocusZone?.()}
-                onChange={(e) => updateField('birth_day', e.target.value)}
-                placeholder="Ngày"
-                className={inputClass}
-              />
-              <input
-                type="number"
-                min={1}
-                max={12}
-                disabled={disabled}
-                value={profile.birth_month ?? ''}
-                onFocus={() => onFocusZone?.()}
-                onChange={(e) => updateField('birth_month', e.target.value)}
-                placeholder="Tháng"
-                className={inputClass}
-              />
-              <input
-                type="number"
-                min={1800}
-                max={new Date().getFullYear()}
-                disabled={disabled}
-                value={profile.birth_year ?? ''}
-                onFocus={() => onFocusZone?.()}
-                onChange={(e) => updateField('birth_year', e.target.value)}
-                data-field-key="birth_year"
-                placeholder="Năm sinh"
-                className={inputClass}
-              />
-            </div>
-            {errors.birth_year && (
-              <p className="mt-1 text-base font-bold text-rose-600">
-                {errors.birth_year}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label className={labelClass}>
-              Tên tự / Tên hiệu / Tên thường gọi <span className="text-slate-500">(Mở rộng)</span>
-            </label>
-            <input
-              type="text"
-              disabled={disabled}
-              value={profile.alias || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('alias', e.target.value)}
-              data-field-key="alias"
-              placeholder="Nhập tên tự, tên hiệu hoặc tên thường gọi ở quê (nếu có)"
-              className={inputClass}
-            />
-          </div>
-
-          <div>
-            <label className={labelClass}>
-              Nơi sinh / Nguyên quán <span className="text-slate-500">(Mở rộng)</span>
-            </label>
-            <textarea
-              rows={2}
-              disabled={disabled}
-              value={profile.birth_place || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('birth_place', e.target.value)}
-              data-field-key="birth_place"
-              placeholder="Thôn/Xóm, Xã/Phường, Huyện/Quận, Tỉnh/Thành phố"
-              className={`${textareaClass} resize-y`}
-            />
-          </div>
-        </div>
+        <MemberSamfSummaryBox
+          title="Thông tin cá nhân chuẩn SAMF"
+          required={true}
+          actionLabel={
+            applicantComplete
+              ? 'Sửa hồ sơ người xin gia nhập'
+              : 'Nhập hồ sơ người xin gia nhập'
+          }
+          rows={buildSamfSummaryRows(state.applicant)}
+          onOpen={() => openSamfModal('applicant')}
+          disabled={disabled}
+          errorText={applicantErrorText}
+          fieldKey="applicant_samf"
+        />
       </CollapsibleDetailCard>
 
-      {/* =====================================================================
-          CARD 2: 2. Vị trí phả hệ, Tiền nhân & Điểm neo BUAD (V2.1)
-         ===================================================================== */}
+      {/* ===================================================================== */}
+      {/* MỤC 2: TIỀN NHÂN & VỊ TRÍ TRÊN PHẢ HỆ (UAT-IMP10 + UAT-IMP11)         */}
+      {/* ===================================================================== */}
       <CollapsibleDetailCard
-        title="2. Vị trí phả hệ, Tiền nhân & Điểm neo"
-        statusLabel={isCard2Complete ? 'Đã hoàn chỉnh' : 'Chưa hoàn chỉnh'}
-        statusVariant={isCard2Complete ? 'complete' : 'pending'}
-        voiceText="Mục 2: Vị trí phả hệ và Dò tìm điểm neo. Bác nhập họ tên Cha bắt buộc, cùng tên Mẹ, Ông Bà nội, và chọn xem nhánh của bác đã rõ điểm nối trên cây họ hay chưa."
-        expanded={expandedCards.lineage}
-        onToggle={(next) => toggleCard('lineage', next)}
-        disabled={disabled}
+        title="2. Tiền nhân & Vị trí trên phả hệ"
+        statusLabel={genealogyComplete ? 'Hoàn chỉnh' : 'Chưa hoàn chỉnh'}
+        statusVariant={genealogyComplete ? 'complete' : 'pending'}
+        defaultExpanded={true}
+        voiceText="Mục 2: Tiền nhân và Vị trí trên phả hệ. Bác khai báo thông tin Cha, Mẹ, Ông, Bà hoặc Vợ Chồng, sau đó chọn một điểm nối trực tiếp vào cây gia phả."
       >
-        <div className="space-y-3.5">
-          <div>
-            <label className={labelClass}>
-              Họ và tên Cha <span className="font-bold text-rose-600">*</span>
-            </label>
-            <input
-              type="text"
+        <div className="space-y-4">
+          {/* 5 khung tóm tắt SAMF dùng trực tiếp MemberSamfSummaryBox */}
+          <div className="space-y-3">
+            <MemberSamfSummaryBox
+              title="Cha"
+              required={true}
+              rows={buildSamfSummaryRows(state.father)}
+              onOpen={() => openSamfModal('father')}
               disabled={disabled}
-              value={profile.father_name || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('father_name', e.target.value)}
-              data-field-key="father_name"
-              placeholder="Nhập họ tên đầy đủ của Cha"
-              className={inputClass}
+              errorText={errors.father_name || ''}
+              fieldKey="father_samf"
+              allowUnknown={true}
+              isUnknown={Boolean(state.father_unknown)}
+              onToggleUnknown={(val) => updateState({ father_unknown: val })}
             />
-            {errors.father_name && (
-              <p className="mt-1 text-base font-bold text-rose-600">
-                {errors.father_name}
-              </p>
-            )}
+
+            <MemberSamfSummaryBox
+              title="Mẹ"
+              required={false}
+              rows={buildSamfSummaryRows(state.mother)}
+              onOpen={() => openSamfModal('mother')}
+              disabled={disabled}
+              fieldKey="mother_samf"
+              allowUnknown={true}
+              isUnknown={Boolean(state.mother_unknown)}
+              onToggleUnknown={(val) => updateState({ mother_unknown: val })}
+            />
+
+            <MemberSamfSummaryBox
+              title="Ông"
+              required={false}
+              rows={buildSamfSummaryRows(state.grandfather)}
+              onOpen={() => openSamfModal('grandfather')}
+              disabled={disabled}
+              fieldKey="grandfather_samf"
+              allowUnknown={true}
+              isUnknown={Boolean(state.grandfather_unknown)}
+              onToggleUnknown={(val) =>
+                updateState({ grandfather_unknown: val })
+              }
+            />
+
+            <MemberSamfSummaryBox
+              title="Bà"
+              required={false}
+              rows={buildSamfSummaryRows(state.grandmother)}
+              onOpen={() => openSamfModal('grandmother')}
+              disabled={disabled}
+              fieldKey="grandmother_samf"
+              allowUnknown={true}
+              isUnknown={Boolean(state.grandmother_unknown)}
+              onToggleUnknown={(val) =>
+                updateState({ grandmother_unknown: val })
+              }
+            />
+
+            <MemberSamfSummaryBox
+              title="Vợ / Chồng"
+              required={false}
+              rows={buildSamfSummaryRows(state.spouse)}
+              onOpen={() => openSamfModal('spouse')}
+              disabled={disabled}
+              fieldKey="spouse_samf"
+              allowUnknown={true}
+              isUnknown={Boolean(state.spouse_unknown)}
+              onToggleUnknown={(val) => updateState({ spouse_unknown: val })}
+            />
           </div>
 
-          <div>
-            <label className={labelClass}>Họ và tên Mẹ</label>
-            <input
-              type="text"
-              disabled={disabled}
-              value={profile.mother_name || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('mother_name', e.target.value)}
-              placeholder="Nhập họ tên đầy đủ của Mẹ"
-              className={inputClass}
-            />
-          </div>
-
-          {/* [UNIFIED-E2E-V2.1] Dò tìm điểm neo BUAD (KNOWN_EP vs UNKNOWN_EP) */}
-          <div className="space-y-3 rounded-xl border-2 border-indigo-200 bg-indigo-50/60 p-3.5">
+          {/* Khối xác định điểm nối duy nhất trên Cây Gia Phả */}
+          <div className="space-y-3 rounded-2xl border-2 border-indigo-200 bg-indigo-50/40 p-4">
             <div className="flex items-center gap-2">
-              <GitBranch size={18} className="text-indigo-700 shrink-0" />
-              <p className="text-base font-bold text-indigo-950">
+              <span className="text-base font-extrabold text-indigo-950">
                 Xác định điểm nối trên Cây Gia Phả
-              </p>
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-2">
-              <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-white p-3 cursor-pointer">
+            <div className="space-y-2">
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 transition ${
+                  state.anchor_mode === 'KNOWN_EP'
+                    ? 'border-indigo-600 bg-white shadow-sm'
+                    : 'border-slate-200 bg-white/70 hover:border-indigo-300'
+                }`}
+              >
                 <input
                   type="radio"
-                  name="anchor_discovery_status"
+                  name="rpf_anchor_mode"
                   disabled={disabled}
-                  checked={!isUnknownAnchor}
-                  onChange={() =>
-                    emitProfilePatch({
-                      anchor_discovery_status: 'KNOWN_EP',
-                      needs_unanchored_grant: false,
-                    })
-                  }
-                  className="mt-1 h-4 w-4 shrink-0 text-emerald-600"
+                  checked={state.anchor_mode === 'KNOWN_EP'}
+                  onChange={() => updateState({ anchor_mode: 'KNOWN_EP' })}
+                  className="mt-1 h-4 w-4 text-indigo-600"
                 />
-                <span className="text-base font-semibold text-slate-900">
-                  Đã biết rõ Cha/Mẹ hoặc Ông/Bà trên Sổ Họ để nối trực tiếp
+                <span className="text-sm font-bold text-slate-900">
+                  Đã biết rõ điểm nối trên Cây Chính
                 </span>
               </label>
 
-              <label className="flex items-start gap-2.5 rounded-xl border border-indigo-200 bg-white p-3 cursor-pointer">
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 transition ${
+                  state.anchor_mode === 'UNKNOWN_EP'
+                    ? 'border-amber-600 bg-amber-50 shadow-sm'
+                    : 'border-slate-200 bg-white/70 hover:border-amber-300'
+                }`}
+              >
                 <input
                   type="radio"
-                  name="anchor_discovery_status"
+                  name="rpf_anchor_mode"
                   disabled={disabled}
-                  checked={isUnknownAnchor}
-                  onChange={() =>
-                    emitProfilePatch({
-                      anchor_discovery_status: 'UNKNOWN_EP',
-                      needs_unanchored_grant: true,
-                    })
-                  }
-                  className="mt-1 h-4 w-4 shrink-0 text-indigo-600"
+                  checked={state.anchor_mode === 'UNKNOWN_EP'}
+                  onChange={() => updateState({ anchor_mode: 'UNKNOWN_EP' })}
+                  className="mt-1 h-4 w-4 text-amber-600"
                 />
-                <span className="text-base font-semibold text-slate-900">
-                  Chưa rõ điểm nối trên Cây Chính (Nhánh thất lạc / khuyết đời trung gian — cần mở khung 5 đời dựng trước)
+                <span className="text-sm font-bold text-slate-900">
+                  Chưa rõ điểm nối trên Cây Chính{' '}
+                  <span className="font-normal text-slate-600">
+                    (Nhánh thất lạc / khuyết đời trung gian — mở khung 5 đời dựng trước)
+                  </span>
                 </span>
               </label>
             </div>
 
-            {isUnknownAnchor && (
-              <div className="space-y-3 pt-1">
-                <div>
-                  <label className={labelClass}>
-                    Tên gợi nhớ nhánh gia đình dự kiến
-                  </label>
-                  <input
-                    type="text"
-                    disabled={disabled}
-                    value={profile.suggested_lot_title || ''}
-                    onFocus={() => onFocusZone?.()}
-                    onChange={(e) =>
-                      updateField('suggested_lot_title', e.target.value)
-                    }
-                    data-field-key="suggested_lot_title"
-                    placeholder="Ví dụ: Nhánh cụ Nguyễn Văn Tổ (Chi 2)"
-                    className={inputClass}
-                  />
+            {state.anchor_mode === 'KNOWN_EP' && (
+              <div className="space-y-2.5 rounded-xl border border-indigo-200 bg-white p-3">
+                <label className="block text-sm font-extrabold text-indigo-950">
+                  Chọn 1 điểm nối trực tiếp vào Sổ Họ:
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {anchorCandidates.map((cand) => {
+                    const active = (state.anchor_relation || 'FATHER') === cand.value;
+                    const displayTitle =
+                      cand.value === 'ANCESTOR'
+                        ? cand.roleLabel
+                        : `${cand.roleLabel}: ${cand.personName}`;
+                    return (
+                      <button
+                        key={cand.value}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => updateState({ anchor_relation: cand.value })}
+                        className={`min-h-[44px] rounded-xl border-2 px-3 py-2 text-left text-sm font-bold transition ${
+                          active
+                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                            : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-indigo-400'
+                        }`}
+                      >
+                        {displayTitle}
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <div>
-                  <label className={labelClass}>
-                    Nguồn sử liệu / Gia phả gốc đối chiếu
-                  </label>
+                {(state.anchor_relation || 'FATHER') === 'ANCESTOR' && (
                   <input
                     type="text"
                     disabled={disabled}
-                    value={profile.source_citation || ''}
-                    onFocus={() => onFocusZone?.()}
+                    value={state.anchor_ancestor_note || ''}
                     onChange={(e) =>
-                      updateField('source_citation', e.target.value)
+                      updateState({ anchor_ancestor_note: e.target.value })
                     }
-                    data-field-key="source_citation"
-                    placeholder="Ví dụ: Gia phả chép tay chi Giáp năm 1998, bia mộ..."
+                    placeholder="Nhập họ tên / húy hiệu vị tổ điểm nối (nếu nhớ)..."
                     className={inputClass}
                   />
-                </div>
+                )}
               </div>
             )}
           </div>
 
+          {/* Tên Chi / Phái / Nhánh */}
           <div>
             <label className={labelClass}>
-              Họ và tên Ông nội <span className="text-slate-500">(Mở rộng)</span>
+              Tên Chi / Phái / Nhánh{' '}
+              <span className="text-slate-500">(Mở rộng)</span>
             </label>
             <input
               type="text"
               disabled={disabled}
-              value={profile.grandfather_name || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('grandfather_name', e.target.value)}
-              placeholder="Nhập họ tên Ông nội"
-              className={inputClass}
-            />
-          </div>
-
-          <div>
-            <label className={labelClass}>
-              Họ và tên Bà nội <span className="text-slate-500">(Mở rộng)</span>
-            </label>
-            <input
-              type="text"
-              disabled={disabled}
-              value={profile.grandmother_name || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('grandmother_name', e.target.value)}
-              placeholder="Nhập họ tên Bà nội"
-              className={inputClass}
-            />
-          </div>
-
-          <div>
-            <label className={labelClass}>
-              Tên Chi / Phái / Nhánh <span className="text-slate-500">(Mở rộng)</span>
-            </label>
-            <input
-              type="text"
-              disabled={disabled}
-              value={profile.branch_name || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('branch_name', e.target.value)}
+              value={state.branch_name || ''}
+              onChange={(e) => updateState({ branch_name: e.target.value })}
               placeholder="Ví dụ: Chi 2 - Phái Giáp"
               className={inputClass}
             />
           </div>
 
+          {/* Đời thứ mấy gắn ngữ cảnh người được nối */}
           <div>
             <label className={labelClass}>
-              Đời thứ mấy trong họ <span className="text-slate-500">(Mở rộng)</span>
+              {generationLabel}{' '}
+              <span className="text-slate-500">(Mở rộng)</span>
             </label>
             <input
               type="number"
               min={1}
-              max={30}
+              max={100}
               disabled={disabled}
-              value={profile.generation ?? ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('generation', e.target.value)}
+              value={state.generation ?? ''}
+              onChange={(e) => updateState({ generation: e.target.value })}
               placeholder="Ví dụ: 8"
               className={inputClass}
             />
           </div>
 
-          <div>
-            <label className={labelClass}>Quan hệ với dòng họ</label>
-            <select
-              disabled={disabled}
-              value={profile.temp_relationship || 'CON_DE'}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('temp_relationship', e.target.value)}
-              className={inputClass}
-            >
-              {RELATIONSHIP_OPTIONS.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
+          {/* Vai vế / Chức trách trong họ */}
           <div>
             <label className={labelClass}>Vai vế / Chức trách trong họ</label>
             <select
               disabled={disabled}
-              value={profile.member_role || 'THANH_VIEN'}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('member_role', e.target.value)}
+              value={state.member_role || 'MEMBER'}
+              onChange={(e) => updateState({ member_role: e.target.value })}
               className={inputClass}
             >
-              {MEMBER_ROLE_OPTIONS.map((mr) => (
-                <option key={mr.value} value={mr.value}>
-                  {mr.label}
+              {MEMBER_ROLE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -817,217 +834,92 @@ const RegistrationProfileForm = ({
         </div>
       </CollapsibleDetailCard>
 
-      {/* =====================================================================
-          CARD 3: 3. Địa chỉ cư trú & Mạng xã hội (SP-EXTENDED - Tùy chọn ở RAP)
-         ===================================================================== */}
+      {/* ===================================================================== */}
+      {/* MỤC 3: NGƯỜI GIỚI THIỆU & GHI CHÚ XÁC MINH                            */}
+      {/* ===================================================================== */}
       <CollapsibleDetailCard
-        title="3. Địa chỉ cư trú & Mạng xã hội (Tùy chọn)"
-        statusLabel={isCard3Complete ? 'Đã hoàn chỉnh' : 'Tùy chọn mở rộng'}
-        statusVariant={isCard3Complete ? 'complete' : 'default'}
-        voiceText="Mục 3: Địa chỉ cư trú và Mạng xã hội mở rộng. Bác có thể điền ngay hoặc bổ sung sau khi vào dòng họ."
-        expanded={expandedCards.residence}
-        onToggle={(next) => toggleCard('residence', next)}
-        disabled={disabled}
+        title="3. Người giới thiệu & Ghi chú xác minh"
+        statusLabel={referrerComplete ? 'Hoàn chỉnh' : 'Chưa hoàn chỉnh'}
+        statusVariant={referrerComplete ? 'complete' : 'pending'}
+        defaultExpanded={true}
       >
-        <div className="space-y-4">
+        <div className="space-y-3">
           <div>
-            <label className={labelClass}>Địa chỉ cư trú hiện tại</label>
-            <textarea
-              rows={2}
+            <label className={labelClass}>Họ và tên người giới thiệu <span className="text-rose-600">*</span></label>
+            <input
+              type="text"
               disabled={disabled}
-              value={profile.address || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('address', e.target.value)}
-              data-field-key="address"
-              placeholder="Số nhà, đường/xóm, xã/phường, quận/huyện, tỉnh/thành phố"
-              className={`${textareaClass} resize-y`}
+              value={state.referrer_name || ''}
+              onChange={(e) => updateState({ referrer_name: e.target.value })}
+              placeholder="Ví dụ: Ông Nguyễn Văn B (Trưởng chi 2)"
+              className={inputClass}
             />
           </div>
 
-          <div className="space-y-2.5">
-            <label className={labelClass}>Mạng xã hội liên hệ</label>
-
-            <div className="space-y-2.5">
-              {socialLinks.map((item, idx) => (
-                <div
-                  key={item.id || idx}
-                  className="flex items-center gap-2"
-                >
-                  <select
-                    aria-label={`Loại mạng xã hội dòng ${idx + 1}`}
-                    disabled={disabled}
-                    value={item.type || 'Zalo'}
-                    onFocus={() => onFocusZone?.()}
-                    onChange={(e) =>
-                      handleSocialLinkChange(idx, 'type', e.target.value)
-                    }
-                    className="min-h-[48px] h-12 w-[132px] sm:w-[152px] shrink-0 rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
-                  >
-                    {SOCIAL_NETWORK_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <input
-                    type="text"
-                    aria-label={`Tài khoản mạng xã hội dòng ${idx + 1}`}
-                    disabled={disabled}
-                    value={item.value || ''}
-                    onFocus={() => onFocusZone?.()}
-                    onChange={(e) =>
-                      handleSocialLinkChange(idx, 'value', e.target.value)
-                    }
-                    placeholder={`Nhập số hoặc tên ${item.type || 'Zalo'}...`}
-                    className={`${inputClass} flex-1 min-w-0`}
-                  />
-
-                  {socialLinks.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => handleRemoveSocialLink(idx)}
-                      aria-label={`Xóa dòng mạng xã hội ${idx + 1}`}
-                      title="Xóa dòng này"
-                      className="min-h-[48px] h-12 w-12 shrink-0 inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-                    >
-                      <Trash2 size={18} />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={handleAddSocialLink}
-              className="min-h-[48px] h-12 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 text-base font-bold text-slate-800 whitespace-nowrap transition hover:bg-slate-100 disabled:opacity-50"
-            >
-              <Plus size={18} />
-              <span>Thêm mạng xã hội</span>
-            </button>
-          </div>
-        </div>
-      </CollapsibleDetailCard>
-
-      {/* =====================================================================
-          CARD 4: 4. Lời nhắn & Minh chứng
-         ===================================================================== */}
-      <CollapsibleDetailCard
-        title="4. Lời nhắn & Minh chứng"
-        statusLabel={isCard4Complete ? 'Đã hoàn chỉnh' : 'Chưa hoàn chỉnh'}
-        statusVariant={isCard4Complete ? 'complete' : 'pending'}
-        voiceText="Mục 4: Lời nhắn và Minh chứng. Bác bắt buộc nhập họ và tên cùng số điện thoại của người giới thiệu trong họ, sau đó ghi lời nhắn gửi Ban Quản trị xác minh."
-        expanded={expandedCards.note}
-        onToggle={(next) => toggleCard('note', next)}
-        disabled={disabled}
-      >
-        <div className="space-y-4">
-          <div className="space-y-3.5 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
-            <p className="text-base font-bold text-amber-950">
-              Người giới thiệu trong họ{' '}
-              <span className="font-bold text-rose-600">*</span>
-            </p>
-
+          <div className="space-y-3">
             <div>
-              <label className={labelClass}>
-                Họ và tên người giới thiệu{' '}
-                <span className="font-bold text-rose-600">*</span>
-              </label>
+              <label className={labelClass}>Quan hệ với người giới thiệu</label>
               <input
                 type="text"
                 disabled={disabled}
-                value={profile.referrer_name || ''}
-                onFocus={() => onFocusZone?.()}
-                onChange={(e) => updateField('referrer_name', e.target.value)}
-                data-field-key="referrer_name"
-                placeholder="Nhập họ tên người thân trong họ giới thiệu bác"
+                value={state.referrer_relation || ''}
+                onChange={(e) =>
+                  updateState({ referrer_relation: e.target.value })
+                }
+                placeholder="Ví dụ: Chú ruột, Anh họ..."
                 className={inputClass}
               />
-              {errors.referrer_name && (
-                <p className="mt-1 text-base font-bold text-rose-600">
-                  {errors.referrer_name}
-                </p>
-              )}
             </div>
 
             <div>
-              <label className={labelClass}>
-                Số điện thoại người giới thiệu{' '}
-                <span className="font-bold text-rose-600">*</span>
-              </label>
-              <div className="flex flex-row items-center gap-2">
-                <select
-                  aria-label="Chọn mã quốc gia số điện thoại người giới thiệu"
-                  disabled={disabled}
-                  value={referrerPhoneCountry}
-                  onFocus={() => onFocusZone?.()}
-                  onChange={(e) =>
-                    updateField('referrer_phone_country', e.target.value)
-                  }
-                  className="min-h-[48px] h-12 w-[124px] sm:w-[136px] shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 text-base font-bold text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
-                >
-                  {COUNTRY_PHONE_OPTIONS.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.shortLabel || c.label}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="relative flex-1 min-w-0">
-                  <Phone
-                    size={18}
-                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <input
-                    type="tel"
-                    disabled={disabled}
-                    value={profile.referrer_phone || ''}
-                    onFocus={() => onFocusZone?.()}
-                    onChange={(e) =>
-                      updateField('referrer_phone', e.target.value)
-                    }
-                    data-field-key="referrer_phone"
-                    placeholder={selectedRefCountryMeta.placeholder}
-                    className={`${inputClass} pl-10`}
-                  />
-                </div>
-              </div>
-              {errors.referrer_phone && (
-                <p className="mt-1 text-base font-bold text-rose-600">
-                  {errors.referrer_phone}
-                </p>
-              )}
+              <label className={labelClass}>Số điện thoại người giới thiệu <span className="text-rose-600">*</span></label>
+              <input
+                type="tel"
+                disabled={disabled}
+                value={state.referrer_phone || ''}
+                onChange={(e) =>
+                  updateState({ referrer_phone: e.target.value })
+                }
+                placeholder="Ví dụ: 0912345678"
+                className={inputClass}
+              />
             </div>
           </div>
 
           <div>
-            <label className={labelClass}>
-              Lời nhắn gửi Ban Quản trị xác minh{' '}
-              <span className="font-bold text-rose-600">*</span>
-            </label>
+            <label className={labelClass}>Ghi chú bổ sung cho Hội đồng Gia tộc</label>
             <textarea
               rows={3}
               disabled={disabled}
-              value={profile.note || ''}
-              onFocus={() => onFocusZone?.()}
-              onChange={(e) => updateField('note', e.target.value)}
-              data-field-key="note"
-              placeholder="Ghi rõ thông tin gia đình hoặc bối cảnh xin nhập phả để Hội đồng gia tộc đối chiếu (tối thiểu 11 ký tự)..."
-              className="min-h-[100px] w-full resize-y rounded-xl border border-slate-300 bg-white px-4 py-3 text-base font-bold leading-relaxed text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
+              value={state.note || ''}
+              onChange={(e) => updateState({ note: e.target.value })}
+              placeholder="Nhập thông tin bổ sung về gia phả, mộ phần, nơi chuyển cư..."
+              className={inputClass}
             />
-            {errors.note && (
-              <p className="mt-1 text-base font-bold text-rose-600">
-                {errors.note}
-              </p>
-            )}
           </div>
         </div>
       </CollapsibleDetailCard>
+
+      {/* ===================================================================== */}
+      {/* MODAL CHUẨN SAMF (DÙNG TRỰC TIẾP asModal=true, onConfirm, onClose)    */}
+      {/* ===================================================================== */}
+      {activeModal && (
+        <StandardMemberForm
+          isOpen={Boolean(activeModal)}
+          asModal={true}
+          title={MODAL_META[activeModal]?.title || 'Thông tin thành viên (SAMF)'}
+          subtitle={MODAL_META[activeModal]?.subtitle || ''}
+          value={state[activeModal]}
+          onConfirm={handleModalConfirm}
+          onClose={() => setActiveModal(null)}
+          requiredFields={
+            activeModal === 'applicant'
+              ? ['full_name', 'gender']
+              : ['full_name']
+          }
+          disabled={disabled}
+        />
+      )}
     </div>
   );
-};
-
-export default RegistrationProfileForm;
+}
