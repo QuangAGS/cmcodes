@@ -2,7 +2,7 @@ import DelegatedGrantQuickBox from '../features/governance/components/DelegatedG
 /**
  * =============================================================================
  * PATH       : frontend/src/pages/AdminUserApprovalPage.jsx
- * DATETIME   : 2026-12-01T22:50:00+07:00
+ * DATETIME   : 2026-12-11T16:50:00+07:00
  * VERSION    : 25.10.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
@@ -14,13 +14,14 @@ import DelegatedGrantQuickBox from '../features/governance/components/DelegatedG
  * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 4] Trang danh sách & điều phối xét duyệt hồ sơ Admin.
  * =============================================================================
  * CHANGELOGS:
+ * - 2026-12-11T16:45:00+07:00 (UAT-BUG13-FIX-INFINITE-LOOP-JOIN-REQUEST-EFFECT): Bổ sung useRef guard (appliedJoinReqSyncKeyRef) trong useEffect đồng bộ ?joinRequestId & ?mergedTargetId để ngắt triệt để vòng lặp vô hạn Maximum update depth exceeded (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-11-23 (25.9.1): Phase 1.5 FE-01 bridge hardened.
  * - 2026-12-01 (25.10.0): Hỗ trợ Deduplication 422 & Pre-checked UNANCHORED_GRANT (V2.1).
  * =============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Search,
@@ -175,10 +176,19 @@ const AdminUserApprovalPage = () => {
     limit: 10
   });
 
+  // [UAT-Bug13-QX-GUARD] Chốt khóa useRef ngăn vòng lặp vô hạn setUsersList -> usersList dependency
+  const appliedJoinReqSyncKeyRef = useRef('');
+
   useEffect(() => {
-    const returnedJoinReqId = searchParams.get('joinRequestId');
-    const mergedTargetId = searchParams.get('mergedTargetId');
-    if (!returnedJoinReqId && !mergedTargetId) return;
+    const returnedJoinReqId = searchParams.get('joinRequestId') || '';
+    const mergedTargetId = searchParams.get('mergedTargetId') || '';
+    if (!returnedJoinReqId && !mergedTargetId) {
+      appliedJoinReqSyncKeyRef.current = '';
+      return;
+    }
+
+    const syncKey = `${returnedJoinReqId}::${mergedTargetId}`;
+    if (appliedJoinReqSyncKeyRef.current === syncKey) return;
 
     const patchCanonicalMember = (record) => {
       if (!record || !mergedTargetId) return record;
@@ -204,26 +214,32 @@ const AdminUserApprovalPage = () => {
     };
 
     if (returnedJoinReqId) {
-      setUsersList((prev) =>
-        prev.map((u) =>
-          String(u.caseId || '') === String(returnedJoinReqId) ||
-          String(u.id || '') === String(returnedJoinReqId)
-            ? patchCanonicalMember(u)
-            : u
-        )
-      );
-
       const matched = usersList.find(
         (u) =>
           String(u.caseId || '') === String(returnedJoinReqId) ||
           String(u.id || '') === String(returnedJoinReqId)
       );
+      if (!matched) return;
 
-      if (matched) {
-        setSelectedUser((prev) => patchCanonicalMember(prev || matched));
+      appliedJoinReqSyncKeyRef.current = syncKey;
+
+      if (mergedTargetId) {
+        setUsersList((prev) =>
+          prev.map((u) =>
+            String(u.caseId || '') === String(returnedJoinReqId) ||
+            String(u.id || '') === String(returnedJoinReqId)
+              ? patchCanonicalMember(u)
+              : u
+          )
+        );
       }
+
+      setSelectedUser((prev) => patchCanonicalMember(prev || matched));
     } else if (mergedTargetId && selectedUser) {
+      appliedJoinReqSyncKeyRef.current = syncKey;
       setSelectedUser((prev) => patchCanonicalMember(prev));
+    } else {
+      return;
     }
 
     if (mergedTargetId) {
@@ -235,7 +251,7 @@ const AdminUserApprovalPage = () => {
         correlationId: 'Không có',
       });
     }
-  }, [searchParams, usersList]);
+  }, [searchParams, usersList, selectedUser]);
 
   const fetchReviewableUsers = useCallback(async (currentFilters) => {
     setLoading(true);

@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * PATH       : src/modules/auth/registrationValidator.js
- * DATETIME   : 2026-12-01T22:50:00+07:00
+ * DATETIME   : 2026-12-12T11:05:00+07:00
  * VERSION    : 1.8.0-UNIFIED-E2E-V2.1
  * DESCRIPTION:
  * - Căn cứ: AMEND-RP-OP-2026-01-V1.1, UAT-IMP4/5/6 & PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1.
@@ -10,6 +10,7 @@
  *   `source_citation`, `rap_scope`, `sp_core`, `sp_extended`).
  * - Tuân thủ nguyên tắc Q1 (bảo tồn luồng cũ), Q2 (bảo toàn contract), Q3 (chuẩn tài liệu).
  * CHANGELOGS :
+ * - 2026-12-12 (1.9.0-UAT-IMP13-SAMF-EXTENDED-SCHEMA): Bổ sung alias_name, birth_place_obj, origin_address_obj, current_residence, current_residence_obj, residence_address_obj, birth_note, death_note, is_birth_lunar, is_death_lunar vào REGISTRATION_SCHEMA để không bị cắt bỏ khi đăng ký và bổ sung hồ sơ REVISION (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-11-22 (1.7.0): UAT-IMP6 Clan Setup fields.
  * - 2026-12-01 (1.8.0): Thêm RAP Seed V2.1 fields vào REGISTRATION_SCHEMA.
  * ============================================================================
@@ -131,6 +132,23 @@ const REGISTRATION_SCHEMA = {
   rap_scope: { type: 'string', required: false, max: 20 },
   sp_core: { type: 'object', required: false },
   sp_extended: { type: 'object', required: false },
+  // [UAT-IMP13-QX-SSOT] Bảo toàn trọn vẹn các trường mở rộng SAMF & địa chỉ cấu trúc
+  alias_name: { type: 'string', required: false, max: 100 },
+  birth_place_obj: { type: 'object', required: false },
+  origin_address_kind: { type: 'string', required: false, max: 30 },
+  origin_address_obj: { type: 'object', required: false },
+  current_residence: { type: 'string', required: false, max: 500 },
+  current_residence_obj: { type: 'object', required: false },
+  residence_address_kind: { type: 'string', required: false, max: 30 },
+  residence_address_obj: { type: 'object', required: false },
+  birth_note: { type: 'string', required: false, max: 500 },
+  death_month: { type: 'number', required: false, min: 1, max: 12 },
+  death_day: { type: 'number', required: false, min: 1, max: 31 },
+  death_note: { type: 'string', required: false, max: 500 },
+  is_birth_lunar: { type: 'boolean', required: false },
+  is_death_lunar: { type: 'boolean', required: false },
+  is_clan: { type: 'boolean', required: false },
+  branch_id: { type: 'string', required: false, max: 36 },
 };
 
 function validateRegistrationProfile(data = {}) {

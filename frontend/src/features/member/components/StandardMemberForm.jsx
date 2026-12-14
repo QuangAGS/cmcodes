@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * PATH       : frontend/src/features/member/components/StandardMemberForm.jsx
- * DATETIME   : 2026-12-09T16:50:00+07:00
+ * DATETIME   : 2026-12-12T12:15:00+07:00
  * VERSION    : 1.0.0-SAMF-UAT-IMP9
  * DESCRIPTION:
  * - SAMF (Standard Application Member Form): Biểu mẫu chuẩn dùng chung toàn hệ
@@ -17,6 +17,7 @@
  *   2 cột (Cột 1: Label, Cột 2: Giá trị), nút kích hoạt SAMF và nút Đọc nội dung.
  * ============================================================================
  * CHANGELOGS:
+ *   - [v1.7.0-SAMF-UAT-IMP11-SUMMARY-BOX-BALANCED-GRID] (2026-12-11): Cân đối lưới nút bấm trong MemberSamfSummaryBox (2 nút dàn đều 1 hàng 100%; 3 nút xếp hàng 1 gồm 2 nút chia đều 50/50 và hàng 2 nút Nhập/Sửa dãn rộng 100% chiều ngang) (Tuân thủ QX Q1-Q4).
  *   - [v2.0.0-SAMF-UAT-IMP10] (2026-12-09): Tách và sử dụng component dùng chung FlexibleLunarDateInput + lunarCalendar.js cho cả Ngày sinh và Ngày mất/Ngày giỗ (Tuân thủ QX Q1-Q4).
  *   - [v1.8.2-SAMF-UAT-IMP10] (2026-12-09): Đồng bộ khung Ngày sinh với chọn Dương lịch / Âm lịch và bảng tra cứu Lục thập hoa giáp 60 năm (12 Con giáp) (Tuân thủ QX Q1-Q4).
  *   - [v1.7.0-SAMF-UAT-IMP10] (2026-12-09): Hỗ trợ đầy đủ ngày mất / ngày giỗ khớp schema members (death_day, death_month, death_year, is_death_lunar Âm lịch / Dương lịch) khi chọn 'Đã mất' (Tuân thủ QX Q1-Q4).
@@ -295,39 +296,50 @@ export function MemberSamfSummaryBox({
       data-field-key={fieldKey}
       className="space-y-2.5 border-b border-slate-200 pb-4 last:border-b-0 last:pb-0"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div className="space-y-2.5">
         <div className="text-base font-extrabold text-slate-900">
           {title}{' '}
           {required && <span className="font-bold text-rose-600">*</span>}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {allowUnknown && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (!disabled) onToggleUnknown?.(!isUnknown);
-              }}
-              className={`min-h-[44px] inline-flex items-center justify-center rounded-xl border-2 px-3 py-1.5 text-sm font-extrabold transition active:scale-[0.99] disabled:opacity-50 ${
-                isUnknown
-                  ? 'border-slate-700 bg-slate-700 text-white shadow-sm'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {isUnknown ? '✓ Không biết' : 'Không biết'}
-            </button>
-          )}
+        {/* [UAT-IMP11-QX] Bố cục nút bấm cân đối 100% chiều ngang:
+            - Nếu có 3 nút (allowUnknown && !isUnknown): Hàng 1 = 2 nút chia đều 50/50, Hàng 2 = nút Nhập/Sửa dãn rộng 100%
+            - Nếu có 2 nút (!allowUnknown && !isUnknown): 1 hàng duy nhất chia đều 50/50
+            - Nếu đang chọn isUnknown: nút "✓ Không biết" dãn rộng 100% */}
+        {isUnknown ? (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!disabled) onToggleUnknown?.(!isUnknown);
+            }}
+            className="min-h-[46px] w-full inline-flex items-center justify-center rounded-xl border-2 border-slate-700 bg-slate-700 px-3.5 py-2 text-sm font-extrabold text-white shadow-sm transition active:scale-[0.99] disabled:opacity-50"
+          >
+            ✓ Không biết
+          </button>
+        ) : allowUnknown ? (
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2 w-full">
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!disabled) onToggleUnknown?.(!isUnknown);
+                }}
+                className="min-h-[46px] w-full inline-flex items-center justify-center rounded-xl border-2 border-slate-300 bg-white px-3 py-2 text-sm font-extrabold text-slate-700 transition hover:bg-slate-50 active:scale-[0.99] disabled:opacity-50"
+              >
+                Không biết
+              </button>
 
-          {!isUnknown && (
-            <>
               <button
                 type="button"
                 onClick={handleSpeakRows}
                 aria-label={`Đọc nội dung ${title}`}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-900 transition hover:bg-amber-100 active:scale-[0.99]"
+                className="min-h-[46px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 transition hover:bg-amber-100 active:scale-[0.99]"
               >
                 <Volume2
                   size={16}
@@ -335,23 +347,52 @@ export function MemberSamfSummaryBox({
                 />
                 <span>Đọc nội dung</span>
               </button>
+            </div>
 
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (!disabled) onOpen?.();
-                }}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 px-3.5 py-1.5 text-sm font-extrabold text-indigo-800 transition hover:bg-indigo-100 active:scale-[0.99] disabled:opacity-50"
-              >
-                <Edit3 size={16} className="shrink-0" />
-                <span>{actionLabel}</span>
-              </button>
-            </>
-          )}
-        </div>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!disabled) onOpen?.();
+              }}
+              className="min-h-[46px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 px-3.5 py-2 text-sm font-extrabold text-indigo-800 transition hover:bg-indigo-100 active:scale-[0.99] disabled:opacity-50"
+            >
+              <Edit3 size={16} className="shrink-0" />
+              <span>{actionLabel}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2 w-full">
+            <button
+              type="button"
+              onClick={handleSpeakRows}
+              aria-label={`Đọc nội dung ${title}`}
+              className="min-h-[46px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 transition hover:bg-amber-100 active:scale-[0.99]"
+            >
+              <Volume2
+                size={16}
+                className={isSpeakingLocal ? 'animate-pulse text-amber-700' : 'text-amber-700'}
+              />
+              <span>Đọc nội dung</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!disabled) onOpen?.();
+              }}
+              className="min-h-[46px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl border-2 border-indigo-600 bg-indigo-50 px-3 py-2 text-sm font-extrabold text-indigo-800 transition hover:bg-indigo-100 active:scale-[0.99] disabled:opacity-50"
+            >
+              <Edit3 size={16} className="shrink-0" />
+              <span>{actionLabel}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Khi chọn "Không biết": ẩn toàn bộ bảng tóm tắt để gọn màn hình Mobile */}
@@ -530,12 +571,22 @@ export default function StandardMemberForm({
       setValidationError('Vui lòng nhập Năm sinh.');
       return;
     }
-    onConfirm?.(draft);
+    onConfirm?.({
+      ...draft,
+      birth_place: originSummaryText || draft.birth_place || '',
+      current_residence: residenceSummaryText || draft.current_residence || '',
+    });
   };
 
-  const originSummaryText = formatSamfAddressLine(draft.origin_address_obj);
+  // [UAT-IMP13-QX-SSOT] Bảo toàn hiển thị chuỗi địa chỉ cũ (birth_place / current_residence)
+  // khi hồ sơ REVISION chưa có object hành chính 3 cấp (origin_address_obj / residence_address_obj)
+  const originSummaryText = formatSamfAddressLine(
+    draft.origin_address_obj,
+    draft.birth_place || ''
+  );
   const residenceSummaryText = formatSamfAddressLine(
-    draft.residence_address_obj
+    draft.residence_address_obj,
+    draft.current_residence || draft.address || ''
   );
 
   const formBody = (

@@ -1,6 +1,6 @@
 /**
  * PATH       : src/modules/auth/auth.service.js
- * DATETIME   : 2026-12-11T09:30:00+07:00
+ * DATETIME   : 2026-12-12T11:20:00+07:00
  * VERSION    : 20.15.1-QX-MULTIHOME-AUDIT
  * DESCRIPTION:
  * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
@@ -13,6 +13,8 @@
  * - [AMEND-RP-OP-2026-02 V1.5.0] Lát 0 + Lát 3 Multi-Home SSOT.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-12 (20.16.4-UAT-IMP13-SAMF-EXTENDED-HYDRATION): Đồng bộ và bảo toàn 100% trường mở rộng SAMF (alias_name, birth_place_obj, origin_address_obj, current_residence_obj, residence_address_obj, sp_extended) trong normalizeIncomingRegistrationProfile và loginUser (ACCOUNT_CHO_DUYET / NEEDS_REVISION) (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-11 (20.16.3-UAT-BUG12-SAVE-ENTER-LOG): Bổ sung log [DRAFT-AUDIT-BE][SAVE-ENTER] ngay đầu hàm saveRegistrationDraftByToken để xác nhận request PUT từ Frontend (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-11 (20.16.2-UAT-BUG12-DRAFT-AUDIT-LOGS): Bổ sung log kiểm soát cấu trúc các trường mở rộng (alias_name, birth_place, current_residence, sp_extended) khi lưu và đọc bản nháp (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-10 (20.16.1-UAT-BUG10-CHILD-TYPE-MAP): Ánh xạ tương thích BIOLOGICAL/DAUGHTER_IN_LAW/... sang CON_DE/CON_DAU/... trong normalizeIncomingRegistrationProfile (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-10 (20.16.0-UAT-IMP10-11-REGISTER-DRAFT-QX): Hỗ trợ identifier (SĐT hoặc Email) khi đăng ký, bổ sung cơ chế lưu nháp DRAFT 72h kèm draft_token (Magic Link/QR) và hợp nhất transaction khi nộp chính thức (Tuân thủ nghiêm ngặt QX Q1-Q4).
@@ -125,9 +127,43 @@ const LEGACY_DB_CHILD_TYPE_TO_FORM = {
 
 function normalizeIncomingRegistrationProfile(payload, logIdentifier) {
   const { registration_profile, ...userData } = payload || {};
+  console.warn('[REV-AUDIT-BE][NORMALIZE-IN]', {
+    hasRegProfileObj: Boolean(registration_profile && typeof registration_profile === 'object'),
+    regProfileKeys: registration_profile && typeof registration_profile === 'object' ? Object.keys(registration_profile) : [],
+    topLevelKeys: Object.keys(userData || {}).filter((k) => k !== 'password'),
+    alias: registration_profile?.alias || registration_profile?.alias_name || userData?.alias || userData?.alias_name || null,
+    hasBirthPlaceObj: Boolean(registration_profile?.birth_place_obj || registration_profile?.origin_address_obj || userData?.birth_place_obj),
+    hasResidenceObj: Boolean(registration_profile?.current_residence_obj || registration_profile?.residence_address_obj || userData?.current_residence_obj),
+    hasSpExtended: Boolean(registration_profile?.sp_extended || userData?.sp_extended),
+  });
   if (registration_profile && typeof registration_profile === 'object') {
+    const resolvedAlias = String(
+      registration_profile.alias ?? registration_profile.alias_name ?? ''
+    ).trim();
+    const resolvedOriginObj =
+      registration_profile.origin_address_obj || registration_profile.birth_place_obj || undefined;
+    const resolvedResidenceObj =
+      registration_profile.residence_address_obj ||
+      registration_profile.current_residence_obj ||
+      undefined;
+    const resolvedResidenceText =
+      registration_profile.address || registration_profile.current_residence || undefined;
+
     return validateRegistrationProfile({
       ...registration_profile,
+      ...(resolvedAlias ? { alias: resolvedAlias, alias_name: resolvedAlias } : {}),
+      ...(resolvedOriginObj
+        ? { origin_address_obj: resolvedOriginObj, birth_place_obj: resolvedOriginObj }
+        : {}),
+      ...(resolvedResidenceObj
+        ? {
+            residence_address_obj: resolvedResidenceObj,
+            current_residence_obj: resolvedResidenceObj,
+          }
+        : {}),
+      ...(resolvedResidenceText
+        ? { address: resolvedResidenceText, current_residence: resolvedResidenceText }
+        : {}),
       phone: registration_profile.phone || logIdentifier || undefined,
       email: registration_profile.email || userData.email || undefined,
     });
@@ -534,6 +570,74 @@ const authService = {
         typeof caseMetadata.registration_profile === 'object'
           ? caseMetadata.registration_profile
           : {};
+      const seedSpExtended =
+        caseMetadata?.rap_seed?.sp_extended &&
+        typeof caseMetadata.rap_seed.sp_extended === 'object'
+          ? caseMetadata.rap_seed.sp_extended
+          : {};
+      const hydratedSamfFromCase = {
+        ...profileFromCase,
+        ...(profileFromCase.alias || profileFromCase.alias_name
+          ? {
+              alias: profileFromCase.alias || profileFromCase.alias_name,
+              alias_name: profileFromCase.alias_name || profileFromCase.alias,
+            }
+          : {}),
+        ...(profileFromCase.origin_address_obj || profileFromCase.birth_place_obj
+          ? {
+              origin_address_obj:
+                profileFromCase.origin_address_obj || profileFromCase.birth_place_obj,
+              birth_place_obj:
+                profileFromCase.birth_place_obj || profileFromCase.origin_address_obj,
+            }
+          : {}),
+        ...(profileFromCase.residence_address_obj || profileFromCase.current_residence_obj
+          ? {
+              residence_address_obj:
+                profileFromCase.residence_address_obj ||
+                profileFromCase.current_residence_obj,
+              current_residence_obj:
+                profileFromCase.current_residence_obj ||
+                profileFromCase.residence_address_obj,
+            }
+          : {}),
+        ...(profileFromCase.address || profileFromCase.current_residence
+          ? {
+              address: profileFromCase.address || profileFromCase.current_residence,
+              current_residence:
+                profileFromCase.current_residence || profileFromCase.address,
+            }
+          : {}),
+        sp_extended: {
+          ...seedSpExtended,
+          ...(profileFromCase.sp_extended &&
+          typeof profileFromCase.sp_extended === 'object'
+            ? profileFromCase.sp_extended
+            : {}),
+        },
+      };
+
+      const hydratedCaseMetadata = caseMetadata
+        ? {
+            ...caseMetadata,
+            registration_profile: hydratedSamfFromCase,
+          }
+        : null;
+
+      console.warn('[REV-AUDIT-BE][LOGIN-LOAD]', {
+        caseId,
+        caseStatus,
+        canEdit,
+        rawRegProfileKeys: Object.keys(profileFromCase || {}),
+        hydratedSamfKeys: Object.keys(hydratedSamfFromCase || {}),
+        alias: hydratedSamfFromCase?.alias || hydratedSamfFromCase?.alias_name || null,
+        birth_place: hydratedSamfFromCase?.birth_place || null,
+        hasBirthPlaceObj: Boolean(hydratedSamfFromCase?.birth_place_obj || hydratedSamfFromCase?.origin_address_obj),
+        current_residence: hydratedSamfFromCase?.current_residence || hydratedSamfFromCase?.address || null,
+        hasResidenceObj: Boolean(hydratedSamfFromCase?.current_residence_obj || hydratedSamfFromCase?.residence_address_obj),
+        socialLinksCount: Array.isArray(hydratedSamfFromCase?.social_links) ? hydratedSamfFromCase.social_links.length : 0,
+        spExtendedKeys: Object.keys(hydratedSamfFromCase?.sp_extended || {}),
+      });
 
       const error = new Error(
         canEdit
@@ -546,9 +650,9 @@ const authService = {
       error.canEdit = canEdit;
       error.caseStatus = caseStatus;
       error.caseId = caseId;
-      error.caseMetadata = caseMetadata;
+      error.caseMetadata = hydratedCaseMetadata;
       error.tempSnapshot = {
-        ...profileFromCase,
+        ...hydratedSamfFromCase,
         phone: user.phone || null,
         email: user.email || null,
         // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
@@ -1196,6 +1300,18 @@ const authService = {
         ? draftCase.metadata
         : {};
 
+    const _outProf = meta.registration_profile || {};
+    console.warn('[DRAFT-AUDIT-BE][GET]', {
+      draftTokenPrefix: cleanToken.slice(0, 8),
+      keys: Object.keys(_outProf),
+      alias_name: _outProf.alias_name || null,
+      birth_place: _outProf.birth_place || null,
+      has_birth_place_obj: Boolean(_outProf.birth_place_obj),
+      current_residence: _outProf.current_residence || null,
+      has_current_residence_obj: Boolean(_outProf.current_residence_obj),
+      has_sp_extended: Boolean(_outProf.sp_extended),
+    });
+
     return {
       caseId: draftCase.id,
       draftToken: cleanToken,
@@ -1214,6 +1330,18 @@ const authService = {
    * [UAT-IMP10/11] Lưu tạm tiến độ khai báo vào bản nháp DRAFT trên DB
    */
   saveRegistrationDraftByToken: async (draftToken, payload = {}) => {
+    // [UAT-IMP12-QX-AUDIT] Log kiểm soát đầu vào lưu nháp (loại trừ dữ liệu nhạy cảm)
+    const _inProf = payload?.profileDraft || {};
+    console.warn('[DRAFT-AUDIT-BE][SAVE]', {
+      draftTokenPrefix: String(draftToken || '').slice(0, 8),
+      keys: Object.keys(_inProf),
+      alias_name: _inProf.alias_name || null,
+      birth_place: _inProf.birth_place || null,
+      has_birth_place_obj: Boolean(_inProf.birth_place_obj),
+      current_residence: _inProf.current_residence || null,
+      has_current_residence_obj: Boolean(_inProf.current_residence_obj),
+      has_sp_extended: Boolean(_inProf.sp_extended),
+    });
     const cleanToken = String(draftToken || '').trim();
     if (!cleanToken || cleanToken.length < 16) {
       const err = new Error('Mã phiên lưu tạm không hợp lệ.');

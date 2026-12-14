@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * PATH       : src/components/common/CollapsibleDetailCard.jsx
- * DATETIME   : 2026-11-21T11:20:00+07:00
+ * DATETIME   : 2026-12-11T15:15:00+07:00
  * VERSION    : 1.2.0-ISO29148-UAT-IMP4
  * DESCRIPTION:
  * - Card chuẩn hóa theo UAT-IMP3 & UAT-IMP4:
@@ -15,6 +15,7 @@
  *   + Khi "Đóng lại": Chỉ hiển thị đúng Dòng 1 & Dòng 2 để tiết kiệm diện tích.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-11T15:15:00+07:00 (v1.3.0-ISO29148-UAT-BUG13): Bổ sung prop disableToggle để giữ cố định trạng thái mở cho các Card chứa widget xác thực nhạy cảm như Turnstile CAPTCHA (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-11-21T09:45:00+07:00 (v1.1.0-ISO29148-UAT-IMP3): Khởi tạo Card 2 dòng / 3 cột.
  * - 2026-11-21T11:20:00+07:00 (v1.2.0-ISO29148-UAT-IMP4):
  *   + Thay text ở Cột 1 Dòng 2 bằng ô biểu tượng trạng thái chuẩn 48px x 48px
@@ -35,6 +36,7 @@ export default function CollapsibleDetailCard({
   defaultExpanded = false,
   onToggle,
   disabled = false,
+  disableToggle = false,
   className = '',
   children,
 }) {
@@ -43,6 +45,7 @@ export default function CollapsibleDetailCard({
   const isExpanded = isControlled ? expanded : internalExpanded;
 
   const handleToggle = () => {
+    if (disableToggle) return;
     const next = !isExpanded;
     if (!isControlled) {
       setInternalExpanded(next);

@@ -1,7 +1,7 @@
 /**
  * =============================================================================
  * PATH        : frontend/src/pages/AuthPage.jsx
- * DATETIME    : 2026-11-23T16:30:00+07:00
+ * DATETIME    : 2026-12-12T19:45:00+07:00
  * VERSION     : 24.9.0-ISO29148-RPOP-NO-TOAST
  * DESCRIPTION : Trang xác thực (Login / Register / Forgot / Reset).
  *               - Giữ redirect sau login.
@@ -10,6 +10,8 @@
  *               - 403 ACCOUNT_PERMANENTLY_REJECTED (canEdit === false): khóa cứng, không mở form sửa.
  * =============================================================================
  * CHANGELOGS:
+ * - 2026-12-12T19:15:00+07:00 (UAT-IMP13-REVISION-AUTH-PASSWORD-PASS): Truyền tự động password đã xác thực từ LoginForm qua revisionContext sang pendingFormData để nộp bổ sung hồ sơ REVISION không báo lỗi REVISION_PASSWORD_REQUIRED (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-12T10:25:00+07:00 (UAT-IMP13-HYDRATE-FULL-SAMF-EXTENDED): Hợp nhất trọn vẹn 100% thông tin mở rộng SAMF (alias, origin_address_obj, residence_address_obj, social_links, sp_extended, branch_name, generation) từ snap/meta/profile/member khi người dùng bấm "Bổ sung hồ sơ ngay →" (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 24.6.8.R3.3.5-W2: Residual Wave 2 – tenant lifecycle vs lock.
  * - 2026-11-10 (v24.6.9): login dùng result.redirectPath.
  * - 2026-11-11 (v24.6.10): khôi phục toggleAuthMode.
@@ -328,6 +330,9 @@ export default function AuthPage() {
         if (errorCode === 'ACCOUNT_CHO_DUYET' && canEdit) {
           setRevisionContext({
             identifier: loginData?.identifier || '',
+            password: loginData?.password || '',
+            password: loginData?.password || '',
+            password: loginData?.password || '',
             canEdit: true,
             reviewNote,
             tempSnapshot,
@@ -518,8 +523,111 @@ export default function AuthPage() {
                     snap.claimed_member_id ||
                     null;
 
+                  // [UAT-IMP13-QX-SSOT] Hợp nhất đầy đủ 100% trường mở rộng SAMF từ snap, meta, profile & member
+                  const rawMember =
+                    (snap.member && typeof snap.member === 'object' ? snap.member : null) ||
+                    (meta.member && typeof meta.member === 'object' ? meta.member : null) ||
+                    {};
+                  const resolvedAlias = String(
+                    profile.alias ??
+                      profile.alias_name ??
+                      snap.alias ??
+                      snap.alias_name ??
+                      rawMember.alias ??
+                      rawMember.alias_name ??
+                      ''
+                  ).trim();
+                  const resolvedOriginObj =
+                    profile.origin_address_obj ||
+                    profile.birth_place_obj ||
+                    snap.origin_address_obj ||
+                    snap.birth_place_obj ||
+                    rawMember.origin_address_obj ||
+                    rawMember.birth_place_obj ||
+                    null;
+                  const resolvedResidenceObj =
+                    profile.residence_address_obj ||
+                    profile.current_residence_obj ||
+                    snap.residence_address_obj ||
+                    snap.current_residence_obj ||
+                    rawMember.residence_address_obj ||
+                    rawMember.current_residence_obj ||
+                    null;
+                  const resolvedSocialLinks =
+                    (Array.isArray(profile.social_links) && profile.social_links.length > 0
+                      ? profile.social_links
+                      : null) ||
+                    (Array.isArray(snap.social_links) && snap.social_links.length > 0
+                      ? snap.social_links
+                      : null) ||
+                    (Array.isArray(rawMember.social_links) ? rawMember.social_links : []);
+                  const resolvedSpExtended = {
+                    ...(rawMember.sp_extended && typeof rawMember.sp_extended === 'object'
+                      ? rawMember.sp_extended
+                      : {}),
+                    ...(snap.sp_extended && typeof snap.sp_extended === 'object'
+                      ? snap.sp_extended
+                      : {}),
+                    ...(meta.sp_extended && typeof meta.sp_extended === 'object'
+                      ? meta.sp_extended
+                      : {}),
+                    ...(profile.sp_extended && typeof profile.sp_extended === 'object'
+                      ? profile.sp_extended
+                      : {}),
+                  };
+
                   const hydratedProfile = {
+                    ...rawMember,
+                    ...snap,
                     ...profile,
+                    ...(resolvedAlias ? { alias: resolvedAlias, alias_name: resolvedAlias } : {}),
+                    ...(resolvedOriginObj
+                      ? {
+                          origin_address_kind:
+                            profile.origin_address_kind || snap.origin_address_kind || 'ORIGIN',
+                          origin_address_obj: resolvedOriginObj,
+                          birth_place_obj: resolvedOriginObj,
+                        }
+                      : {}),
+                    ...(resolvedResidenceObj
+                      ? {
+                          residence_address_kind:
+                            profile.residence_address_kind ||
+                            snap.residence_address_kind ||
+                            'RESIDENCE',
+                          residence_address_obj: resolvedResidenceObj,
+                          current_residence_obj: resolvedResidenceObj,
+                        }
+                      : {}),
+                    birth_place:
+                      profile.birth_place || snap.birth_place || rawMember.birth_place || '',
+                    current_residence:
+                      profile.current_residence ||
+                      snap.current_residence ||
+                      rawMember.current_residence ||
+                      '',
+                    social_links: resolvedSocialLinks,
+                    social_profiles:
+                      profile.social_profiles ||
+                      snap.social_profiles ||
+                      rawMember.social_profiles ||
+                      {},
+                    ...(revisionContext?.password ? { password: revisionContext.password } : {}),
+
+
+                    sp_extended: resolvedSpExtended,
+                    branch_name:
+                      profile.branch_name ||
+                      snap.branch_name ||
+                      meta.branch_name ||
+                      rawMember.branch_name ||
+                      '',
+                    generation:
+                      profile.generation ??
+                      snap.generation ??
+                      meta.generation ??
+                      rawMember.generation ??
+                      '',
                     ...(resolvedClaimedMemberId
                       ? { claimed_member_id: resolvedClaimedMemberId }
                       : {}),
@@ -527,9 +635,19 @@ export default function AuthPage() {
                     ...(resolvedEmail ? { email: resolvedEmail } : {}),
                   };
 
+                  console.warn('[REV-AUDIT-FE][AUTH-PAGE-HYDRATE]', {
+                    snapKeys: Object.keys(snap || {}),
+                    profileKeys: Object.keys(profile || {}),
+                    hydratedKeys: Object.keys(hydratedProfile || {}),
+                    alias: hydratedProfile?.alias || hydratedProfile?.alias_name || null,
+                    hasBirthPlaceObj: Boolean(hydratedProfile?.birth_place_obj || hydratedProfile?.origin_address_obj),
+                    hasResidenceObj: Boolean(hydratedProfile?.current_residence_obj || hydratedProfile?.residence_address_obj),
+                    socialLinksCount: Array.isArray(hydratedProfile?.social_links) ? hydratedProfile.social_links.length : 0,
+                    spExtendedKeys: Object.keys(hydratedProfile?.sp_extended || {}),
+                  });
+
                   setPendingFormData({
-                    ...snap,
-                    ...profile,
+                    ...hydratedProfile,
                     registration_profile: hydratedProfile,
                     claimed_member_id: resolvedClaimedMemberId,
                     temp_full_name:

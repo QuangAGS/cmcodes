@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/features/register-wizard/components/JoinClanForm.jsx
  * OLD PATH   : src/features/auth/components/JoinClanForm.jsx
- * DATETIME   : 2026-12-11T09:50:00+07:00
+ * DATETIME    : 2026-12-12T19:56:00+07:00
  * VERSION    : EGAL-25.X. R6.5.0-ISO29148-UAT-IMP5-RULES
  * DESCRIPTION:
  * - PURPOSE EGAL-25.X. R6.4.0-PHASE2-SPRINT-FE2 (IMPL-PLAN-FE-PHASE2-V1.8-ISO29148):
@@ -137,7 +137,7 @@ import useTurnstileFailClosed, {
 const preserveAddressFieldsInDraft = (raw = {}) => {
   const src = raw && typeof raw === 'object' ? raw : {};
   const preserved = {};
-  const extendedKeyRegex = /(hometown|current|address|province|district|ward|origin|residence|permanent|domicile|birth_place|alias|social|sp_extended|father|mother|grandfather|grandmother|spouse|anchor|branch|generation|referrer|note)/i;
+  const extendedKeyRegex = /(hometown|current|address|province|district|ward|origin|residence|permanent|domicile|birth_place|alias|social|sp_extended|father|mother|grandfather|grandmother|spouse|anchor|branch|generation|referrer|note|origin_address_obj|residence_address_obj)/i;
 
   for (const [k, v] of Object.entries(src)) {
     if (extendedKeyRegex.test(k) && v !== undefined) {
@@ -619,6 +619,57 @@ const JoinClanForm = ({
   const clanCardRef = useRef(null);
   const personalCardRef = useRef(null);
   const accountCardRef = useRef(null);
+
+  
+  // [UAT-IMP13-QX-SSOT] Chuẩn hóa & khôi phục trọn vẹn thông tin mở rộng SAMF từ initialData / registration_profile
+  const hydrateFullSamfProfile = useCallback((rawSource) => {
+    if (!rawSource || typeof rawSource !== 'object') return {};
+    const reg =
+      rawSource.registration_profile && typeof rawSource.registration_profile === 'object'
+        ? rawSource.registration_profile
+        : {};
+    const snap =
+      rawSource.temp_snapshot && typeof rawSource.temp_snapshot === 'object'
+        ? rawSource.temp_snapshot
+        : {};
+    const merged = { ...snap, ...rawSource, ...reg };
+    const resolvedAlias = String(merged.alias ?? merged.alias_name ?? '').trim();
+    const resolvedOriginObj = merged.origin_address_obj || merged.birth_place_obj || null;
+    const resolvedResidenceObj = merged.residence_address_obj || merged.current_residence_obj || null;
+    const resolvedSocialLinks = Array.isArray(merged.social_links) ? merged.social_links : [];
+    const resolvedSpExtended = {
+      ...(snap.sp_extended && typeof snap.sp_extended === 'object' ? snap.sp_extended : {}),
+      ...(rawSource.sp_extended && typeof rawSource.sp_extended === 'object' ? rawSource.sp_extended : {}),
+      ...(reg.sp_extended && typeof reg.sp_extended === 'object' ? reg.sp_extended : {}),
+    };
+    return {
+      ...merged,
+      ...(resolvedAlias ? { alias: resolvedAlias, alias_name: resolvedAlias } : {}),
+      ...(resolvedOriginObj
+        ? {
+            origin_address_kind: merged.origin_address_kind || 'ORIGIN',
+            origin_address_obj: resolvedOriginObj,
+            birth_place_obj: resolvedOriginObj,
+          }
+        : {}),
+      ...(resolvedResidenceObj
+        ? {
+            residence_address_kind: merged.residence_address_kind || 'RESIDENCE',
+            residence_address_obj: resolvedResidenceObj,
+            current_residence_obj: resolvedResidenceObj,
+          }
+        : {}),
+      social_links: resolvedSocialLinks,
+      social_profiles: merged.social_profiles || {},
+      sp_extended: resolvedSpExtended,
+      branch_name: merged.branch_name || '',
+      generation: merged.generation ?? '',
+      birth_note: merged.birth_note || '',
+      death_note: merged.death_note || '',
+      is_birth_lunar: Boolean(merged.is_birth_lunar),
+      is_death_lunar: Boolean(merged.is_death_lunar),
+    };
+  }, []);
 
   const hasInitialDraft = Boolean(isRevision || initialData);
   const [accountGateConfirmed, setAccountGateConfirmed] = useState(hasInitialDraft);
@@ -1553,6 +1604,33 @@ const JoinClanForm = ({
     return () => window.clearTimeout(scrollTimer);
   }, [isCard2Complete, guidedFlow]);
 
+  // [UAT-IMP13-QX-SSOT] Bảo toàn 100% thông tin mở rộng SAMF khi nạp lại hồ sơ cũ (isRevision / initialData)
+  useEffect(() => {
+    if (!initialData || typeof initialData !== 'object') return;
+    const hydratedSamf = hydrateFullSamfProfile(initialData);
+    console.warn('[REV-AUDIT-FE][JOIN-CLAN-HYDRATE]', {
+      isRevision,
+      initialDataKeys: Object.keys(initialData || {}),
+      hydratedSamfKeys: Object.keys(hydratedSamf || {}),
+      alias: hydratedSamf?.alias || hydratedSamf?.alias_name || null,
+      hasBirthPlaceObj: Boolean(hydratedSamf?.birth_place_obj || hydratedSamf?.origin_address_obj),
+      hasResidenceObj: Boolean(hydratedSamf?.current_residence_obj || hydratedSamf?.residence_address_obj),
+      socialLinksCount: Array.isArray(hydratedSamf?.social_links) ? hydratedSamf.social_links.length : 0,
+      spExtendedKeys: Object.keys(hydratedSamf?.sp_extended || {}),
+    });
+    if (Object.keys(hydratedSamf).length === 0) return;
+    setProfileDraft((prev) => ({
+      ...prev,
+      ...hydratedSamf,
+      sp_extended: {
+        ...(prev?.sp_extended && typeof prev.sp_extended === 'object' ? prev.sp_extended : {}),
+        ...(hydratedSamf.sp_extended && typeof hydratedSamf.sp_extended === 'object'
+          ? hydratedSamf.sp_extended
+          : {}),
+      },
+    }));
+  }, [initialData, hydrateFullSamfProfile]);
+
   // [UAT-IMP2] Kiểm soát điều kiện mở khóa nút "Tiếp tục rà soát →"
   const reviewGateStatus = useMemo(() => {
     if (effectiveLoading || phoneChecking || emailChecking) {
@@ -1611,24 +1689,28 @@ const JoinClanForm = ({
         }
       }
     }
-    const rawPwd = String(formValues.password || '').trim();
-    if (!rawPwd) {
-      return {
-        enabled: false,
-        reason: 'Bác vui lòng nhập mật khẩu đăng nhập ở Bước 3.',
-      };
-    }
-    if (rawPwd.length < 6) {
-      return {
-        enabled: false,
-        reason: 'Mật khẩu đăng nhập cần tối thiểu 6 ký tự.',
-      };
-    }
-    if (String(confirmPassword || '') !== rawPwd) {
-      return {
-        enabled: false,
-        reason: 'Mật khẩu nhập lại chưa khớp với mật khẩu phía trên.',
-      };
+    // [UAT-IMP13-QX] Khi isRevision === true, Guest đã xác thực mật khẩu thành công qua LoginForm,
+    // không yêu cầu nhập lại mật khẩu để mở khóa nút "Tiếp tục rà soát ->"
+    if (!isRevision) {
+      const rawPwd = String(formValues.password || '').trim();
+      if (!rawPwd) {
+        return {
+          enabled: false,
+          reason: 'Bác vui lòng nhập mật khẩu đăng nhập ở Bước 3.',
+        };
+      }
+      if (rawPwd.length < 6) {
+        return {
+          enabled: false,
+          reason: 'Mật khẩu đăng nhập cần tối thiểu 6 ký tự.',
+        };
+      }
+      if (String(confirmPassword || '') !== rawPwd) {
+        return {
+          enabled: false,
+          reason: 'Mật khẩu nhập lại chưa khớp với mật khẩu phía trên.',
+        };
+      }
     }
     if (!rulesAgreement.agreed) {
       return {
@@ -1842,7 +1924,7 @@ const JoinClanForm = ({
 
     if (isRevision) {
       setAccountStepConfirmed(true);
-      setAccountCardCollapsed(true);
+      setAccountCardCollapsed(false);
       setClanCardCollapsed(false);
       guidedFlow.markCompleted?.('accountInfo');
       guidedFlow.goToField('clanSearch');
@@ -1850,6 +1932,9 @@ const JoinClanForm = ({
     }
 
     const captchaCheck = captchaZone.validateBeforeSubmit();
+      if (!captchaCheck.valid) {
+        setPendingLocateTarget({ cardKey: 'accountInfo', fieldName: 'captcha' });
+      }
     if (!captchaCheck.valid) {
       const captchaMessage =
         captchaCheck.message ||
@@ -1908,7 +1993,7 @@ const JoinClanForm = ({
 
       captchaZone.consume({ guidedFlow });
       setAccountStepConfirmed(true);
-      setAccountCardCollapsed(true);
+      setAccountCardCollapsed(false);
       setClanCardCollapsed(false);
       guidedFlow.markCompleted?.('accountInfo');
       guidedFlow.goToField('clanSearch');
@@ -2170,13 +2255,17 @@ const JoinClanForm = ({
       }
     }
 
-    if (!latestValues?.password?.trim?.()) {
-      routeFieldError('password', 'Bác vui lòng nhập mật khẩu đăng nhập.', 'accountInfo');
-      return;
-    }
-    if (latestValues.password.trim().length < 6) {
-      routeFieldError('password', 'Mật khẩu đăng nhập cần tối thiểu 6 ký tự.', 'accountInfo');
-      return;
+    // [UAT-IMP13-QX] Chỉ bắt buộc kiểm tra mật khẩu khi đăng ký hồ sơ lần đầu (!isRevision).
+    // Với hồ sơ REVISION (isRevision === true), người dùng đã đăng nhập xác thực mật khẩu ở LoginForm.
+    if (!isRevision) {
+      if (!latestValues?.password?.trim?.()) {
+        routeFieldError('password', 'Bác vui lòng nhập mật khẩu đăng nhập.', 'accountInfo');
+        return;
+      }
+      if (latestValues.password.trim().length < 6) {
+        routeFieldError('password', 'Mật khẩu đăng nhập cần tối thiểu 6 ký tự.', 'accountInfo');
+        return;
+      }
     }
 
     if (!rulesAgreement.agreed) {
@@ -2214,9 +2303,11 @@ const JoinClanForm = ({
       }
     }
 
-    const captchaCheck = captchaZone.validateBeforeSubmit();
+    const captchaCheck = isRevision
+      ? { valid: true, token: '' }
+      : captchaZone.validateBeforeSubmit();
 
-    if (!captchaCheck.valid) {
+    if (!isRevision && !captchaCheck.valid) {
       const captchaMessage =
         captchaCheck.message ||
         ttsMessages?.joinClan?.captcha ||
@@ -2225,7 +2316,7 @@ const JoinClanForm = ({
       setAttentionMessage(captchaMessage);
 
       setPendingLocateTarget({ cardKey: 'accountInfo', fieldName: 'captcha' });
-        captchaZone.applyValidationFailure({
+      captchaZone.applyValidationFailure({
         validationResult: captchaCheck,
         guidedFlow,
         speak: speakMandatoryError,
@@ -2395,64 +2486,123 @@ const JoinClanForm = ({
               ).trim(),
             },
           }
-        : {
-            claim_mode: 'NEW_PROFILE_21',
-            claimed_member_id: undefined,
-            child_type: resolvedChildType,
-            temp_relationship: resolvedChildType,
-            full_name: String(profileDraft.full_name || '').trim(),
-            alias: String(profileDraft.alias || '').trim() || undefined,
-            gender: profileDraft.gender || 'NAM',
-            birth_day:
-              profileDraft.birth_day !== '' && profileDraft.birth_day != null
-                ? Number(profileDraft.birth_day)
-                : undefined,
-            birth_month:
-              profileDraft.birth_month !== '' &&
-              profileDraft.birth_month != null
-                ? Number(profileDraft.birth_month)
-                : undefined,
-            birth_year:
-              profileDraft.birth_year !== '' && profileDraft.birth_year != null
-                ? Number(profileDraft.birth_year)
-                : undefined,
-            birth_place:
-              String(profileDraft.birth_place || '').trim() || undefined,
-            is_alive: profileDraft.is_alive !== false,
-            death_year:
-              profileDraft.is_alive === false &&
-              profileDraft.death_year !== '' &&
-              profileDraft.death_year != null
-                ? Number(profileDraft.death_year)
-                : undefined,
-            generation:
-              profileDraft.generation !== '' && profileDraft.generation != null
-                ? Number(profileDraft.generation)
-                : undefined,
-            member_role: profileDraft.member_role || 'THANH_VIEN',
-            branch_name:
-              String(profileDraft.branch_name || '').trim() || undefined,
-            father_name:
-              String(profileDraft.father_name || '').trim() || undefined,
-            mother_name:
-              String(profileDraft.mother_name || '').trim() || undefined,
-            grandfather_name:
-              String(profileDraft.grandfather_name || '').trim() || undefined,
-            grandmother_name:
-              String(profileDraft.grandmother_name || '').trim() || undefined,
-            address: String(profileDraft.address || '').trim() || undefined,
-            phone: resolvedPhone || undefined,
-            email: resolvedEmail || undefined,
-            note: String(profileDraft.note || '').trim(),
-            proof_documents: Array.isArray(profileDraft.proof_documents)
-              ? profileDraft.proof_documents
-              : [],
-            social_profiles:
-              profileDraft.social_profiles &&
-              typeof profileDraft.social_profiles === 'object'
-                ? profileDraft.social_profiles
-                : {},
-          };
+        : (() => {
+            // [UAT-IMP13-QX-SSOT] Bảo toàn 100% trường mở rộng SAMF (alias_name, origin_address_obj,
+            // residence_address_obj, current_residence, social_links, sp_extended, âm/dương lịch)
+            const resolvedAliasVal =
+              String(profileDraft.alias ?? profileDraft.alias_name ?? '').trim() || undefined;
+            const resolvedOriginObjVal =
+              profileDraft.origin_address_obj || profileDraft.birth_place_obj || undefined;
+            const resolvedResidenceObjVal =
+              profileDraft.residence_address_obj || profileDraft.current_residence_obj || undefined;
+            const resolvedResidenceStr =
+              String(
+                profileDraft.current_residence ||
+                  profileDraft.address ||
+                  profileDraft.sp_extended?.current_address ||
+                  ''
+              ).trim() || undefined;
+            const resolvedSocialLinksArr =
+              Array.isArray(profileDraft.social_links) && profileDraft.social_links.length > 0
+                ? profileDraft.social_links
+                : Array.isArray(profileDraft.sp_extended?.social_links)
+                  ? profileDraft.sp_extended.social_links
+                  : [];
+
+            return {
+              claim_mode: 'NEW_PROFILE_21',
+              claimed_member_id: undefined,
+              child_type: resolvedChildType,
+              temp_relationship: resolvedChildType,
+              full_name: String(profileDraft.full_name || '').trim(),
+              alias: resolvedAliasVal,
+              alias_name: resolvedAliasVal,
+              gender: profileDraft.gender || 'NAM',
+              birth_day:
+                profileDraft.birth_day !== '' && profileDraft.birth_day != null
+                  ? Number(profileDraft.birth_day)
+                  : undefined,
+              birth_month:
+                profileDraft.birth_month !== '' &&
+                profileDraft.birth_month != null
+                  ? Number(profileDraft.birth_month)
+                  : undefined,
+              birth_year:
+                profileDraft.birth_year !== '' && profileDraft.birth_year != null
+                  ? Number(profileDraft.birth_year)
+                  : undefined,
+              is_birth_lunar: Boolean(profileDraft.is_birth_lunar),
+              birth_note: String(profileDraft.birth_note || '').trim() || undefined,
+              birth_place:
+                String(profileDraft.birth_place || '').trim() || undefined,
+              origin_address_kind: profileDraft.origin_address_kind || 'ORIGIN',
+              origin_address_obj: resolvedOriginObjVal,
+              birth_place_obj: resolvedOriginObjVal,
+              is_alive: profileDraft.is_alive !== false,
+              death_day:
+                profileDraft.is_alive === false &&
+                profileDraft.death_day !== '' &&
+                profileDraft.death_day != null
+                  ? Number(profileDraft.death_day)
+                  : undefined,
+              death_month:
+                profileDraft.is_alive === false &&
+                profileDraft.death_month !== '' &&
+                profileDraft.death_month != null
+                  ? Number(profileDraft.death_month)
+                  : undefined,
+              death_year:
+                profileDraft.is_alive === false &&
+                profileDraft.death_year !== '' &&
+                profileDraft.death_year != null
+                  ? Number(profileDraft.death_year)
+                  : undefined,
+              is_death_lunar:
+                profileDraft.is_alive === false
+                  ? profileDraft.is_death_lunar !== false
+                  : undefined,
+              death_note:
+                profileDraft.is_alive === false
+                  ? String(profileDraft.death_note || '').trim() || undefined
+                  : undefined,
+              generation:
+                profileDraft.generation !== '' && profileDraft.generation != null
+                  ? Number(profileDraft.generation)
+                  : undefined,
+              member_role: profileDraft.member_role || 'THANH_VIEN',
+              branch_name:
+                String(profileDraft.branch_name || '').trim() || undefined,
+              father_name:
+                String(profileDraft.father_name || '').trim() || undefined,
+              mother_name:
+                String(profileDraft.mother_name || '').trim() || undefined,
+              grandfather_name:
+                String(profileDraft.grandfather_name || '').trim() || undefined,
+              grandmother_name:
+                String(profileDraft.grandmother_name || '').trim() || undefined,
+              address: resolvedResidenceStr,
+              current_residence: resolvedResidenceStr,
+              residence_address_kind: profileDraft.residence_address_kind || 'RESIDENCE',
+              residence_address_obj: resolvedResidenceObjVal,
+              current_residence_obj: resolvedResidenceObjVal,
+              phone: resolvedPhone || undefined,
+              email: resolvedEmail || undefined,
+              note: String(profileDraft.note || '').trim(),
+              proof_documents: Array.isArray(profileDraft.proof_documents)
+                ? profileDraft.proof_documents
+                : [],
+              social_links: resolvedSocialLinksArr,
+              social_profiles:
+                profileDraft.social_profiles &&
+                typeof profileDraft.social_profiles === 'object'
+                  ? profileDraft.social_profiles
+                  : {},
+              sp_extended:
+                profileDraft.sp_extended && typeof profileDraft.sp_extended === 'object'
+                  ? profileDraft.sp_extended
+                  : undefined,
+            };
+          })();
 
     // AMEND-RP-OP-2026-02 V1.5.0 + Phase 2 Contracts [CLAIM_MODES, FUNC-04]
     const finalPayload = {
@@ -2586,8 +2736,16 @@ const JoinClanForm = ({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/80 px-3.5 py-2.5">
           <button
             type="button"
-            disabled={effectiveLoading}
-            onClick={async () => {
+            onClick={async (e) => {
+              console.warn('[DRAFT-AUDIT-FE][CLICK-ENTERED]', {
+                hasDraftToken: Boolean(draftToken),
+                draftTokenPrefix: String(draftToken || '').slice(0, 8),
+                effectiveLoading,
+                claimMode,
+                hasProfileDraft: Boolean(profileDraft && Object.keys(profileDraft).length > 0),
+              });
+              e?.preventDefault?.();
+              e?.stopPropagation?.();
               try {
                 const nowStr = new Date().toLocaleTimeString('vi-VN', {
                   hour: '2-digit',
@@ -2596,16 +2754,20 @@ const JoinClanForm = ({
                 const secretKeys = new Set(['password', 'confirmPassword', 'turnstileToken', 'hp_field']);
                 const safeFormFields = {};
                 if (formValues && typeof formValues === 'object') {
-                  for (const [k, v] of Object.entries(formValues)) {
-                    if (!secretKeys.has(k) && v !== undefined) {
-                      safeFormFields[k] = v;
+                  for (const [key, val] of Object.entries(formValues)) {
+                    if (!secretKeys.has(key) && val !== undefined) {
+                      safeFormFields[key] = val;
                     }
                   }
                 }
+                const preserved = preserveAddressFieldsInDraft(profileDraft || {});
                 const fullSnapshot = normalizeJoinDraft({
                   ...safeFormFields,
                   ...(profileDraft && typeof profileDraft === 'object' ? profileDraft : {}),
+                  ...preserved,
                 });
+                delete fullSnapshot.password;
+                delete fullSnapshot.confirmPassword;
                 console.warn('[DRAFT-AUDIT-FE][1-SAVE-PUT]', {
                   draftTokenPrefix: String(draftToken || '').slice(0, 8),
                   keys: Object.keys(fullSnapshot || {}),
@@ -2843,13 +3005,51 @@ const JoinClanForm = ({
               alarmId={`join-clan-${resolvedAlarmType}-${cleanAlarmMsg.slice(0, 24)}`}
               onClose={() => {
                 const target = pendingLocateTarget;
+                const activeAlertText = String(
+                  attentionMessage || phase2Banner?.message || ''
+                ).toLowerCase();
+                const isAccountOrCaptchaAlert =
+                  target?.cardKey === 'accountInfo' ||
+                  /(xác minh|người máy|captcha|bảo mật|tài khoản đăng nhập|mật khẩu)/.test(
+                    activeAlertText
+                  );
+
                 setAttentionMessage('');
                 setPhase2Banner?.(null);
                 setPendingLocateTarget(null);
+
+                if (isAccountOrCaptchaAlert) {
+                  // [UAT-Bug12-QX-SSOT] Mở ĐÚNG Card "Bước 1: Thông tin tài khoản đăng nhập" (accountCardRef / setAccountCardCollapsed)
+                  setAccountCardCollapsed(false);
+                  guidedFlow?.goToField?.('accountInfo');
+                  window.setTimeout(() => {
+                    try {
+                      captchaZone?.triggerChallenge?.();
+                      captchaZone?.reset?.();
+                    } catch (_) {}
+                    const container = accountCardRef?.current || document;
+                    const captchaEl =
+                      container.querySelector(
+                        '[data-captcha-zone], .cf-turnstile, iframe[src*="turnstile"], [data-field-key="captcha"]'
+                      ) ||
+                      document.querySelector(
+                        '[data-captcha-zone], .cf-turnstile, iframe[src*="turnstile"], [data-field-key="captcha"]'
+                      ) ||
+                      accountCardRef?.current;
+                    if (captchaEl && typeof captchaEl.scrollIntoView === 'function') {
+                      captchaEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      captchaEl.focus?.({ preventScroll: true });
+                      captchaEl.classList?.add('ring-4', 'ring-amber-400', 'rounded-xl', 'transition-all');
+                      window.setTimeout(() => {
+                        captchaEl.classList?.remove('ring-4', 'ring-amber-400');
+                      }, 4000);
+                    }
+                  }, 260);
+                  return;
+                }
+
                 if (target) {
-                  if (target.cardKey === 'accountInfo') {
-                    setAccountGateCollapsed(false);
-                  } else if (target.cardKey === 'clanSelect') {
+                  if (target.cardKey === 'clanSelect') {
                     setClanCardExpanded?.(true);
                   } else if (target.cardKey === 'personalInfo') {
                     setPersonalCardExpanded?.(true);
@@ -2857,10 +3057,9 @@ const JoinClanForm = ({
                   window.setTimeout(() => {
                     const el =
                       (target.fieldName &&
-                        (document.querySelector(`[data-field-key="${target.fieldName}"]`) || document.querySelector(`[name="${target.fieldName}"]`) ||
+                        (document.querySelector(`[data-field-key="${target.fieldName}"]`) ||
+                          document.querySelector(`[name="${target.fieldName}"]`) ||
                           document.getElementById(target.fieldName))) ||
-                      (target.fieldName === 'captcha' &&
-                        document.querySelector('[data-captcha-zone], .cf-turnstile, iframe[src*="turnstile"]')) ||
                       null;
                     if (el && typeof el.scrollIntoView === 'function') {
                       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2945,7 +3144,8 @@ const JoinClanForm = ({
             {/* =================================================================
                 CARD ĐỆM 0: XÁC NHẬN TÀI KHOẢN (Card 2 dòng / 3 cột chuẩn UAT-IMP3)
                ================================================================= */}
-            <div ref={accountGateCardRef}>
+            {!isRevision && (
+<div ref={accountGateCardRef}>
               <CollapsibleDetailCard
                 title="Xác nhận tài khoản"
                 statusLabel={accountGateConfirmed ? 'Đã xác nhận' : 'Chưa xác nhận'}
@@ -3029,7 +3229,7 @@ const JoinClanForm = ({
                 ) : (
                   <div className="space-y-3">
                     <p className="text-base font-semibold text-slate-700">
-                      Bác đã từng có sẵn tài khoản đăng nhập Gia Phả Số chưa?
+                      Bác đã từng tạo tài khoản hoặc nộp hồ sơ trên Gia Phả Số chưa?
                     </p>
 
                     <div className="grid grid-cols-1 gap-3">
@@ -3046,10 +3246,10 @@ const JoinClanForm = ({
                       >
                         <p className="flex items-center gap-2 text-base font-bold text-blue-900">
                           <LogIn size={18} className="shrink-0" />
-                          <span>Bác đã có sẵn tài khoản</span>
+                          <span>Bác đã tạo tài khoản / đã nộp hồ sơ</span>
                         </p>
                         <p className="mt-1 text-base font-medium text-slate-700">
-                          Chuyển sang màn hình Đăng nhập để vào hệ thống.
+                          Chuyển sang màn hình Đăng nhập để vào hệ thống hoặc bổ sung hồ sơ đang chờ duyệt.
                         </p>
                       </button>
 
@@ -3075,10 +3275,10 @@ const JoinClanForm = ({
                       >
                         <p className="flex items-center gap-2 text-base font-bold text-emerald-900">
                           <UserPlus size={18} className="shrink-0" />
-                          <span>Bác chưa có tài khoản</span>
+                          <span>Bác chưa từng tạo tài khoản</span>
                         </p>
                         <p className="mt-1 text-base font-medium text-slate-700">
-                          Bắt đầu tìm dòng họ và tạo tài khoản đăng nhập mới.
+                          Bắt đầu tạo tài khoản đăng nhập và khai báo hồ sơ gia nhập dòng họ.
                         </p>
                       </button>
                     </div>
@@ -3086,11 +3286,14 @@ const JoinClanForm = ({
                 )}
               </CollapsibleDetailCard>
             </div>
+)}
 
             {/* =================================================================
                 CARD BƯỚC 3: THÔNG TIN TÀI KHOẢN ĐĂNG NHẬP + CAPTCHA + RÀ SOÁT
                ================================================================= */}
-            {accountGateConfirmed && (
+            {/* [UAT-IMP13-QX] Khi isRevision === true, Guest đã xác thực mật khẩu thành công qua LoginForm:
+                ẩn cả Card "Bước 1: Thông tin tài khoản đăng nhập" lẫn nút "Tiếp tục rà soát →" gắn ngay bên dưới để không bắt login 2 lần */}
+            {accountGateConfirmed && !isRevision && (
               <div ref={accountCardRef} className="space-y-6">
                 <GuidedFieldWrapper
                   fieldKey="accountInfo"
@@ -3119,8 +3322,9 @@ const JoinClanForm = ({
                         : 'pending'
                     }
                     voiceText={zoneHelpText.accountInfo}
-                    expanded={!accountCardCollapsed}
-                    onToggle={(next) => setAccountCardCollapsed(!next)}
+                    expanded={true}
+                    disableToggle={true}
+                    onToggle={() => setAccountCardCollapsed(false)}
                     disabled={effectiveLoading}
                   >
                     <div className="space-y-5">
@@ -3353,6 +3557,11 @@ const JoinClanForm = ({
                       {/* 4. Xác thực Anti-Bot & Nút xác nhận Bước 1 */}
                       {!isRevision && (
                         <div className="pt-2 space-y-3 border-t border-slate-100">
+                          {/* [UAT-Bug13-QX] Chỉ dẫn trực quan giúp EU nhận biết Turnstile CAPTCHA đã xác thực xong */}
+                          <p className="rounded-xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-2.5 text-base font-bold text-emerald-900">
+                            ✓ Khi bác thấy dấu tích màu xanh là đã hoàn thành xác thực.
+                          </p>
+
                           <CaptchaAttentionField
                             captchaZone={captchaZone}
                             guidedFlow={guidedFlow}
@@ -3384,6 +3593,36 @@ const JoinClanForm = ({
                     </div>
                   </CollapsibleDetailCard>
                 </GuidedFieldWrapper>
+
+                {/* [UAT-Bug13-QX] Nút "Tiếp tục rà soát →" đặt ngay sát Card Bước 1 để EU sau khi làm mới CAPTCHA
+                    có thể chuyển thẳng sang WaitingPage mà không phải cuộn xuống tận cuối trang */}
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm">
+                  <button
+                    type="button"
+                    onClick={nextStep}
+                    disabled={!reviewGateStatus.enabled}
+                    className={`min-h-[48px] h-12 w-full px-5 text-base rounded-xl font-bold whitespace-nowrap transition-all ${
+                      !reviewGateStatus.enabled
+                        ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                        : 'bg-emerald-600 text-white shadow-md hover:bg-emerald-700'
+                    }`}
+                  >
+                    {phoneChecking || emailChecking
+                      ? 'Đang kiểm tra...'
+                      : isMultiHomeBypassOtp
+                        ? 'Gửi hồ sơ gia nhập ngay (Bỏ qua OTP) →'
+                        : 'Tiếp tục rà soát →'}
+                  </button>
+
+                  {!reviewGateStatus.enabled && reviewGateStatus.reason && (
+                    <p
+                      role="status"
+                      className="mt-2 text-base font-semibold leading-relaxed text-amber-800"
+                    >
+                      {reviewGateStatus.reason}
+                    </p>
+                  )}
+                </div>
               </div>
             )}
 
@@ -3645,6 +3884,7 @@ const JoinClanForm = ({
                       {claimMode === 'NEW_PROFILE_21' && (
                         <RegistrationProfileForm
                           value={profileDraft}
+                          clanName={selectedTenant?.name || ''}
                           disabled={effectiveLoading}
                           errors={profileErrors}
                           focusRequest={childFocusRequest}
