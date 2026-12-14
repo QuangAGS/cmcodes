@@ -1,17 +1,19 @@
 /**
  * ============================================================================
  * PATH       : src/features/nop-onboarding/api/nopApi.js
- * DATETIME   : 2026-12-14T14:25:00+07:00
- * VERSION    : 1.1.0-NOP-V3.1-SLICE4-HOTFIX1
+ * DATETIME   : 2026-12-14T17:45:00+07:00
+ * VERSION    : 1.2.0-NOP-V3.1-CTX01-06
  * DESCRIPTION:
- * - Tầng gọi API tập trung cho luồng NOP v3.1.0-FINAL-FROZEN.
- * - Tái sử dụng trực tiếp src/lib/apiClient.js hiện có.
- * - Đồng bộ endpoint tìm kiếm dòng họ công khai thực tế của hệ thống:
- *   GET /public/tenants/search?q=<keyword> (kèm header X-Turnstile-Token).
+ * - Tầng gọi API tập trung cho luồng NOP v3.1.0-FINAL-FROZEN:
+ *   + GET /public/tenants/search?q=<keyword> (tìm dòng họ công khai).
+ *   + GET /public/tenants/:tenantId/members/claim-search?q=<keyword>
+ *     (tìm thành viên chính thức trên cây gia phả cho CTX-02 SELF_CLAIM).
+ *   + POST/GET/PUT /auth/register-draft & POST /auth/register.
  * ============================================================================
  * CHANGELOGS:
- * - 2026-12-14T12:05:00+07:00: Khởi tạo nopApi.js cho Slice 3 (Tuân thủ nghiêm ngặt QX Q1-Q4).
- * - 2026-12-14T14:25:00+07:00: Sửa endpoint tìm kiếm dòng họ sang /public/tenants/search?q= theo SSOT publicSearch.routes.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T12:05:00+07:00: Khởi tạo nopApi.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T14:25:00+07:00: Sửa endpoint /public/tenants/search?q= (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T17:45:00+07:00: Bổ sung searchPublicClaimMembers() cho CTX-02 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -28,6 +30,27 @@ export async function searchPublicTenants(query = '', { turnstileToken = '' } = 
     params: { q },
     headers,
   });
+  return res.data?.data || [];
+}
+
+export async function searchPublicClaimMembers(
+  tenantId,
+  query = '',
+  { turnstileToken = '' } = {}
+) {
+  const tid = String(tenantId || '').trim();
+  const q = String(query || '').trim();
+  if (!tid || q.length < 2) {
+    return [];
+  }
+  const headers = turnstileToken ? { 'X-Turnstile-Token': turnstileToken } : undefined;
+  const res = await apiClient.get(
+    `/public/tenants/${encodeURIComponent(tid)}/members/claim-search`,
+    {
+      params: { q },
+      headers,
+    }
+  );
   return res.data?.data || [];
 }
 

@@ -123,6 +123,7 @@ export default function NopOnboardingPage() {
     : [];
 
   const initialSeed = {
+    stage: navSeed.isRevision ? "FTBD" : "TRIAGE",
     isAuthenticatedEeu: Boolean(user && user.status === 'DA_DUYET'),
     activeMemberLinksCount: approvedLinks.length,
     identifier: navSeed.identifier || user?.phone || user?.email || '',

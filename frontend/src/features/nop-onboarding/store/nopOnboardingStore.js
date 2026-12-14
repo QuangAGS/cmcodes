@@ -1,16 +1,21 @@
 /**
  * ============================================================================
  * PATH       : src/features/nop-onboarding/store/nopOnboardingStore.js
- * DATETIME   : 2026-12-14T12:05:00+07:00
- * VERSION    : 1.0.0-NOP-V3.1-SLICE3
+ * DATETIME   : 2026-12-14T17:45:00+07:00
+ * VERSION    : 1.2.0-NOP-V3.1-CTX01-06
  * DESCRIPTION:
- * - Store tập trung (React Context + useReducer) quản lý toàn bộ trạng thái
- *   luồng NOP v3.1.0-FINAL-FROZEN từ LP (/auth) -> Pre-NOP Triage -> FTBD.
- * - Tránh prop drilling và đồng bộ nhất quán dữ liệu SPAF + 5 vai trò thân nhân
- *   trung tính (CHA, ME, ONG, BA, VO_CHONG).
+ * - Store tập trung quản lý toàn bộ trạng thái luồng NOP v3.1.0-FINAL-FROZEN
+ *   cho cả 6 ngữ cảnh CTX-01..06:
+ *   + Pre-NOP Triage (Câu 0 -> Câu n).
+ *   + Target Member (CTX-02 SELF_CLAIM) & 3 câu hỏi xác minh gia mật.
+ *   + Anchor Spec (ANC-0..4 / ANC-ROOT), Referrer (bắt buộc khi ANC-0),
+ *     Proxy Relation (CTX-03), và Ancestral Hall / Founder Ancestor (CTX-05).
+ *   + SPF 12 trường + 5 vai trò thân nhân trung tính (CHA, ME, ONG, BA, VO_CHONG).
  * ============================================================================
  * CHANGELOGS:
  * - 2026-12-14T12:05:00+07:00: Khởi tạo nopOnboardingStore.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T15:30:00+07:00: Bổ sung platform_terms_consented (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T17:45:00+07:00: Mở rộng state đầy đủ cho CTX-01..06 (ANC-0..4, Referrer, Security Answers, Claimed Member, Proxy, Clan Setup) (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -38,7 +43,7 @@ function createInitialRelativesMap() {
 
 export function createInitialNopState(seed = {}) {
   return {
-    stage: seed.stage || 'TRIAGE', // 'TRIAGE' | 'FTBD' | 'REVIEW' | 'SUBMITTED'
+    stage: seed.stage || (seed.isRevision ? 'FTBD' : 'TRIAGE'),
     caseId: seed.caseId || null,
     draftToken: seed.draftToken || null,
     draftVersion: Number(seed.draftVersion || 1),
@@ -52,14 +57,18 @@ export function createInitialNopState(seed = {}) {
 
     // Pre-NOP Triage (Câu 0 -> Câu n)
     triage: {
-      channelSource: seed.triage?.channelSource || '', // Câu 0: a | b | c | d
-      purpose: seed.triage?.purpose || '', // Câu 1: join | setup | proxy
-      clanRelation: seed.triage?.clanRelation || '', // Câu 2: noi | ngoai | vo_chong | dau_re
-      treePresence: seed.triage?.treePresence || '', // Câu 3: on_tree | not_on_tree
+      channelSource: seed.triage?.channelSource || '',
+      purpose: seed.triage?.purpose || '',
+      clanRelation: seed.triage?.clanRelation || '',
+      treePresence: seed.triage?.treePresence || '',
+      platformTermsConsented: Boolean(seed.triage?.platformTermsConsented),
+      platformTermsConsentedAt: seed.triage?.platformTermsConsentedAt || '',
       targetTenantId: seed.triage?.targetTenantId || '',
       targetTenantName: seed.triage?.targetTenantName || '',
       clanSetupInfo: {
         clanName: seed.triage?.clanSetupInfo?.clanName || '',
+        ancestralHallPlace: seed.triage?.clanSetupInfo?.ancestralHallPlace || '',
+        founderAncestorName: seed.triage?.clanSetupInfo?.founderAncestorName || '',
         description: seed.triage?.clanSetupInfo?.description || '',
       },
       rulesAgreement: {
@@ -73,6 +82,27 @@ export function createInitialNopState(seed = {}) {
       },
     },
 
+    // Dữ liệu CTX-02 SELF_CLAIM (hồ sơ có sẵn trên cây + 3 câu hỏi xác minh)
+    claimTarget: {
+      member: seed.claimTarget?.member || null,
+      securityAnswers: {
+        father_name_answer: seed.claimTarget?.securityAnswers?.father_name_answer || '',
+        mother_name_answer: seed.claimTarget?.securityAnswers?.mother_name_answer || '',
+        birth_or_branch_answer:
+          seed.claimTarget?.securityAnswers?.birth_or_branch_answer || '',
+      },
+    },
+
+    // Dữ liệu điểm neo (ANC-0..4) & Người giới thiệu / Khai hộ
+    lineageAnchor: {
+      anchorLevel: seed.lineageAnchor?.anchorLevel || 'ANC-3', // ANC-3 | ANC-2 | ANC-4 | ANC-0
+      anchorNote: seed.lineageAnchor?.anchorNote || '',
+      proxyRelationToApplicant: seed.lineageAnchor?.proxyRelationToApplicant || '',
+      proxyConfirmed: Boolean(seed.lineageAnchor?.proxyConfirmed),
+      referrerFullName: seed.lineageAnchor?.referrerFullName || '',
+      referrerPhone: seed.lineageAnchor?.referrerPhone || '',
+    },
+
     // Dữ liệu SPF lõi của bản thân / người được khai hộ (bọc qua SAMF)
     spfMember: createEmptySamfMember({
       phone: seed.phone || '',
@@ -83,7 +113,6 @@ export function createInitialNopState(seed = {}) {
     // 5 vai trò thân nhân trung tính (Cha, Mẹ, Ông, Bà, Vợ / Chồng)
     relativesByRole: createInitialRelativesMap(),
 
-    // Trạng thái xung đột phiên bản nháp (HTTP 409)
     versionConflict: null,
   };
 }
@@ -93,17 +122,15 @@ function nopReducer(state, action) {
     case 'SET_STAGE':
       return { ...state, stage: action.stage };
 
-    case 'UPDATE_TRIAGE': {
-      const nextTriage = {
-        ...state.triage,
-        ...action.patch,
-      };
+    case 'UPDATE_TRIAGE':
       return {
         ...state,
-        triage: nextTriage,
+        triage: {
+          ...state.triage,
+          ...action.patch,
+        },
         isDirty: true,
       };
-    }
 
     case 'UPDATE_CLAN_SETUP_INFO':
       return {
@@ -114,6 +141,30 @@ function nopReducer(state, action) {
             ...state.triage.clanSetupInfo,
             ...action.patch,
           },
+        },
+        isDirty: true,
+      };
+
+    case 'UPDATE_CLAIM_TARGET':
+      return {
+        ...state,
+        claimTarget: {
+          ...state.claimTarget,
+          ...action.patch,
+          securityAnswers: {
+            ...state.claimTarget.securityAnswers,
+            ...(action.patch?.securityAnswers || {}),
+          },
+        },
+        isDirty: true,
+      };
+
+    case 'UPDATE_LINEAGE_ANCHOR':
+      return {
+        ...state,
+        lineageAnchor: {
+          ...state.lineageAnchor,
+          ...action.patch,
         },
         isDirty: true,
       };
@@ -198,8 +249,12 @@ export function NopOnboardingProvider({ initialSeed, children }) {
   );
 
   const derivedTriage = useMemo(
-    () => resolveTriageContext(state.triage),
-    [state.triage]
+    () =>
+      resolveTriageContext(state.triage, {
+        isAuthenticatedEeu: state.isAuthenticatedEeu,
+        isRevision: state.isRevision,
+      }),
+    [state.triage, state.isAuthenticatedEeu, state.isRevision]
   );
 
   const value = useMemo(
