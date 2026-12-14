@@ -1,8 +1,8 @@
 /**
  * =============================================================================
  * PATH        : src/types/metadata.js
- * DATETIME    : 2026-11-29T17:30:00+07:00
- * VERSION     : 2.0.0-WP-U5L-01-UML-METADATA
+ * DATETIME    : 2026-12-14T11:10:00+07:00
+ * VERSION     : 2.1.0-NOP-V3.1-SLICE1
  * DESCRIPTION :
  * - Chuẩn hóa đọc/ghi namespace cho onboarding_cases.metadata [ARCH-06].
  * - [WP-U5L-01] Bổ sung chuẩn hóa namespace cho user_member_links.metadata
@@ -18,10 +18,16 @@ const ALLOWED_METADATA_KEYS = Object.freeze([
   'staging_cleanup',
   'offline_verifications',
   'referral_history',
+  'spaf',
+  'draft_version',
+  'legacy_snapshot',
+  'rap_seed',
+  'registration_profile',
 ]);
 
 const ALLOWED_UML_METADATA_KEYS = Object.freeze([
   'unanchored_grant',
+  'source_onboarding_case_id',
 ]);
 
 /**
