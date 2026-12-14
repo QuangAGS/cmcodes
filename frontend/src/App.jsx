@@ -37,6 +37,7 @@ import { ClanSetupPage } from './features/membership/pages/ClanSetupPage';
 
 // --- Entity Resolution integrated (Small Trees hợp nhất về Single 5L Pipeline /op/mfo/plan) ---
 import { EntityResolutionWizardPage } from './features/mfo/entity-resolution/EntityResolutionWizardPage';
+import NopOnboardingPage from './features/nop-onboarding/pages/NopOnboardingPage.jsx';
 
 // --- Lazy pages ---
 const HomePage = lazy(() => import('./pages/HomePage.jsx'));
@@ -161,6 +162,7 @@ const AppRouter = () => {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/auth" element={<AuthPage />} />
+          <Route path="/onboarding/nop" element={<NopOnboardingPage />} />
 
         {/* Đồng thuận Người được khai hộ (Magic Link 1 lần dùng - UC-03) */}
         <Route

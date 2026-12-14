@@ -1,10 +1,15 @@
 /**
  * PATH       : src/shared/errors/codes/onboarding.codes.js
- * DATETIME   : 2026-07-21T19:05:00+07:00
- * VERSION    : 1.0.0-CED-1.1
- * DESCRIPTION: Mã lỗi Onboarding Process (OPD v1.2).
- *              Cover: create case, profile, submit, review, approve/reject, branch, merge.
+ * DATETIME   : 2026-12-14T12:00:00+07:00
+ * VERSION    : 1.1.0-NOP-V3.1-SLICE2
+ * DESCRIPTION: Mã lỗi Onboarding Process (OPD v1.2 + NOP v3.1.0-FINAL-FROZEN).
+ *              Cover: create case, profile, submit, review, approve/reject, branch, merge,
+ *              Single Active Case Guard (429), Optimistic Lock (409), EEU Proxy Guard (403),
+ *              CLAN_SETUP Dual Contact (400), Auth 423 Separation.
  *              Pure constants only — zero business import.
+ * CHANGELOGS :
+ * - 2026-07-21T19:05:00+07:00: Khởi tạo CED-1.1 onboarding.codes.js.
+ * - 2026-12-14T12:00:00+07:00: Bổ sung các mã lỗi NOP v3.1.0-FINAL-FROZEN Slice 2 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  */
 
 'use strict';
@@ -40,6 +45,14 @@ const ONBOARDING = Object.freeze({
   // Permission
   NOT_CASE_OWNER: 'ONBOARDING_NOT_CASE_OWNER',
   ADMIN_REQUIRED: 'ONBOARDING_ADMIN_REQUIRED',
+
+  // NOP v3.1.0-FINAL-FROZEN (Slice 2 Guards & Concurrency)
+  ACTIVE_CASE_LIMIT_EXCEEDED: 'ACTIVE_CASE_LIMIT_EXCEEDED',
+  DRAFT_VERSION_CONFLICT: 'DRAFT_VERSION_CONFLICT',
+  PROXY_REQUIRES_ACTIVE_EEU: 'PROXY_REQUIRES_ACTIVE_EEU',
+  CLAN_SETUP_PHONE_AND_EMAIL_REQUIRED: 'CLAN_SETUP_PHONE_AND_EMAIL_REQUIRED',
+  SPAF_SCHEMA_VERSION_MISMATCH: 'SPAF_SCHEMA_VERSION_MISMATCH',
+  ACCOUNT_NEEDS_REVISION_LOCK: 'ACCOUNT_NEEDS_REVISION_LOCK',
 });
 
 module.exports = ONBOARDING;

@@ -1,7 +1,7 @@
 /**
  * PATH       : src/shared/errors/httpMap.js
- * DATETIME   : 2026-07-22T07:25:00+07:00
- * VERSION    : 1.0.0-CED-1.1
+ * DATETIME   : 2026-12-14T11:55:00+07:00
+ * VERSION    : 1.1.0-NOP-V3.1-SLICE2
  * DESCRIPTION: Ánh xạ mã lỗi → HTTP status code (CED E4 Status Honesty).
  *              423 dùng cho lifecycle/workflow state (CHO_DUYET, tenant pending, onboarding wrong state).
  *              Pure map — zero side-effect.

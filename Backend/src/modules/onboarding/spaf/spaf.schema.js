@@ -1,8 +1,8 @@
 /**
  * ============================================================================
  * PATH       : src/modules/onboarding/spaf/spaf.schema.js
- * DATETIME   : 2026-12-14T11:10:00+07:00
- * VERSION    : 1.0.0-NOP-V3.1-SLICE1
+ * DATETIME   : 2026-12-14T11:40:00+07:00
+ * VERSION    : 1.0.1-NOP-V3.1-SLICE1
  * DESCRIPTION:
  * - Định nghĩa JSON Schema & bộ kiểm tra hợp lệ cho SPF (12 trường chuẩn SAMF)
  *   và SPAF v2.0-NOP (Standard Person Application Format).
@@ -12,6 +12,7 @@
  * ============================================================================
  * CHANGELOGS:
  * - 2026-12-14T11:10:00+07:00: Khởi tạo spaf.schema.js cho NOP v3.1.0 Slice 1 (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T11:40:00+07:00: Chuẩn hóa biến thông báo lỗi trước khi push vào mảng errors để tránh rủi ro mất ngoặc mở (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -83,7 +84,8 @@ function validateSpafPayload(spaf, options = {}) {
   }
 
   if (spaf.schema_version !== SPAF_SCHEMA_VERSION) {
-    errors.push(`Phiên bản schema SPAF không hợp lệ: yêu cầu ${SPAF_SCHEMA_VERSION}.`);
+    const versionMsg = 'Phiên bản schema SPAF không hợp lệ: yêu cầu ' + SPAF_SCHEMA_VERSION + '.';
+    errors.push(versionMsg);
   }
 
   if (!spaf.spf || typeof spaf.spf !== 'object') {
@@ -91,7 +93,8 @@ function validateSpafPayload(spaf, options = {}) {
   } else {
     for (const field of SPF_CORE_FIELDS) {
       if (!(field in spaf.spf)) {
-        errors.push(`Thiếu trường SPF bắt buộc: ${field}.`);
+        const missingFieldMsg = 'Thiếu trường SPF bắt buộc: ' + field + '.';
+        errors.push(missingFieldMsg);
       }
     }
 
@@ -118,11 +121,13 @@ function validateSpafPayload(spaf, options = {}) {
   }
 
   if (spaf.context_code && !VALID_CONTEXT_CODES.includes(spaf.context_code)) {
-    errors.push(`Mã ngữ cảnh không hợp lệ: ${spaf.context_code}.`);
+    const invalidCtxMsg = 'Mã ngữ cảnh không hợp lệ: ' + spaf.context_code + '.';
+    errors.push(invalidCtxMsg);
   }
 
   if (spaf.anchor_type && !VALID_ANCHOR_TYPES.includes(spaf.anchor_type)) {
-    errors.push(`Loại điểm neo không hợp lệ: ${spaf.anchor_type}.`);
+    const invalidAnchorMsg = 'Loại điểm neo không hợp lệ: ' + spaf.anchor_type + '.';
+    errors.push(invalidAnchorMsg);
   }
 
   if (!Array.isArray(spaf.relatives)) {
@@ -130,16 +135,25 @@ function validateSpafPayload(spaf, options = {}) {
   } else {
     spaf.relatives.forEach((rel, index) => {
       if (!rel || typeof rel !== 'object') {
-        errors.push(`Bản ghi thân nhân tại vị trí ${index} không hợp lệ.`);
+        const invalidRelMsg = 'Bản ghi thân nhân tại vị trí ' + index + ' không hợp lệ.';
+        errors.push(invalidRelMsg);
         return;
       }
       if (!NEUTRAL_RELATIVE_ROLES.includes(rel.role)) {
-        errors.push(
-          `Thân nhân tại vị trí ${index} dùng nhãn vai trò không hợp lệ (${rel.role}). Chỉ chấp nhận: ${NEUTRAL_RELATIVE_ROLES.join(', ')}.`
-        );
+        const invalidRoleMsg =
+          'Thân nhân tại vị trí ' +
+          index +
+          ' dùng nhãn vai trò không hợp lệ (' +
+          rel.role +
+          '). Chỉ chấp nhận: ' +
+          NEUTRAL_RELATIVE_ROLES.join(', ') +
+          '.';
+        errors.push(invalidRoleMsg);
       }
       if (strict && !rel.is_unknown && !String(rel.full_name || '').trim()) {
-        errors.push(`Vui lòng nhập họ tên cho thân nhân (${rel.role}) hoặc đánh dấu Không biết.`);
+        const missingNameMsg =
+          'Vui lòng nhập họ tên cho thân nhân (' + rel.role + ') hoặc đánh dấu Không biết.';
+        errors.push(missingNameMsg);
       }
     });
   }

@@ -1,7 +1,7 @@
 /**
  * =============================================================================
  * PATH        : frontend/src/pages/AuthPage.jsx
- * DATETIME    : 2026-12-12T19:45:00+07:00
+ * DATETIME    : 2026-12-14T12:20:00+07:00
  * VERSION     : 24.9.0-ISO29148-RPOP-NO-TOAST
  * DESCRIPTION : Trang xác thực (Login / Register / Forgot / Reset).
  *               - Giữ redirect sau login.
@@ -128,6 +128,10 @@ export default function AuthPage() {
     setRegisterRevisionMode(false);
     setRevisionContext(null);
     setRuntimeVersion((prev) => prev + 1);
+    if (import.meta.env.VITE_NOP_V3_ENABLED === 'true') {
+      navigate('/onboarding/nop');
+      return;
+    }
     setView('register');
   };
 
@@ -331,9 +335,7 @@ export default function AuthPage() {
           setRevisionContext({
             identifier: loginData?.identifier || '',
             password: loginData?.password || '',
-            password: loginData?.password || '',
-            password: loginData?.password || '',
-            canEdit: true,
+canEdit: true,
             reviewNote,
             tempSnapshot,
             caseMetadata,
