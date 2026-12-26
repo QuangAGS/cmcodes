@@ -16,13 +16,13 @@
 
 const crypto = require('crypto');
 const { prisma, withTransaction, audit, tenantContext } = require('../../lib/prisma.js');
-const { normalizePlanBody, fail } = require('./mfo.payload.js');
+const { normalizePlanBody, fail, readPersistedMfoFlowId } = require('./mfo.payload.js');
 const { mfoWriteBpl, mfoSilentEmit } = require('./mfo.ledger.js');
 const { collectHoldMemberIds, findHoldConflict } = require('./mfo.hold.js');
 const { expiresAtFor } = require('./mfo.ttl.js');
 const { normalizeStaging, evaluateConcretizationCompleteness } = require('./mfo.smp.js');
 const { assertCanCreateUnanchoredLot } = require('./mfo.grant.js');
-const { consumeRapSeedOnce } = require('./mfo.seed.js');
+const { consumeRapSeedOnce, readPersistedNopFlowFromCase } = require('./mfo.seed.js');
 const { assertEarlyNoCycleWithProposedAnchor } = require('../genealogy/topology.guard.js');
 
 const OPEN = ['DRAFT', 'PENDING', 'UNDER_REVIEW', 'NEEDS_REVISION'];
@@ -1733,9 +1733,23 @@ const mfoService = {
         }
 
         const existingPayload = (existing && existing.payload) || {};
+        // [AMEND-MFO-2026-02 V1.2] mfo_flow_id lấy từ payload đã lưu của lô, hoặc từ seed handoff
+        // của hồ sơ NOP nguồn. Không nhận từ body client và không suy diễn từ lot_mode.
+        let persistedFlowId = existingPayload.mfo_flow_id || null;
+        let persistedFlowCaseId = existingPayload.source_onboarding_case_id || null;
+        const bodySourceCaseId = body.source_onboarding_case_id || body.sourceOnboardingCaseId || null;
+        if (!persistedFlowId && bodySourceCaseId) {
+          const persistedFlow = await readPersistedNopFlowFromCase(tx, bodySourceCaseId);
+          if (persistedFlow) {
+            persistedFlowId = persistedFlow.mfo_flow_id;
+            persistedFlowCaseId = String(bodySourceCaseId);
+          }
+        }
         const mergedPayload = {
           ...existingPayload,
           ...payload,
+          ...(persistedFlowId ? { mfo_flow_id: persistedFlowId } : {}),
+          ...(persistedFlowCaseId ? { source_onboarding_case_id: persistedFlowCaseId } : {}),
           target_member_id: body.target_member_id || existingPayload.target_member_id || payload.origin_member_id,
           origin_member_id: payload.origin_member_id || existingPayload.origin_member_id,
           selected_canvas_depth: payload.k,
@@ -2089,7 +2103,22 @@ const mfoService = {
     const b = body || {};
     const lotMode = String(row.payload?.lot_mode || 'ANCHORED').toUpperCase();
     const genRaw = b.granted_generation != null ? b.granted_generation : b.generation;
-    const grantedGeneration = genRaw != null && genRaw !== '' ? Number(genRaw) : (lotMode === 'UNANCHORED' ? 1 : NaN);
+    // [AMEND-MFO-2026-02 V1.2] ANC-0 / UNANCHORED_5L: không mặc định granted_generation = 1.
+    const isUnanchored5LFlow =
+      lotMode === 'UNANCHORED' && readPersistedMfoFlowId(row.payload) === 'UNANCHORED_5L';
+    const grantedGeneration =
+      genRaw != null && genRaw !== ''
+        ? Number(genRaw)
+        : lotMode === 'UNANCHORED' && !isUnanchored5LFlow
+          ? 1
+          : NaN;
+    if (isUnanchored5LFlow && (!Number.isInteger(grantedGeneration) || grantedGeneration < 1)) {
+      fail(
+        'Cụm 5L chưa gắn neo (ANC-0 / UNANCHORED_5L) bắt buộc chốt granted_generation (>= 1) tại Cửa 1.',
+        422,
+        'GRANTED_GENERATION_REQUIRED'
+      );
+    }
     if (!Number.isFinite(grantedGeneration) || grantedGeneration < 1) {
       fail('Phê PLAN bắt buộc granted_generation (>= 1).', 422, 'MFO_GENERATION_REQUIRED');
     }
@@ -2578,7 +2607,21 @@ const mfoService = {
 
     const b = body || {};
     const lotMode = String(row.payload.lot_mode || 'ANCHORED').toUpperCase();
-    if (lotMode === 'UNANCHORED') {
+    // [AMEND-MFO-2026-02 V1.2] Đọc mfo_flow_id đã lưu (không suy diễn). ANC-0 / UNANCHORED_5L
+    // không bắt buộc resolvedAnchorMemberId tại Cửa 2; gắn Cây Chính là thủ công bởi CLAN_ADMIN.
+    const persistedMfoFlowId = readPersistedMfoFlowId(row.payload);
+    const isUnanchored5LFlow = lotMode === 'UNANCHORED' && persistedMfoFlowId === 'UNANCHORED_5L';
+    if (isUnanchored5LFlow) {
+      const grantedRaw = row.payload.granted_generation;
+      const grantedGen = grantedRaw == null || grantedRaw === '' ? NaN : Number(grantedRaw);
+      if (!Number.isInteger(grantedGen) || grantedGen < 1) {
+        fail(
+          'Cụm 5L chưa gắn neo (ANC-0 / UNANCHORED_5L) bắt buộc có granted_generation (>= 1) khi duyệt Cửa 2.',
+          422,
+          'GRANTED_GENERATION_REQUIRED'
+        );
+      }
+    } else if (lotMode === 'UNANCHORED') {
       const resolvedAnchorId = b.resolved_anchor_member_id || b.resolvedAnchorMemberId || null;
       const relationType = String(b.anchor_relation_type || b.anchorRelationType || '').toUpperCase();
       const VALID_ANCHOR_RELATIONS = new Set([

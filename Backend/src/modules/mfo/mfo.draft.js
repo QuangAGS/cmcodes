@@ -17,7 +17,7 @@ const { prisma, withTransaction } = require('../../lib/prisma.js');
 const { fail } = require('./mfo.payload.js');
 const { assertCanCreateUnanchoredLot } = require('./mfo.grant.js');
 const { mfoWriteBpl } = require('./mfo.ledger.js');
-const { consumeRapSeedOnce } = require('./mfo.seed.js');
+const { consumeRapSeedOnce, readPersistedNopFlowFromCase } = require('./mfo.seed.js');
 
 function actorIdOf(user) {
   return user && (user.id || user.userId);
@@ -78,7 +78,8 @@ async function saveDraft({ user, body, correlationId }) {
         status: 'DRAFT',
       },
       orderBy: { updated_at: 'desc' },
-      select: { id: true, status: true, updated_at: true, correlation_id: true, expires_at: true },
+      // [AMEND-MFO-2026-02 V1.2] Đọc kèm payload để bảo toàn mfo_flow_id khi lưu lại bản nháp đang mở.
+      select: { id: true, status: true, updated_at: true, correlation_id: true, expires_at: true, payload: true },
     }),
     keepId
       ? prisma.proposals.findUnique({
@@ -134,6 +135,13 @@ async function saveDraft({ user, body, correlationId }) {
   };
   // <2026-10-22T11:52:00+07:00> Mục đích: Giữ cờ của tờ đang mở. Lý do: ép false làm cửa 2 thành cửa 1.
   const kept = (currentProposal && currentProposal.payload) || {};
+  // [AMEND-MFO-2026-02 V1.2] Bảo toàn mfo_flow_id đã lưu bền vững qua các lần lưu nháp lại.
+  const keptPayload =
+    (currentProposal && currentProposal.payload) || (existingDraft && existingDraft.payload) || {};
+  if (keptPayload.mfo_flow_id) payloadToSave.mfo_flow_id = keptPayload.mfo_flow_id;
+  if (keptPayload.source_onboarding_case_id) {
+    payloadToSave.source_onboarding_case_id = keptPayload.source_onboarding_case_id;
+  }
   if (keepId) {
     payloadToSave.plan_ok = kept.plan_ok === true;
     payloadToSave.result_submitted = kept.result_submitted === true;
@@ -187,20 +195,64 @@ async function saveDraft({ user, body, correlationId }) {
         });
 
         // [UNIFIED-E2E-V2.1 Lát 2] One-Time Atomic Seed Consumption khi tạo lô đầu tiên từ RAP seed
-        const sourceCaseId = body.source_onboarding_case_id || body.sourceOnboardingCaseId || null;
-        if (sourceCaseId) {
-          const seedResult = await consumeRapSeedOnce(tx, {
-            caseId: sourceCaseId,
-            proposalId: ticket.id,
-            consumedAt: now.toISOString(),
+        let sourceCaseId = body.source_onboarding_case_id || body.sourceOnboardingCaseId || null;
+        // [AMEND-MFO-2026-02 V1.2] Nếu client không gửi source_onboarding_case_id, tra hồ sơ NOP đã duyệt
+        // của chính user trong tenant để lấy mfo_flow_id đã lưu lúc handoff (không tiêu thụ seed khi đó).
+        let sourceCaseFromLookup = false;
+        if (!sourceCaseId && typeof tx.onboarding_cases?.findFirst === 'function') {
+          const approvedCase = await tx.onboarding_cases.findFirst({
+            where: {
+              user_id: actor,
+              tenant_id: tenantId,
+              status: { in: ['APPROVED', 'MERGED'] },
+              deleted_at: null,
+            },
+            orderBy: { updated_at: 'desc' },
+            select: { id: true },
           });
-          if (seedResult.consumed) {
+          if (approvedCase) {
+            sourceCaseId = approvedCase.id;
+            sourceCaseFromLookup = true;
+          }
+        }
+        if (sourceCaseId && sourceCaseFromLookup) {
+          const persistedFlow = await readPersistedNopFlowFromCase(tx, sourceCaseId);
+          if (persistedFlow) {
             await tx.proposals.update({
               where: { id: ticket.id },
               data: {
                 payload: {
                   ...payloadToSave,
                   source_onboarding_case_id: sourceCaseId,
+                  mfo_flow_id: persistedFlow.mfo_flow_id,
+                  nop_anchor_level: persistedFlow.anchor_level || null,
+                },
+              },
+            });
+          }
+        } else if (sourceCaseId) {
+          const seedResult = await consumeRapSeedOnce(tx, {
+            caseId: sourceCaseId,
+            proposalId: ticket.id,
+            consumedAt: now.toISOString(),
+          });
+          // [AMEND-MFO-2026-02 V1.2] Chuyển mfo_flow_id đã lưu lúc handoff sang payload lô MFO,
+          // để Gate 2 đọc lại (không suy diễn). Đọc cả khi seed đã tiêu thụ trước đó.
+          const persistedFlow = await readPersistedNopFlowFromCase(tx, sourceCaseId);
+          if (seedResult.consumed || persistedFlow) {
+            await tx.proposals.update({
+              where: { id: ticket.id },
+              data: {
+                payload: {
+                  ...payloadToSave,
+                  ...(seedResult.consumed ? { source_onboarding_case_id: sourceCaseId } : {}),
+                  ...(persistedFlow
+                    ? {
+                        source_onboarding_case_id: sourceCaseId,
+                        mfo_flow_id: persistedFlow.mfo_flow_id,
+                        nop_anchor_level: persistedFlow.anchor_level || null,
+                      }
+                    : {}),
                 },
               },
             });

@@ -307,4 +307,94 @@ function normalizePlanBody(body) {
   };
 }
 
-module.exports = { normalizePlanBody, sanitizeCanvasDelta, sanitizeGraphSnapshot, fail, OPS };
+// ============================================================================
+// [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] resolveMfoFlowFromNop
+// - Mục đích: Xác định luồng MFO (mfo_flow_id) từ điểm neo NOP đã khai báo, tại thời điểm handoff.
+// - Lý do: Gate 2 phải đọc lại mfo_flow_id đã lưu bền vững, không được suy diễn lại.
+// - Cách giải quyết: Đọc anchor theo đúng thứ tự ưu tiên của Frozen spec, map alias -> ANC-x,
+//   Fail-Closed với INVALID_NOP_ANCHOR_LEVEL nếu không thuộc tập hợp lệ (không fallback âm thầm).
+// ============================================================================
+const NOP_ANCHOR_ALIASES = Object.freeze({
+  UNANCHORED_5L: 'ANC-0',
+  SELF_ANCHOR: 'ANC-1',
+  SPOUSE_ANCHOR: 'ANC-2',
+  PARENT_ANCHOR: 'ANC-3',
+  ANCESTOR_ANCHOR: 'ANC-4',
+  CLAN_SETUP: 'ANC-ROOT',
+});
+
+const NOP_ANCHOR_FLOW_TABLE = Object.freeze({
+  'ANC-0': Object.freeze({ mfo_flow_id: 'UNANCHORED_5L', lotMode: 'UNANCHORED', anchorRelationType: null, requireAnchorAtGate2: false }),
+  'ANC-1': Object.freeze({ mfo_flow_id: 'SELF_ANCHOR', lotMode: 'ANCHORED', anchorRelationType: 'SAME_PERSON_AS_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-2': Object.freeze({ mfo_flow_id: 'SPOUSE_ANCHOR', lotMode: 'UNANCHORED', anchorRelationType: 'AS_SPOUSE_OF_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-3': Object.freeze({ mfo_flow_id: 'PARENT_ANCHOR', lotMode: 'UNANCHORED', anchorRelationType: 'AS_CHILD_OF_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-4': Object.freeze({ mfo_flow_id: 'ANCESTOR_ANCHOR', lotMode: 'UNANCHORED', anchorRelationType: 'AS_CHILD_OF_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-ROOT': Object.freeze({ mfo_flow_id: 'CLAN_SETUP', lotMode: 'CLAN_SETUP', anchorRelationType: null, requireAnchorAtGate2: false }),
+});
+
+const MFO_FLOW_IDS = Object.freeze(Object.values(NOP_ANCHOR_FLOW_TABLE).map((f) => f.mfo_flow_id));
+
+function invalidNopAnchorLevel(raw) {
+  const err = new Error(
+    'Điểm neo NOP không hợp lệ hoặc bị thiếu (INVALID_NOP_ANCHOR_LEVEL): ' +
+      (raw === undefined || raw === null ? '<missing>' : String(raw))
+  );
+  err.statusCode = 400;
+  err.code = 'INVALID_NOP_ANCHOR_LEVEL';
+  err.isOperational = true;
+  err.details = { anchor_level: raw ?? null };
+  throw err;
+}
+
+/**
+ * @param {object|null} seed  Gói seed (MFO_BOOTSTRAP_SEED / rap_seed / payload) — ưu tiên cao nhất.
+ * @param {object|null} spaf  SPAF hiện hành (metadata.spaf, dùng anchor_type).
+ * @returns {{ mfo_flow_id: string, lotMode: string, anchorRelationType: string|null, requireAnchorAtGate2: boolean, anchor_level: string }}
+ */
+function resolveMfoFlowFromNop(seed, spaf) {
+  // Hỗ trợ gọi dạng resolveMfoFlowFromNop({ seed, spaf })
+  if (spaf === undefined && seed && typeof seed === 'object' && ('seed' in seed || 'spaf' in seed) &&
+      !(seed.anchor_level || seed.anchor_type || seed.anchor_spec)) {
+    spaf = seed.spaf;
+    seed = seed.seed;
+  }
+  const raw =
+    seed?.anchor_level ??
+    seed?.anchor_spec?.anchor_level ??
+    seed?.anchor_type ??
+    spaf?.anchor_level ??
+    spaf?.anchor_spec?.anchor_level ??
+    spaf?.anchor_type;
+
+  if (raw === undefined || raw === null || typeof raw !== 'string' || raw.trim() === '') {
+    invalidNopAnchorLevel(raw);
+  }
+  const key = raw.trim().toUpperCase();
+  const level = Object.prototype.hasOwnProperty.call(NOP_ANCHOR_ALIASES, key) ? NOP_ANCHOR_ALIASES[key] : key;
+  if (!Object.prototype.hasOwnProperty.call(NOP_ANCHOR_FLOW_TABLE, level)) {
+    invalidNopAnchorLevel(raw);
+  }
+  return { ...NOP_ANCHOR_FLOW_TABLE[level], anchor_level: level };
+}
+
+/**
+ * Đọc mfo_flow_id ĐÃ LƯU (không suy diễn). Trả null nếu chưa lưu.
+ */
+function readPersistedMfoFlowId(payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  const v = p.mfo_flow_id ?? p.nop_handoff?.mfo_flow_id ?? null;
+  return typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : null;
+}
+
+module.exports = {
+  normalizePlanBody,
+  sanitizeCanvasDelta,
+  sanitizeGraphSnapshot,
+  fail,
+  OPS,
+  resolveMfoFlowFromNop,
+  readPersistedMfoFlowId,
+  NOP_ANCHOR_ALIASES,
+  NOP_ANCHOR_FLOW_TABLE,
+  MFO_FLOW_IDS,
+};

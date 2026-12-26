@@ -34,6 +34,7 @@ const { SPAF_SCHEMA_VERSION, validateSpafPayload } = require('./spaf');
 const { onboardingLockService } = require('./onboardingLock.service');
 const { onboardingStateMachineService } = require('./onboardingStateMachine.service');
 const { membershipLinkService } = require('../membership/membershipLink.service');
+const { resolveMfoFlowFromNop } = require('../mfo/mfo.payload.js');
 
 /**
  * - Mục đích: Xác định chế độ MFO, trạng thái thành viên và trạng thái liên kết từ điểm neo NOP.
@@ -143,13 +144,20 @@ async function resolveOrCreateTenantAddress(tx, { tenantId, addrObj, actorId = n
  *          để người dùng vẽ tiếp cây gia đình mà không phải gõ lại dữ liệu đã khai ở NOP.
  * - Cách giải quyết: Đóng gói spf_snapshot, relatives_snapshot, approved_ep_member_id và mfo_mode.
  */
-function buildMfoBootstrapSeed({ caseRecord, spaf, routing, memberId, nowIso }) {
+function buildMfoBootstrapSeed({ caseRecord, spaf, routing, memberId, nowIso, flow = null }) {
   const { spf } = spaf;
+  // [AMEND-MFO-2026-02 V1.2] mfo_flow_id được giải quyết Fail-Closed và lưu bền vững vào seed.
+  const resolvedFlow = flow || resolveMfoFlowFromNop(null, spaf);
   return {
     seed_version: SPAF_SCHEMA_VERSION,
     source_onboarding_case_id: caseRecord.id,
     context_code: spaf.context_code || 'CTX-04',
     anchor_type: spaf.anchor_type || 'ANC-0',
+    anchor_level: resolvedFlow.anchor_level,
+    mfo_flow_id: resolvedFlow.mfo_flow_id,
+    lot_mode: resolvedFlow.lotMode,
+    anchor_relation_type: resolvedFlow.anchorRelationType,
+    require_anchor_at_gate2: resolvedFlow.requireAnchorAtGate2,
     mfo_mode: routing.mfoMode,
     approved_ep_member_id: memberId,
     uml_link_status: routing.umlStatus,
@@ -176,6 +184,39 @@ class NopHandoffService {
    * @param {string|null} [params.correlationId=null]
    * @param {import('@prisma/client').PrismaClient} [db=basePrisma]
    */
+  /**
+   * [AMEND-MFO-2026-02 V1.2] Idempotency: nếu hồ sơ (tra theo caseId / op_case_id / correlation_id)
+   * đã APPROVED/MERGED thì trả về kết quả bàn giao hiện có, không tạo trùng members/links/seed.
+   */
+  async findExistingHandoffResult(db, caseRecord) {
+    const meta = caseRecord.metadata && typeof caseRecord.metadata === 'object' ? caseRecord.metadata : {};
+    const seed = meta.rap_seed?.mfo_bootstrap_seed || null;
+    const memberId = caseRecord.primary_member_id || seed?.approved_ep_member_id || null;
+    let link = null;
+    if (typeof db.user_member_links?.findFirst === 'function') {
+      link = await db.user_member_links.findFirst({
+        where: {
+          user_id: String(caseRecord.user_id),
+          ...(memberId ? { member_id: String(memberId) } : {}),
+          ...(caseRecord.tenant_id ? { tenant_id: String(caseRecord.tenant_id) } : {}),
+          deleted_at: null,
+        },
+        orderBy: [{ is_default: 'desc' }, { created_at: 'asc' }],
+        select: { id: true, status: true },
+      });
+    }
+    return {
+      caseId: caseRecord.id,
+      status: caseRecord.status,
+      approvedEpMemberId: memberId,
+      umlLinkId: link?.id || null,
+      umlLinkStatus: link?.status || seed?.uml_link_status || null,
+      mfoBootstrapSeed: seed,
+      mfoFlowId: seed?.mfo_flow_id || meta.rap_seed?.mfo_flow_id || null,
+      idempotent: true,
+    };
+  }
+
   async executeApproveHandoff(params, db = basePrisma) {
     const {
       caseId,
@@ -185,8 +226,19 @@ class NopHandoffService {
       correlationId = null,
     } = params;
 
+    // [AMEND-MFO-2026-02 V1.2] Khóa idempotency: caseId | op_case_id | correlation_id.
+    const opCaseId = caseId || params.opCaseId || params.op_case_id || null;
+    const lookupCorrelationId = correlationId || params.correlation_id || null;
+    if (!opCaseId && !lookupCorrelationId) {
+      throw createError(ONBOARDING_CODES.CASE_NOT_FOUND, 'Thiếu định danh hồ sơ (caseId / op_case_id / correlation_id).', {
+        statusCode: 400,
+      });
+    }
+
     const preCase = await db.onboarding_cases.findFirst({
-      where: { id: String(caseId), deleted_at: null },
+      where: opCaseId
+        ? { id: String(opCaseId), deleted_at: null }
+        : { correlation_id: String(lookupCorrelationId), deleted_at: null },
       select: {
         id: true,
         user_id: true,
@@ -206,6 +258,10 @@ class NopHandoffService {
     }
 
     const spafFromMeta = preCase.metadata?.spaf || null;
+    if (['APPROVED', 'MERGED'].includes(preCase.status)) {
+      return this.findExistingHandoffResult(db, preCase);
+    }
+
     const targetClaimMemberId =
       approvedAnchorMemberId ||
       spafFromMeta?.target_anchor_member_id ||
@@ -230,11 +286,8 @@ class NopHandoffService {
         }
 
         if (['APPROVED', 'MERGED'].includes(caseRecord.status)) {
-          throw createError(
-            ONBOARDING_CODES.CASE_ALREADY_APPROVED,
-            'Hồ sơ này đã được phê duyệt trước đó.',
-            { statusCode: 409 }
-          );
+          // [AMEND-MFO-2026-02 V1.2] Idempotent replay: trả kết quả hiện có thay vì tạo trùng.
+          return this.findExistingHandoffResult(tx, caseRecord);
         }
 
         const prevMeta =
@@ -242,6 +295,19 @@ class NopHandoffService {
             ? caseRecord.metadata
             : {};
         const spaf = prevMeta.spaf;
+        // [AMEND-MFO-2026-02 V1.2] Fail-Closed điểm neo TRƯỚC kiểm tra SPAF để luôn trả đúng mã
+        // INVALID_NOP_ANCHOR_LEVEL (không fallback âm thầm).
+        try {
+          resolveMfoFlowFromNop(prevMeta.rap_seed || null, spaf);
+        } catch (flowErr) {
+          if (flowErr && flowErr.code === 'INVALID_NOP_ANCHOR_LEVEL') {
+            throw createError('INVALID_NOP_ANCHOR_LEVEL', flowErr.message, {
+              statusCode: 400,
+              details: flowErr.details,
+            });
+          }
+          throw flowErr;
+        }
         const validation = validateSpafPayload(spaf, { strict: true });
         if (!validation.valid) {
           throw createError(
@@ -261,6 +327,20 @@ class NopHandoffService {
         }
 
         const routing = resolveHandoffRoutingPolicy(spaf);
+        // [AMEND-MFO-2026-02 V1.2] Fail-Closed: seed (rap_seed trước đó nếu có) -> spaf.
+        // Không fallback âm thầm; sai/thiếu điểm neo -> INVALID_NOP_ANCHOR_LEVEL.
+        let mfoFlow;
+        try {
+          mfoFlow = resolveMfoFlowFromNop(prevMeta.rap_seed || null, spaf);
+        } catch (flowErr) {
+          if (flowErr && flowErr.code === 'INVALID_NOP_ANCHOR_LEVEL') {
+            throw createError('INVALID_NOP_ANCHOR_LEVEL', flowErr.message, {
+              statusCode: 400,
+              details: flowErr.details,
+            });
+          }
+          throw flowErr;
+        }
         const { spf } = spaf;
         const now = new Date();
         const nowIso = now.toISOString();
@@ -386,9 +466,16 @@ class NopHandoffService {
           routing,
           memberId: resolvedMemberId,
           nowIso,
+          flow: mfoFlow,
         });
 
         const compatRapSeed = {
+          // [AMEND-MFO-2026-02 V1.2] Lưu bền vững mfo_flow_id + anchor_level vào seed payload lúc handoff.
+          mfo_flow_id: mfoFlow.mfo_flow_id,
+          anchor_level: mfoFlow.anchor_level,
+          lot_mode: mfoFlow.lotMode,
+          anchor_relation_type: mfoFlow.anchorRelationType,
+          require_anchor_at_gate2: mfoFlow.requireAnchorAtGate2,
           intent: spaf.context_code === 'CTX-05' ? 'CLAN_SETUP' : 'MEMBER_JOIN',
           anchor_discovery_status: routing.mfoMode === 'UN_EP' ? 'UNKNOWN_EP' : 'KNOWN_EP',
           needs_unanchored_grant: routing.mfoMode === 'UN_EP',
@@ -436,6 +523,7 @@ class NopHandoffService {
             case_id: caseRecord.id,
             context_code: spaf.context_code,
             anchor_type: spaf.anchor_type,
+            mfo_flow_id: mfoFlow.mfo_flow_id,
             mfo_mode: routing.mfoMode,
             approved_ep_member_id: resolvedMemberId,
             uml_status: routing.umlStatus,
@@ -449,6 +537,8 @@ class NopHandoffService {
           umlLinkId: linkRes.id,
           umlLinkStatus: routing.umlStatus,
           mfoBootstrapSeed: bootstrapSeed,
+          mfoFlowId: mfoFlow.mfo_flow_id,
+          idempotent: false,
         };
       },
       db

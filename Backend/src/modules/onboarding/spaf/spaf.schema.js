@@ -44,6 +44,14 @@ const VALID_ANCHOR_TYPES = Object.freeze([
   'ANC-2',
   'ANC-3',
   'ANC-4',
+  'ANC-ROOT', // [AMEND-MFO-2026-02 V1.2] CLAN_SETUP (CTX-05) khai báo anchor_level = 'ANC-ROOT'
+  // [AMEND-MFO-2026-02 V1.2] Alias điểm neo -> được map sang ANC-x bởi resolveMfoFlowFromNop
+  'UNANCHORED_5L',
+  'SELF_ANCHOR',
+  'SPOUSE_ANCHOR',
+  'PARENT_ANCHOR',
+  'ANCESTOR_ANCHOR',
+  'CLAN_SETUP',
 ]);
 
 /**

@@ -14,6 +14,7 @@
 
 const { audit } = require('../../lib/prisma.js');
 const { acquireTopologyLock, assertNoCycle } = require('../genealogy/topology.guard.js');
+const { readPersistedMfoFlowId } = require('./mfo.payload.js');
 
 function fail(message, statusCode, code) {
   const err = new Error(message);
@@ -399,8 +400,70 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
     reviewBody.anchor_relation_type || reviewBody.anchorRelationType || 'AS_CHILD_OF_ANCHOR'
   ).toUpperCase();
 
+  // [AMEND-MFO-2026-02 V1.2] Gate 2 đọc lại mfo_flow_id đã lưu bền vững lúc handoff, KHÔNG suy diễn lại.
+  const persistedMfoFlowId = readPersistedMfoFlowId(rootPayload);
+  const isUnanchored5LFlow = lotMode === 'UNANCHORED' && persistedMfoFlowId === 'UNANCHORED_5L';
+
   let samePersonAttributeDiff = null;
-  if (lotMode === 'UNANCHORED' || lotMode === 'CLAN_SETUP') {
+  if (isUnanchored5LFlow) {
+    // ANC-0 / UNANCHORED_5L: KHÔNG bắt buộc resolvedAnchorMemberId. Root Line 0 đứng độc lập
+    // (father_id/mother_id = null), generation = granted_generation, status = CHINH_THUC.
+    // Việc gắn vào Cây Chính là thủ công bởi CLAN_ADMIN sau này (không auto-anchor).
+    const grantedRaw = rootPayload.granted_generation;
+    const grantedGen = grantedRaw == null || grantedRaw === '' ? NaN : Number(grantedRaw);
+    if (!Number.isInteger(grantedGen) || grantedGen < 1) {
+      fail(
+        'Cụm 5L chưa gắn neo (ANC-0 / UNANCHORED_5L) bắt buộc có granted_generation (>= 1) khi duyệt Cửa 2.',
+        422,
+        'GRANTED_GENERATION_REQUIRED'
+      );
+    }
+    const line0Smp = rootPayload.line0_draft_node || staging['line-0'] || staging.line0 || {};
+    const createdRoot = await tx.members.create({
+      data: {
+        tenant_id: tenantId,
+        full_name: String(line0Smp.full_name || 'Thành viên gốc').trim(),
+        alias: line0Smp.alias || null,
+        gender: line0Smp.gender || 'NAM',
+        generation: grantedGen,
+        is_clan: true,
+        branch_id: rootPayload.granted_branch_id || null,
+        status: 'CHINH_THUC',
+        is_alive: line0Smp.is_alive !== false,
+        birth_year: line0Smp.birth_year || null,
+        death_year: line0Smp.death_year || null,
+        father_id: null,
+        mother_id: null,
+        note: line0Smp.note || null,
+        created_by: actorId || null,
+        created_by_member_id: creatorMemberId || null,
+        changed_by: actorId,
+      },
+    });
+    memberMap.set('line-0', createdRoot.id);
+    memberMap.set('line0', createdRoot.id);
+    memberCache.set(createdRoot.id, createdRoot);
+    auditQueue.push({
+      tableName: 'members',
+      recordId: createdRoot.id,
+      action: 'THEM_MOI',
+      tenantId,
+      changedBy: actorId,
+      correlationId,
+      oldData: null,
+      newData: {
+        id: createdRoot.id,
+        full_name: createdRoot.full_name,
+        generation: createdRoot.generation,
+        father_id: null,
+        mother_id: null,
+        status: 'CHINH_THUC',
+        lot_mode: lotMode,
+        mfo_flow_id: persistedMfoFlowId,
+      },
+      changeReason: `Tạo nút gốc Line 0 chưa gắn neo (UNANCHORED_5L) từ lô ${lotMode} (Ticket #${ticketId})`,
+    });
+  } else if (lotMode === 'UNANCHORED' || lotMode === 'CLAN_SETUP') {
     const line0Smp = rootPayload.line0_draft_node || staging['line-0'] || staging.line0 || {};
     if (lotMode === 'UNANCHORED' && !resolvedAnchorMemberId) {
       fail('Lô UNANCHORED bắt buộc có resolvedAnchorMemberId khi duyệt Cửa 2.', 400, 'ANCHOR_MEMBER_REQUIRED');
@@ -931,7 +994,7 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
   });
 
   return {
-    resolved_anchor_member_id: resolvedAnchorMemberId,
+    resolved_anchor_member_id: isUnanchored5LFlow ? null : resolvedAnchorMemberId,
     same_person_attribute_diff: samePersonAttributeDiff,
     created_member_ids: Array.from(new Set(memberMap.values())),
     created_marriage_ids: Array.from(marriageMap.values()),

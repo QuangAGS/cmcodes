@@ -24,6 +24,7 @@ const { resolveMfoSeedContext: resolveUnified5LSeedContext } = require('../gover
 
 const { prisma } = require('../../lib/prisma.js');
 const { getUnanchoredGrantStatus } = require('./mfo.grant.js');
+const { resolveMfoFlowFromNop } = require('./mfo.payload.js');
 
 function isRapSeedFeatureEnabled() {
   const raw = process.env.ENABLE_MFO_RAP_SEED;
@@ -56,6 +57,73 @@ function buildManualFallbackResponse(reason = 'MANUAL_MODE') {
 }
 
 /**
+ * [AMEND-MFO-2026-02 V1.2] Đọc luồng MFO đã lưu bền vững lúc NOP handoff.
+ * - Ưu tiên mfo_flow_id đã lưu trong rap_seed / mfo_bootstrap_seed (không suy diễn lại).
+ * - Chỉ với seed cũ (trước V1.2) chưa có mfo_flow_id: giải quyết từ anchor đã lưu bằng
+ *   resolveMfoFlowFromNop (Fail-Closed). Nếu không hợp lệ -> trả null (không fallback âm thầm).
+ */
+function extractPersistedNopFlow(caseMeta) {
+  const meta = caseMeta && typeof caseMeta === 'object' ? caseMeta : {};
+  const rapSeed = meta.rap_seed && typeof meta.rap_seed === 'object' ? meta.rap_seed : null;
+  if (!rapSeed) return null;
+  const boot =
+    rapSeed.mfo_bootstrap_seed && typeof rapSeed.mfo_bootstrap_seed === 'object'
+      ? rapSeed.mfo_bootstrap_seed
+      : null;
+  const stored = rapSeed.mfo_flow_id || boot?.mfo_flow_id || null;
+  if (stored) {
+    return {
+      mfo_flow_id: String(stored).toUpperCase(),
+      anchor_level: rapSeed.anchor_level || boot?.anchor_level || null,
+      lot_mode: rapSeed.lot_mode || boot?.lot_mode || null,
+      anchor_relation_type:
+        rapSeed.anchor_relation_type !== undefined
+          ? rapSeed.anchor_relation_type
+          : boot?.anchor_relation_type ?? null,
+      require_anchor_at_gate2:
+        rapSeed.require_anchor_at_gate2 !== undefined
+          ? rapSeed.require_anchor_at_gate2
+          : boot?.require_anchor_at_gate2 ?? null,
+      persisted: true,
+    };
+  }
+  try {
+    const flow = resolveMfoFlowFromNop(boot || rapSeed, meta.spaf || null);
+    return {
+      mfo_flow_id: flow.mfo_flow_id,
+      anchor_level: flow.anchor_level,
+      lot_mode: flow.lotMode,
+      anchor_relation_type: flow.anchorRelationType,
+      require_anchor_at_gate2: flow.requireAnchorAtGate2,
+      persisted: false,
+    };
+  } catch (err) {
+    if (err && err.code === 'INVALID_NOP_ANCHOR_LEVEL') return null;
+    throw err;
+  }
+}
+
+async function readPersistedNopFlowFromCase(db, caseId) {
+  if (!caseId || typeof db?.onboarding_cases?.findFirst !== 'function') return null;
+  const row = await db.onboarding_cases.findFirst({
+    where: { id: String(caseId), deleted_at: null },
+    select: { id: true, metadata: true },
+  });
+  if (!row) return null;
+  return extractPersistedNopFlow(row.metadata);
+}
+
+function nopFlowFields(flow) {
+  return {
+    mfo_flow_id: flow ? flow.mfo_flow_id : null,
+    nop_anchor_level: flow ? flow.anchor_level : null,
+    nop_lot_mode: flow ? flow.lot_mode : null,
+    nop_anchor_relation_type: flow ? flow.anchor_relation_type : null,
+    require_anchor_at_gate2: flow ? flow.require_anchor_at_gate2 : null,
+  };
+}
+
+/**
  * Truy vấn ngữ cảnh hạt giống từ hồ sơ RAP đã duyệt của user trong tenant hiện tại.
  * Trả về chuẩn snake_case theo Data Contract 2 (`GET /api/mfo/plans/seed-context`).
  */
@@ -68,7 +136,13 @@ async function getSeedContext({ tenantId, userId, db = prisma }) {
     return buildManualFallbackResponse('MISSING_CONTEXT');
   }
 
-  const link = await db.user_member_links.findFirst({
+  const linkSelect = {
+    id: true,
+    member_id: true,
+    role_in_tenant: true,
+    metadata: true,
+  };
+  let link = await db.user_member_links.findFirst({
     where: {
       tenant_id: tenantId,
       user_id: userId,
@@ -76,13 +150,21 @@ async function getSeedContext({ tenantId, userId, db = prisma }) {
       deleted_at: null,
     },
     orderBy: [{ is_default: 'desc' }, { created_at: 'asc' }],
-    select: {
-      id: true,
-      member_id: true,
-      role_in_tenant: true,
-      metadata: true,
-    },
+    select: linkSelect,
   });
+  if (!link) {
+    // [AMEND-MFO-2026-02 V1.2] ANC-0/2/3/4 sau handoff có UML status DRAFT (Sandbox) -> vẫn đọc được seed.
+    link = await db.user_member_links.findFirst({
+      where: {
+        tenant_id: tenantId,
+        user_id: userId,
+        status: 'DRAFT',
+        deleted_at: null,
+      },
+      orderBy: [{ is_default: 'desc' }, { created_at: 'asc' }],
+      select: linkSelect,
+    });
+  }
 
   if (!link) {
     return buildManualFallbackResponse('NO_ACTIVE_LINK');
@@ -150,6 +232,9 @@ async function getSeedContext({ tenantId, userId, db = prisma }) {
   const spCore = rapSeed.sp_core && typeof rapSeed.sp_core === 'object' ? rapSeed.sp_core : {};
   const spExt = rapSeed.sp_extended && typeof rapSeed.sp_extended === 'object' ? rapSeed.sp_extended : {};
   const intent = String(rapSeed.intent || '').toUpperCase();
+  // [AMEND-MFO-2026-02 V1.2] Luồng MFO đã lưu lúc handoff, phản ánh đúng flow cho FE/khởi tạo lô.
+  const nopFlow = extractPersistedNopFlow(caseMeta);
+  const flowFields = nopFlowFields(nopFlow);
 
   // 1. Nhánh CLAN_SETUP: Lập dòng họ mới -> Tự do 2 chiều (<= 5 đời) + Auto-Pass Gate 1
   if (intent === 'CLAN_SETUP' || onboardingCase.case_type === 'CLAN_SETUP') {
@@ -158,6 +243,7 @@ async function getSeedContext({ tenantId, userId, db = prisma }) {
     return {
       ok: true,
       mode: 'CLAN_SETUP',
+      ...flowFields,
       auto_pass_gate1: true,
       drawing_direction: 'BIDIRECTIONAL_5L',
       line0_prefill: {
@@ -188,6 +274,7 @@ async function getSeedContext({ tenantId, userId, db = prisma }) {
       return {
         ok: true,
         mode: 'UN_EP',
+        ...flowFields,
         auto_pass_gate1: false,
         drawing_direction: 'TOP_DOWN_ONLY',
         line0_prefill: {
@@ -229,6 +316,7 @@ async function getSeedContext({ tenantId, userId, db = prisma }) {
     return {
       ok: true,
       mode: 'EP_LOCKED',
+      ...flowFields,
       auto_pass_gate1: false,
       drawing_direction: 'TOP_DOWN_ONLY',
       line0_prefill: {
@@ -304,6 +392,8 @@ async function resolveMfoSeedContext(tenantId, userId, tx) {
 }
 
 module.exports = {
+  extractPersistedNopFlow,
+  readPersistedNopFlowFromCase,
   resolveMfoSeedContext,
   isRapSeedFeatureEnabled,
   getSeedContext,
