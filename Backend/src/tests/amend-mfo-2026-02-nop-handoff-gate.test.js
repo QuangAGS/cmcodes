@@ -1,5 +1,21 @@
 'use strict';
 /**
+ * ============================================================================
+ * PATH       : src/tests/amend-mfo-2026-02-nop-handoff-gate.test.js
+ * DATETIME   : 2026-12-26T23:45:00+07:00
+ * VERSION    : 1.0.0-AMEND-MFO-2026-02-V1.2-TEST
+ * DESCRIPTION:
+ * - [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Focused unit tests.
+ *   1. resolveMfoFlowFromNop: thứ tự ưu tiên, map alias, Fail-Closed INVALID_NOP_ANCHOR_LEVEL.
+ *   2. Persistence mfo_flow_id lúc handoff; idempotency theo caseId / op_case_id / correlation_id.
+ *   3. Gate 2 UNANCHORED_5L không bắt buộc resolvedAnchorMemberId; Root Line 0; GRANTED_GENERATION_REQUIRED.
+ *   4. mfo.seed.js phản ánh flow đã lưu; khớp SPAF anchor_type.
+ * ============================================================================
+ * CHANGELOGS:
+ * - 2026-12-26T23:45:00+07:00: Khởi tạo bộ kiểm thử cho AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * ============================================================================
+ * QX: Tuân thủ chặt chẽ Q1–Q4.
+ *
  * [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Focused unit tests.
  * Run: NODE_PATH=<deps> node --test src/tests/amend-mfo-2026-02-nop-handoff-gate.test.js
  */

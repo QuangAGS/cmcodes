@@ -11,7 +11,10 @@
  * - 2026-10-04T20:04:00+07:00 | 1.3.1 | Giữ cờ khuyết danh và viewport.
  * - 2026-10-17T14:18:00+07:00 | 1.3.2 | Giữ sibling_seq của con nháp và assigned_children.
  * - 2026-10-17T15:04:00+07:00 | 1.3.3 | Giữ mã hai người của cặp trên con nháp.
+ * - 2026-12-26T23:45:00+07:00 | [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Thêm resolveMfoFlowFromNop: đọc seed?.anchor_level ?? seed?.anchor_spec?.anchor_level ?? seed?.anchor_type ?? spaf?.anchor_level ?? spaf?.anchor_spec?.anchor_level ?? spaf?.anchor_type, map alias -> ANC-x, Fail-Closed INVALID_NOP_ANCHOR_LEVEL (SSOT), trả { mfo_flow_id, lotMode, anchorRelationType, requireAnchorAtGate2 }; thêm readPersistedMfoFlowId chỉ đọc mfo_flow_id đã lưu (Tuân thủ QX Q1-Q4).
  */
+
+const ONBOARDING_CODES = require('../../shared/errors/codes/onboarding.codes');
 
 const OPS = new Set(['ASSIGN', 'CREATE', 'EMPTY']);
 const MODES = new Set(['DEPTH', 'WIDTH']);
@@ -340,7 +343,7 @@ function invalidNopAnchorLevel(raw) {
       (raw === undefined || raw === null ? '<missing>' : String(raw))
   );
   err.statusCode = 400;
-  err.code = 'INVALID_NOP_ANCHOR_LEVEL';
+  err.code = ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL;
   err.isOperational = true;
   err.details = { anchor_level: raw ?? null };
   throw err;

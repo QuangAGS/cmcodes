@@ -9,12 +9,14 @@
  *   tránh lỗi unique uq_parentage_assertion.
  * CHANGe LOGS:
  *   - 1.8.0: Cập nhật logic xử lý SUPERSEDED an toàn khi gán lại con sẵn có.
+ *   - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Gate 2 đọc lại mfo_flow_id đã lưu bền vững (không suy diễn lại); UNANCHORED + UNANCHORED_5L không bắt buộc resolvedAnchorMemberId; Root Line 0 father_id/mother_id = null, generation = granted_generation, status = CHINH_THUC; thiếu granted_generation -> GRANTED_GENERATION_REQUIRED (SSOT). Giữ nguyên logic cũ cho các lô khác (Tuân thủ QX Q1-Q4).
  */
 'use strict';
 
 const { audit } = require('../../lib/prisma.js');
 const { acquireTopologyLock, assertNoCycle } = require('../genealogy/topology.guard.js');
 const { readPersistedMfoFlowId } = require('./mfo.payload.js');
+const ONBOARDING_CODES = require('../../shared/errors/codes/onboarding.codes');
 
 function fail(message, statusCode, code) {
   const err = new Error(message);
@@ -415,7 +417,7 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
       fail(
         'Cụm 5L chưa gắn neo (ANC-0 / UNANCHORED_5L) bắt buộc có granted_generation (>= 1) khi duyệt Cửa 2.',
         422,
-        'GRANTED_GENERATION_REQUIRED'
+        ONBOARDING_CODES.GRANTED_GENERATION_REQUIRED
       );
     }
     const line0Smp = rootPayload.line0_draft_node || staging['line-0'] || staging.line0 || {};

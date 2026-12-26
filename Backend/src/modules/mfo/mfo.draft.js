@@ -11,6 +11,7 @@
  * - 2026-10-22T08:06:00+07:00 | 2.4.0 | Thêm: lưu tờ cần sửa vào chính nó. Bỏ: tạo tờ DRAFT mới.
  * - 2026-10-22T11:52:00+07:00 | 2.4.1 | Bỏ: ép plan_ok false. Giữ: cờ của tờ đang mở. Lý do: ép false làm cửa 2 thành cửa 1.
  * - 2026-10-27T08:57:00+07:00 | 2.4.2 | Thêm: đọc song song và chỉ trả mã tờ. Bỏ: trả cả bản lớn. Giữ: lưu và sổ cái. Lý do: lưu nháp hơn bốn giây.
+ * - 2026-12-26T23:45:00+07:00 | [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Chuyển mfo_flow_id đã lưu bền vững lúc NOP handoff sang payload lô MFO khi tạo bản nháp đầu tiên, và bảo toàn mfo_flow_id qua các lần lưu nháp lại, để Gate 2 đọc lại không suy diễn (Tuân thủ QX Q1-Q4).
  */
 
 const { prisma, withTransaction } = require('../../lib/prisma.js');

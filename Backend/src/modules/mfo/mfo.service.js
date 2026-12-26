@@ -12,11 +12,14 @@
  *     triệt tiêu hoàn toàn rủi ro TOCTOU và không phụ thuộc vào interactive transaction extension hook.
  *   + getFullMfoSet raw SQL gắn tenant_id tường minh. Không dùng include lồng.
  * - Bảo tồn 100% kiến trúc tương thích SRPF Engine và các thuật toán dựng cây 5L.
+ * CHANGELOGS:
+ * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] approvePlan (Cửa 1) & approveResult (Cửa 2): ANC-0 / UNANCHORED_5L (đọc mfo_flow_id đã lưu, không suy diễn) thiếu granted_generation -> GRANTED_GENERATION_REQUIRED (SSOT), bỏ mặc định = 1; Cửa 2 không bắt buộc resolvedAnchorMemberId cho UNANCHORED_5L; createPlan chuyển mfo_flow_id đã lưu vào payload lô, bỏ qua giá trị client gửi. Giữ nguyên logic cũ cho các lô khác (Tuân thủ QX Q1-Q4).
  */
 
 const crypto = require('crypto');
 const { prisma, withTransaction, audit, tenantContext } = require('../../lib/prisma.js');
 const { normalizePlanBody, fail, readPersistedMfoFlowId } = require('./mfo.payload.js');
+const ONBOARDING_CODES = require('../../shared/errors/codes/onboarding.codes');
 const { mfoWriteBpl, mfoSilentEmit } = require('./mfo.ledger.js');
 const { collectHoldMemberIds, findHoldConflict } = require('./mfo.hold.js');
 const { expiresAtFor } = require('./mfo.ttl.js');
@@ -2116,7 +2119,7 @@ const mfoService = {
       fail(
         'Cụm 5L chưa gắn neo (ANC-0 / UNANCHORED_5L) bắt buộc chốt granted_generation (>= 1) tại Cửa 1.',
         422,
-        'GRANTED_GENERATION_REQUIRED'
+        ONBOARDING_CODES.GRANTED_GENERATION_REQUIRED
       );
     }
     if (!Number.isFinite(grantedGeneration) || grantedGeneration < 1) {
@@ -2618,7 +2621,7 @@ const mfoService = {
         fail(
           'Cụm 5L chưa gắn neo (ANC-0 / UNANCHORED_5L) bắt buộc có granted_generation (>= 1) khi duyệt Cửa 2.',
           422,
-          'GRANTED_GENERATION_REQUIRED'
+          ONBOARDING_CODES.GRANTED_GENERATION_REQUIRED
         );
       }
     } else if (lotMode === 'UNANCHORED') {

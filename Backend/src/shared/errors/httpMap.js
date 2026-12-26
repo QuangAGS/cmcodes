@@ -8,6 +8,8 @@
  * Ghi chú:
  * httpMap.js: 423 dùng cho trạng thái chờ / chưa sẵn sàng (lifecycle/workflow state) — SEC E4 + CED E4. 
  * ACCOUNT_LOCKED map 423 (có thể điều chỉnh sau nếu muốn phân biệt temporary/permanent).
+ * CHANGELOGS:
+ * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Map INVALID_NOP_ANCHOR_LEVEL -> 400 và GRANTED_GENERATION_REQUIRED -> 422 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  */
 
 'use strict';
@@ -22,6 +24,9 @@ const DEFAULT_STATUS = 500;
  * Ưu tiên các mã primary đang dùng trên FE + SEC/OPD.
  */
 const STATUS_MAP = Object.freeze({
+  // ─── 400 Bad Request ────────────────────────────────────────
+  INVALID_NOP_ANCHOR_LEVEL: 400,
+
   // ─── 401 Unauthorized ───────────────────────────────────────
   UNAUTHORIZED: 401,
   TOKEN_MISSING: 401,
@@ -78,6 +83,7 @@ const STATUS_MAP = Object.freeze({
   ONBOARDING_INVALID_CASE_TYPE: 422,
   ONBOARDING_REJECT_REASON_REQUIRED: 422,
   ONBOARDING_REVISION_REQUIRED: 422,
+  GRANTED_GENERATION_REQUIRED: 422,
 
   // ─── 423 Locked (lifecycle / workflow state) ────────────────
   // SEC E4 + CED E4 — dùng cho trạng thái chờ / chưa sẵn sàng

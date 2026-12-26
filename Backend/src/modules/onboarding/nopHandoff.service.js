@@ -20,6 +20,7 @@
  * - 2026-12-14T11:45:00+07:00: Khởi tạo nopHandoff.service.js cho NOP v3.1.0 Slice 2 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T11:46:00+07:00: Bổ sung null-safety fallback `lockCtx?.shouldBeDefault ?? false` khi gọi upsertLink (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T11:55:00+07:00: Chuẩn hóa khởi tạo lỗi qua factory createError của shared/errors sau khi đối chiếu SSOT AppError.js & httpMap.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Resolve luồng MFO bằng resolveMfoFlowFromNop (đọc đúng thứ tự ưu tiên seed -> spaf, map alias, Fail-Closed INVALID_NOP_ANCHOR_LEVEL, không fallback âm thầm); lưu bền vững mfo_flow_id vào rap_seed & MFO_BOOTSTRAP_SEED; idempotency theo caseId / op_case_id / correlation_id (replay trả kết quả hiện có); dùng mã lỗi SSOT onboarding.codes (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -300,8 +301,8 @@ class NopHandoffService {
         try {
           resolveMfoFlowFromNop(prevMeta.rap_seed || null, spaf);
         } catch (flowErr) {
-          if (flowErr && flowErr.code === 'INVALID_NOP_ANCHOR_LEVEL') {
-            throw createError('INVALID_NOP_ANCHOR_LEVEL', flowErr.message, {
+          if (flowErr && flowErr.code === ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL) {
+            throw createError(ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL, flowErr.message, {
               statusCode: 400,
               details: flowErr.details,
             });
@@ -333,8 +334,8 @@ class NopHandoffService {
         try {
           mfoFlow = resolveMfoFlowFromNop(prevMeta.rap_seed || null, spaf);
         } catch (flowErr) {
-          if (flowErr && flowErr.code === 'INVALID_NOP_ANCHOR_LEVEL') {
-            throw createError('INVALID_NOP_ANCHOR_LEVEL', flowErr.message, {
+          if (flowErr && flowErr.code === ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL) {
+            throw createError(ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL, flowErr.message, {
               statusCode: 400,
               details: flowErr.details,
             });

@@ -17,6 +17,7 @@ const { resolveMfoSeedContext: resolveUnified5LSeedContext } = require('../gover
  *     (đã tiêu thụ ở tab/request khác), ghi log cảnh báo và vẫn cho phép tạo lô bình thường.
  * CHANGELOGS :
  * - 2026-12-01: Khởi tạo phục vụ Lát 2 (MFO Seed Consumption & Auto-Pass Gate 1).
+ * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Thêm extractPersistedNopFlow / readPersistedNopFlowFromCase đọc mfo_flow_id đã lưu bền vững lúc handoff; getSeedContext trả kèm các trường flow và đọc được liên kết UML DRAFT (Sandbox) của ANC-0/2/3/4 khi chưa có DA_DUYET (Tuân thủ QX Q1-Q4).
  * ============================================================================
  */
 
@@ -25,6 +26,7 @@ const { resolveMfoSeedContext: resolveUnified5LSeedContext } = require('../gover
 const { prisma } = require('../../lib/prisma.js');
 const { getUnanchoredGrantStatus } = require('./mfo.grant.js');
 const { resolveMfoFlowFromNop } = require('./mfo.payload.js');
+const ONBOARDING_CODES = require('../../shared/errors/codes/onboarding.codes');
 
 function isRapSeedFeatureEnabled() {
   const raw = process.env.ENABLE_MFO_RAP_SEED;
@@ -98,7 +100,7 @@ function extractPersistedNopFlow(caseMeta) {
       persisted: false,
     };
   } catch (err) {
-    if (err && err.code === 'INVALID_NOP_ANCHOR_LEVEL') return null;
+    if (err && err.code === ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL) return null;
     throw err;
   }
 }

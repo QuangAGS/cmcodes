@@ -13,6 +13,7 @@
  * CHANGELOGS:
  * - 2026-12-14T11:10:00+07:00: Khởi tạo spaf.schema.js cho NOP v3.1.0 Slice 1 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T11:40:00+07:00: Chuẩn hóa biến thông báo lỗi trước khi push vào mảng errors để tránh rủi ro mất ngoặc mở (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Bổ sung ANC-ROOT và các alias điểm neo (UNANCHORED_5L, SELF_ANCHOR, SPOUSE_ANCHOR, PARENT_ANCHOR, ANCESTOR_ANCHOR, CLAN_SETUP) vào VALID_ANCHOR_TYPES để khớp SPAF hiện hành; việc kiểm tra hợp lệ cuối cùng do resolveMfoFlowFromNop thực hiện Fail-Closed (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
