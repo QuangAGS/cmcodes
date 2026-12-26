@@ -75,10 +75,10 @@ describe('1. resolveMfoFlowFromNop', () => {
   it('maps aliases to ANC levels and returns flow contract', () => {
     const cases = [
       ['UNANCHORED_5L', 'ANC-0', 'UNANCHORED_5L', 'UNANCHORED', null, false],
-      ['SELF_ANCHOR', 'ANC-1', 'SELF_ANCHOR', 'ANCHORED', 'SAME_PERSON_AS_ANCHOR', true],
-      ['SPOUSE_ANCHOR', 'ANC-2', 'SPOUSE_ANCHOR', 'UNANCHORED', 'AS_SPOUSE_OF_ANCHOR', true],
-      ['PARENT_ANCHOR', 'ANC-3', 'PARENT_ANCHOR', 'UNANCHORED', 'AS_CHILD_OF_ANCHOR', true],
-      ['ANCESTOR_ANCHOR', 'ANC-4', 'ANCESTOR_ANCHOR', 'UNANCHORED', 'AS_CHILD_OF_ANCHOR', true],
+      ['SELF_ANCHOR', 'ANC-1', 'SELF_CLAIM', 'ANCHORED', 'SAME_PERSON_AS_ANCHOR', true],
+      ['SPOUSE_ANCHOR', 'ANC-2', 'SPOUSE_ANCHOR', 'ANCHORED', 'AS_SPOUSE_OF_ANCHOR', true],
+      ['PARENT_ANCHOR', 'ANC-3', 'PARENT_ANCHOR', 'ANCHORED', 'AS_CHILD_OF_ANCHOR', true],
+      ['ANCESTOR_ANCHOR', 'ANC-4', 'ANCESTOR_BRIDGE', 'ANCHORED', 'AS_CHILD_OF_ANCHOR', true],
       ['CLAN_SETUP', 'ANC-ROOT', 'CLAN_SETUP', 'CLAN_SETUP', null, false],
     ];
     for (const [alias, level, flowId, lotMode, rel, req] of cases) {
@@ -111,7 +111,7 @@ describe('1. resolveMfoFlowFromNop', () => {
 describe('7. SPAF alignment (nopHandoff.service.js uses anchor_type)', () => {
   it('canonical SPAF anchor_type drives the flow; ANC-ROOT accepted by SPAF schema', () => {
     assert.equal(resolveMfoFlowFromNop(null, { anchor_type: 'ANC-0' }).mfo_flow_id, 'UNANCHORED_5L');
-    assert.equal(resolveMfoFlowFromNop(null, { anchor_type: 'ANC-1' }).mfo_flow_id, 'SELF_ANCHOR');
+    assert.equal(resolveMfoFlowFromNop(null, { anchor_type: 'ANC-1' }).mfo_flow_id, 'SELF_CLAIM');
     const v = validateSpafPayload(
       { schema_version: '2.0-NOP', context_code: 'CTX-05', anchor_type: 'ANC-ROOT', spf: FULL_SPF('Nguyễn Văn A'), relatives: [] },
       { strict: false }
@@ -428,5 +428,63 @@ describe('6. mfo.seed.js reflects persisted flow', () => {
     const ctx = await seedSvc.getSeedContext({ tenantId: 'tenant-1', userId: 'user-1', db });
     assert.equal(ctx.mfo_flow_id, 'UNANCHORED_5L');
     assert.equal(ctx.source_onboarding_case_id, 'case-anc0');
+  });
+});
+
+describe('Review fixes', () => {
+  it('NOP_ANCHOR_FLOW_TABLE matches Frozen V1.2 Muc 5 exactly', () => {
+    const { NOP_ANCHOR_FLOW_TABLE } = require('../modules/mfo/mfo.payload.js');
+    const expected = {
+      'ANC-0': ['UNANCHORED_5L', 'UNANCHORED', null, false],
+      'ANC-1': ['SELF_CLAIM', 'ANCHORED', 'SAME_PERSON_AS_ANCHOR', true],
+      'ANC-2': ['SPOUSE_ANCHOR', 'ANCHORED', 'AS_SPOUSE_OF_ANCHOR', true],
+      'ANC-3': ['PARENT_ANCHOR', 'ANCHORED', 'AS_CHILD_OF_ANCHOR', true],
+      'ANC-4': ['ANCESTOR_BRIDGE', 'ANCHORED', 'AS_CHILD_OF_ANCHOR', true],
+      'ANC-ROOT': ['CLAN_SETUP', 'CLAN_SETUP', null, false],
+    };
+    for (const [level, [flow, lot, rel, req]] of Object.entries(expected)) {
+      const row = NOP_ANCHOR_FLOW_TABLE[level];
+      assert.deepEqual([row.mfo_flow_id, row.lotMode, row.anchorRelationType, row.requireAnchorAtGate2], [flow, lot, rel, req], level);
+      const out = resolveMfoFlowFromNop(null, { anchor_type: level });
+      assert.equal(out.mfo_flow_id, flow);
+      assert.equal(out.lotMode, lot);
+    }
+  });
+
+  it('mfo.service.saveDraft keeps stored mfo_flow_id and source_onboarding_case_id', async () => {
+    const { prisma } = require('../lib/prisma.js');
+    const origQuery = prisma.$queryRaw;
+    const origTx = prisma.$transaction;
+    let written = null;
+    const existing = {
+      id: 'draft-1', status: 'DRAFT', updated_at: new Date(), correlation_id: 'corr-d1',
+      expires_at: null, plan_ok: false, result_submitted: false, result_ok: false, next_attempt: 1,
+      mfo_flow_id: 'UNANCHORED_5L', source_onboarding_case_id: 'case-anc0',
+      member_id: null, tenant_id: null, deleted_at: null, hold_id: null,
+    };
+    prisma.$queryRaw = async () => [existing];
+    const tx = {
+      proposals: {
+        updateMany: async ({ data }) => { written = data.payload; return { count: 1 }; },
+        findFirst: async () => ({ id: 'draft-1', updated_at: new Date(), status: 'DRAFT' }),
+      },
+    };
+    prisma.$transaction = async (fn) => fn(tx);
+    try {
+      await mfoService.saveDraft({
+        user: { id: 'user-1', activeTenantId: 'tenant-1', roleInTenant: 'CLAN_ADMIN' },
+        body: { ticket_id: 'draft-1', lot_mode: 'CLAN_SETUP', lines: [] },
+        correlationId: 'corr-d1',
+      });
+    } catch (e) {
+      // later steps (audit/BPL) may fail on mock; payload capture is what matters
+      if (!written) throw e;
+    } finally {
+      prisma.$queryRaw = origQuery;
+      prisma.$transaction = origTx;
+    }
+    assert.ok(written, 'payload was written');
+    assert.equal(written.mfo_flow_id, 'UNANCHORED_5L');
+    assert.equal(written.source_onboarding_case_id, 'case-anc0');
   });
 });

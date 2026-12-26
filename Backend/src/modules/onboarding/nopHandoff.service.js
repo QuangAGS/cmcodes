@@ -21,6 +21,7 @@
  * - 2026-12-14T11:46:00+07:00: Bổ sung null-safety fallback `lockCtx?.shouldBeDefault ?? false` khi gọi upsertLink (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T11:55:00+07:00: Chuẩn hóa khởi tạo lỗi qua factory createError của shared/errors sau khi đối chiếu SSOT AppError.js & httpMap.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Resolve luồng MFO bằng resolveMfoFlowFromNop (đọc đúng thứ tự ưu tiên seed -> spaf, map alias, Fail-Closed INVALID_NOP_ANCHOR_LEVEL, không fallback âm thầm); lưu bền vững mfo_flow_id vào rap_seed & MFO_BOOTSTRAP_SEED; idempotency theo caseId / op_case_id / correlation_id (replay trả kết quả hiện có); dùng mã lỗi SSOT onboarding.codes (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-26T17:10:40+00:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 - Review] executeApproveHandoff chỉ gọi resolveMfoFlowFromNop một lần (trước kiểm tra SPAF) và tái sử dụng biến mfoFlow (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -297,9 +298,10 @@ class NopHandoffService {
             : {};
         const spaf = prevMeta.spaf;
         // [AMEND-MFO-2026-02 V1.2] Fail-Closed điểm neo TRƯỚC kiểm tra SPAF để luôn trả đúng mã
-        // INVALID_NOP_ANCHOR_LEVEL (không fallback âm thầm).
+        // INVALID_NOP_ANCHOR_LEVEL (không fallback âm thầm). Resolve đúng MỘT lần, tái sử dụng mfoFlow.
+        let mfoFlow;
         try {
-          resolveMfoFlowFromNop(prevMeta.rap_seed || null, spaf);
+          mfoFlow = resolveMfoFlowFromNop(prevMeta.rap_seed || null, spaf);
         } catch (flowErr) {
           if (flowErr && flowErr.code === ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL) {
             throw createError(ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL, flowErr.message, {
@@ -328,20 +330,7 @@ class NopHandoffService {
         }
 
         const routing = resolveHandoffRoutingPolicy(spaf);
-        // [AMEND-MFO-2026-02 V1.2] Fail-Closed: seed (rap_seed trước đó nếu có) -> spaf.
-        // Không fallback âm thầm; sai/thiếu điểm neo -> INVALID_NOP_ANCHOR_LEVEL.
-        let mfoFlow;
-        try {
-          mfoFlow = resolveMfoFlowFromNop(prevMeta.rap_seed || null, spaf);
-        } catch (flowErr) {
-          if (flowErr && flowErr.code === ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL) {
-            throw createError(ONBOARDING_CODES.INVALID_NOP_ANCHOR_LEVEL, flowErr.message, {
-              statusCode: 400,
-              details: flowErr.details,
-            });
-          }
-          throw flowErr;
-        }
+        // [AMEND-MFO-2026-02 V1.2 - Review] Tái sử dụng mfoFlow đã resolve một lần ở trên (không gọi lại).
         const { spf } = spaf;
         const now = new Date();
         const nowIso = now.toISOString();

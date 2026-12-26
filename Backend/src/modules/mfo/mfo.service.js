@@ -14,6 +14,7 @@
  * - Bảo tồn 100% kiến trúc tương thích SRPF Engine và các thuật toán dựng cây 5L.
  * CHANGELOGS:
  * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] approvePlan (Cửa 1) & approveResult (Cửa 2): ANC-0 / UNANCHORED_5L (đọc mfo_flow_id đã lưu, không suy diễn) thiếu granted_generation -> GRANTED_GENERATION_REQUIRED (SSOT), bỏ mặc định = 1; Cửa 2 không bắt buộc resolvedAnchorMemberId cho UNANCHORED_5L; createPlan chuyển mfo_flow_id đã lưu vào payload lô, bỏ qua giá trị client gửi. Giữ nguyên logic cũ cho các lô khác (Tuân thủ QX Q1-Q4).
+ * - 2026-12-26T17:10:40+00:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 - Review] saveDraft (triển khai thực tế được controller gọi) đọc kèm payload->>'mfo_flow_id' và payload->>'source_onboarding_case_id' trong câu đọc hiện có và copy lại vào payloadToSave khi lưu lại bản nháp (Tuân thủ QX Q1-Q4).
  */
 
 const crypto = require('crypto');
@@ -1117,6 +1118,8 @@ const mfoService = {
                (payload->>'plan_ok')::boolean AS plan_ok,
                (payload->>'result_submitted')::boolean AS result_submitted,
                (payload->>'result_ok')::boolean AS result_ok,
+               payload->>'mfo_flow_id' AS mfo_flow_id,
+               payload->>'source_onboarding_case_id' AS source_onboarding_case_id,
                COALESCE((SELECT MAX(attempt_no) FROM business_process_logs WHERE correlation_id = proposals.correlation_id), 0) + 1 AS next_attempt
         FROM proposals
         WHERE deleted_at IS NULL AND tenant_id = ${tenantId}
@@ -1195,6 +1198,9 @@ const mfoService = {
       result_submitted: kept.result_submitted === true,
       result_ok: kept.result_ok === true,
     };
+    // [AMEND-MFO-2026-02 V1.2 - Review] Bảo toàn mfo_flow_id & source_onboarding_case_id đã lưu khi lưu lại bản nháp.
+    if (kept.mfo_flow_id) payloadToSave.mfo_flow_id = kept.mfo_flow_id;
+    if (kept.source_onboarding_case_id) payloadToSave.source_onboarding_case_id = kept.source_onboarding_case_id;
     const holdMemberIds = holdIds;
     if (draftConflict) {
       fail(

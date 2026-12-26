@@ -12,6 +12,7 @@
  * - 2026-10-17T14:18:00+07:00 | 1.3.2 | Giữ sibling_seq của con nháp và assigned_children.
  * - 2026-10-17T15:04:00+07:00 | 1.3.3 | Giữ mã hai người của cặp trên con nháp.
  * - 2026-12-26T23:45:00+07:00 | [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] Thêm resolveMfoFlowFromNop: đọc seed?.anchor_level ?? seed?.anchor_spec?.anchor_level ?? seed?.anchor_type ?? spaf?.anchor_level ?? spaf?.anchor_spec?.anchor_level ?? spaf?.anchor_type, map alias -> ANC-x, Fail-Closed INVALID_NOP_ANCHOR_LEVEL (SSOT), trả { mfo_flow_id, lotMode, anchorRelationType, requireAnchorAtGate2 }; thêm readPersistedMfoFlowId chỉ đọc mfo_flow_id đã lưu (Tuân thủ QX Q1-Q4).
+ * - 2026-12-26T17:10:40+00:00 | [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 - Review] Đồng bộ NOP_ANCHOR_FLOW_TABLE theo Mục 5: ANC-1 -> mfo_flow_id SELF_CLAIM, ANC-4 -> ANCESTOR_BRIDGE, ANC-2/ANC-3/ANC-4 -> lotMode ANCHORED; ANC-0 và ANC-ROOT giữ nguyên; giữ nguyên 6 alias đầu vào (Tuân thủ QX Q1-Q4).
  */
 
 const ONBOARDING_CODES = require('../../shared/errors/codes/onboarding.codes');
@@ -328,10 +329,10 @@ const NOP_ANCHOR_ALIASES = Object.freeze({
 
 const NOP_ANCHOR_FLOW_TABLE = Object.freeze({
   'ANC-0': Object.freeze({ mfo_flow_id: 'UNANCHORED_5L', lotMode: 'UNANCHORED', anchorRelationType: null, requireAnchorAtGate2: false }),
-  'ANC-1': Object.freeze({ mfo_flow_id: 'SELF_ANCHOR', lotMode: 'ANCHORED', anchorRelationType: 'SAME_PERSON_AS_ANCHOR', requireAnchorAtGate2: true }),
-  'ANC-2': Object.freeze({ mfo_flow_id: 'SPOUSE_ANCHOR', lotMode: 'UNANCHORED', anchorRelationType: 'AS_SPOUSE_OF_ANCHOR', requireAnchorAtGate2: true }),
-  'ANC-3': Object.freeze({ mfo_flow_id: 'PARENT_ANCHOR', lotMode: 'UNANCHORED', anchorRelationType: 'AS_CHILD_OF_ANCHOR', requireAnchorAtGate2: true }),
-  'ANC-4': Object.freeze({ mfo_flow_id: 'ANCESTOR_ANCHOR', lotMode: 'UNANCHORED', anchorRelationType: 'AS_CHILD_OF_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-1': Object.freeze({ mfo_flow_id: 'SELF_CLAIM', lotMode: 'ANCHORED', anchorRelationType: 'SAME_PERSON_AS_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-2': Object.freeze({ mfo_flow_id: 'SPOUSE_ANCHOR', lotMode: 'ANCHORED', anchorRelationType: 'AS_SPOUSE_OF_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-3': Object.freeze({ mfo_flow_id: 'PARENT_ANCHOR', lotMode: 'ANCHORED', anchorRelationType: 'AS_CHILD_OF_ANCHOR', requireAnchorAtGate2: true }),
+  'ANC-4': Object.freeze({ mfo_flow_id: 'ANCESTOR_BRIDGE', lotMode: 'ANCHORED', anchorRelationType: 'AS_CHILD_OF_ANCHOR', requireAnchorAtGate2: true }),
   'ANC-ROOT': Object.freeze({ mfo_flow_id: 'CLAN_SETUP', lotMode: 'CLAN_SETUP', anchorRelationType: null, requireAnchorAtGate2: false }),
 });
 
