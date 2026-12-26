@@ -1,3 +1,4 @@
+import { confirmMfoAlarm, enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/pages/AddressFormPage.jsx
  * DATETIME   : 2026-08-29T16:40:00+07:00
@@ -12,6 +13,8 @@ import { Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import apiClient from '../lib/apiClient.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
@@ -29,6 +32,7 @@ const TITLES = {
 export default function AddressFormPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const [params] = useSearchParams();
   const rawUsage = params.get('usage');
   const usage = rawUsage === 'current' || rawUsage === 'resting' ? rawUsage : 'origin';
@@ -134,7 +138,7 @@ export default function AddressFormPage() {
           } catch (_) { /* list rỗng */ }
         }
       } catch (e) {
-        toastSpeak('error', e.response?.data?.message || 'Không tải được địa chỉ.');
+        enqueueMfoAlarm(e.response?.data?.message || 'Không tải được địa chỉ.', { kind: 'error', type: 'ERROR' });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -148,17 +152,17 @@ export default function AddressFormPage() {
     ev.preventDefault();
     const payload = addressToPatch(addr);
     if (!payload) {
-      toastSpeak('error', 'Chọn tỉnh/xã hoặc nhập ít nhất một phần địa chỉ.');
+      enqueueMfoAlarm('Chọn tỉnh/xã hoặc nhập ít nhất một phần địa chỉ.', { kind: 'error', type: 'ERROR' });
       return;
     }
     if (usage !== 'origin') {
       const y = Number(resMeta.from_year);
       if (!Number.isInteger(y) || y < 1000) {
-        toastSpeak('error', 'Phải có năm bắt đầu (from year).');
+        enqueueMfoAlarm('Phải có năm bắt đầu (from year).', { kind: 'error', type: 'ERROR' });
         return;
       }
     }
-    if (!window.confirm('Lưu địa chỉ này?')) return;
+    if (!await confirmMfoAlarm('Lưu địa chỉ này?')) return;
     setSaving(true);
     try {
       const body = usage === 'current'
@@ -184,7 +188,7 @@ export default function AddressFormPage() {
           note: resMeta.note || null,
           member_id: targetId || undefined,
         });
-        toastSpeak('ok', 'Đã thêm lần ở vào lịch sử.');
+        enqueueMfoAlarm('Đã thêm lần ở vào lịch sử.', { kind: 'success', type: 'SUCCESS' });
         writeProfileSection('address');
         navigate(home, { replace: true });
         return;
@@ -222,19 +226,19 @@ export default function AddressFormPage() {
           await apiClient.post('/me/residences', resBody);
         }
       }
-      toastSpeak('ok', 'Đã lưu địa chỉ.');
+      enqueueMfoAlarm('Đã lưu địa chỉ.', { kind: 'success', type: 'SUCCESS' });
       writeProfileSection('address');
       navigate(home, { replace: true });
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || 'Không lưu được địa chỉ.');
+      enqueueMfoAlarm(e.response?.data?.message || 'Không lưu được địa chỉ.', { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={sessionTenant} subtitle={(isHistory ? 'Thêm lần ở (lịch sử)' : ((mode === 'edit' ? 'Sửa: ' : 'Thêm: ') + TITLES[usage]))} />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={sessionTenant} subtitle={(isHistory ? 'Thêm lần ở (lịch sử)' : ((mode === 'edit' ? 'Sửa: ' : 'Thêm: ') + TITLES[usage]))} />}
       <div className="px-4 pt-3">
         <h1 className="text-2xl font-black text-slate-800">{(isHistory ? 'Thêm lần ở (lịch sử)' : ((mode === 'edit' ? 'Sửa: ' : 'Thêm: ') + TITLES[usage]))}</h1>
         <p className="mt-1 text-sm text-slate-500">Chuẩn 34 tỉnh / xã-phường. Tên cũ ghi ở Note.</p>
@@ -304,13 +308,17 @@ export default function AddressFormPage() {
         </form>
       )}
       <div className="px-4 pb-6">
-        <AppFooterNav
+        {!inOpShell && (
+
+          <AppFooterNav
           {...footerNav}
           onLogout={() => {
             logout();
             navigate('/auth', { replace: true });
           }}
         />
+
+        )}
       </div>
     </div>
   );

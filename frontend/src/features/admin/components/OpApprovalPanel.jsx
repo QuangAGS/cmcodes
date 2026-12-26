@@ -171,14 +171,14 @@ export default function OpApprovalPanel({ onReferrerDeceasedDetected }) {
   }, [items, q]);
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="bg-slate-50">
       {/* Vòng quay chặn màn hình hợp nhất duy nhất [ARCH-04] */}
       <BlockingLoadingOverlay
         isOpen={loading}
         message="Đang tải danh sách hồ sơ thành viên..."
       />
 
-      <div className="mx-auto w-full max-w-[480px]">
+      <div className="mx-auto w-full">
         <TenantHeader
           tenant={sessionTenant}
           subtitle="Phê duyệt thành viên · OP"
@@ -334,7 +334,7 @@ export default function OpApprovalPanel({ onReferrerDeceasedDetected }) {
             )}
           </div>
 
-          <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
         </div>
       </div>
     </div>

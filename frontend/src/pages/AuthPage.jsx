@@ -332,21 +332,18 @@ export default function AuthPage() {
         const caseMetadata = err?.caseMetadata ?? serverData.caseMetadata ?? null;
 
         if (errorCode === 'ACCOUNT_CHO_DUYET' && canEdit) {
-          setRevisionContext({
+          const revSeed = {
+            stage: 'FTBD',
+            isRevision: true,
             identifier: loginData?.identifier || '',
             password: loginData?.password || '',
-canEdit: true,
-            reviewNote,
-            tempSnapshot,
-            caseMetadata,
-            caseStatus: err?.caseStatus ?? serverData.caseStatus ?? null,
+            reviewNote: reviewNote || '',
+            tempSnapshot: tempSnapshot || {},
+            caseMetadata: caseMetadata || {},
+            caseStatus: err?.caseStatus ?? serverData.caseStatus ?? 'NEEDS_REVISION',
             caseId: err?.caseId ?? serverData.caseId ?? null,
-          });
-          setRegisterRevisionMode(true);
-          setView('revision-notice');
-
-          const msg = serverMessage || 'Ban Quản trị có góp ý. Bác vui lòng xem và bổ sung hồ sơ.';
-          requestAnimationFrame(() => speakError?.(msg));
+          };
+          navigate('/onboarding/nop', { state: { nopSeed: revSeed } });
           return;
         }
 

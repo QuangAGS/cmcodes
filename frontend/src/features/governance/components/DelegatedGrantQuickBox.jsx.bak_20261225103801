@@ -1,0 +1,406 @@
+/**
+ * ============================================================================
+ * PATH        : FrontEnd/gia-pha-frontend/src/features/governance/components/DelegatedGrantQuickBox.jsx
+ * DATETIME    : 2026-12-25T10:16:05+07:00
+ * VERSION     : 2.1.0-ELDER-FIRST-STANDARD
+ * DESCRIPTION : Khối ủy quyền nhập hộ gia phả đạt chuẩn Production & Elder-First:
+ *               - Đồng bộ chiều cao h-12 (48px), cỡ chữ text-[17px] trên mọi field.
+ *               - Tích hợp AudioHelpButton & ZoneVoiceButton theo đúng SSOT elder-doctrine.
+ *               - SYSTEM_ADMIN: chọn dòng họ (multi-endpoint fallback).
+ *               - CLAN_ADMIN: khóa dòng họ mặc định (read-only).
+ * SSOT        : ARCH-SPEC-RBAC-REBAC-2026-V1.3 | PLAN-MFO-2026-UNIFIED-E2E-IMPL-V2.3-FINAL
+ * CHANGELOGS  :
+ *   - [2.1.0-ELDER-FIRST-STANDARD] (2026-12-25): Chuẩn hóa h-12/text-[17px], thêm AudioHelpButton & ZoneVoiceButton, sửa nạp danh sách Tenant cho SYSTEM_ADMIN và khóa read-only cho CLAN_ADMIN.
+ *   - [2.0.0-PROD-UX-VI] (2026-12-25): Việt hóa toàn bộ nhãn kỹ thuật & bổ sung chọn Dòng họ cho SYSTEM_ADMIN.
+ *   - [1.2.0-WAVE5-UI-ALIGN] (2026-12-25): Bỏ wrapper max-w-4xl px-4 thừa để thẳng hàng tuyệt đối với AdminUserApprovalPage.
+ *   - [1.0.0-WAVE5-UI] (2026-12-05): Khởi tạo khối cấp nhanh quyền ủy quyền.
+ * ============================================================================
+ */
+
+import React, { useEffect, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext.jsx';
+import apiClient from '../../../lib/apiClient.js';
+import AudioHelpButton from '../../elder-doctrine/components/AudioHelpButton.jsx';
+import ZoneVoiceButton from '../../elder-doctrine/components/ZoneVoiceButton.jsx';
+import { grantProfileAuthority, searchClanMembers } from '../api/governanceApi';
+
+const FIELD_CLS =
+  'mt-2 h-12 min-h-[48px] w-full rounded-xl border-2 border-slate-300 bg-white px-4 text-[17px] font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#1D4ED8] focus:outline-none';
+
+const SELECT_CLS =
+  'mt-2 h-12 min-h-[48px] w-full appearance-none rounded-xl border-2 border-slate-300 bg-white pl-4 pr-10 text-[17px] font-medium text-slate-900 focus:border-[#1D4ED8] focus:outline-none';
+
+const LABEL_CLS = 'text-[17px] font-extrabold text-slate-900 leading-snug';
+
+export default function DelegatedGrantQuickBox({ tenantId: propTenantId = '', tenantName: propTenantName = '' }) {
+  const { user } = useAuth() || {};
+  const isSystemAdmin = String(user?.role || '').toUpperCase() === 'SYSTEM_ADMIN';
+  const defaultTenantId = propTenantId || (!isSystemAdmin ? user?.tenant_id || user?.tenantId || '' : '');
+  const defaultTenantName =
+    propTenantName ||
+    user?.tenant?.name ||
+    user?.tenant_name ||
+    user?.tenantName ||
+    'Dòng họ hiện tại của bác';
+
+  const [open, setOpen] = useState(false);
+  const [tenants, setTenants] = useState([]);
+  const [loadingTenants, setLoadingTenants] = useState(false);
+  const [tenantLoadErr, setTenantLoadErr] = useState('');
+  const [selectedTenantId, setSelectedTenantId] = useState(defaultTenantId);
+  const [granteeQuery, setGranteeQuery] = useState('');
+  const [granteeList, setGranteeList] = useState([]);
+  const [granteeId, setGranteeId] = useState('');
+  const [targetQuery, setTargetQuery] = useState('');
+  const [targetList, setTargetList] = useState([]);
+  const [targetId, setTargetId] = useState('');
+  const [scope, setScope] = useState('SUBTREE_EXPAND');
+  const [sourceTitle, setSourceTitle] = useState('');
+  const [quota, setQuota] = useState('');
+  const [msg, setMsg] = useState('');
+  const [isError, setIsError] = useState(false);
+
+  const activeTenantId = isSystemAdmin ? selectedTenantId : defaultTenantId;
+
+  useEffect(() => {
+    if (!open || !isSystemAdmin || tenants.length > 0) return undefined;
+    let cancelled = false;
+    const loadTenants = async () => {
+      setLoadingTenants(true);
+      setTenantLoadErr('');
+      const endpoints = ['/tenants', '/admin/tenants', '/public/tenants'];
+      for (const ep of endpoints) {
+        try {
+          const res = await apiClient.get(ep);
+          const payload = res?.data?.data ?? res?.data ?? [];
+          const list = Array.isArray(payload)
+            ? payload
+            : Array.isArray(payload?.items)
+              ? payload.items
+              : Array.isArray(payload?.tenants)
+                ? payload.tenants
+                : [];
+          if (list.length > 0) {
+            if (!cancelled) setTenants(list);
+            setLoadingTenants(false);
+            return;
+          }
+        } catch {
+          // Thử endpoint fallback tiếp theo
+        }
+      }
+      if (!cancelled) {
+        setLoadingTenants(false);
+        setTenantLoadErr('Chưa tải được danh sách dòng họ. Vui lòng thử lại hoặc kiểm tra quyền truy cập.');
+      }
+    };
+    loadTenants();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isSystemAdmin, tenants.length]);
+
+  const handleTenantChange = (nextTenantId) => {
+    setSelectedTenantId(nextTenantId);
+    setGranteeQuery('');
+    setGranteeList([]);
+    setGranteeId('');
+    setTargetQuery('');
+    setTargetList([]);
+    setTargetId('');
+    setMsg('');
+    setIsError(false);
+  };
+
+  const handleSearch = async (q, isTarget) => {
+    if (isTarget) setTargetQuery(q);
+    else setGranteeQuery(q);
+    if (!q.trim()) return;
+    if (isSystemAdmin && !activeTenantId) {
+      setIsError(true);
+      setMsg('Vui lòng chọn dòng họ trước khi tìm kiếm thành viên.');
+      return;
+    }
+    const rows = await searchClanMembers(q, activeTenantId || undefined).catch(() => []);
+    if (isTarget) setTargetList(rows);
+    else setGranteeList(rows);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setMsg('');
+    setIsError(false);
+    if (isSystemAdmin && !activeTenantId) {
+      setIsError(true);
+      setMsg('Vui lòng chọn dòng họ cần cấp quyền.');
+      return;
+    }
+    if (!granteeId) {
+      setIsError(true);
+      setMsg('Vui lòng chọn thành viên được ủy quyền.');
+      return;
+    }
+    if (scope === 'SUBTREE_EXPAND' && !targetId) {
+      setIsError(true);
+      setMsg('Vui lòng chọn cụ tổ / người thân gốc để mở rộng nhánh.');
+      return;
+    }
+    try {
+      await grantProfileAuthority({
+        tenant_id: activeTenantId || undefined,
+        grantee_member_id: granteeId,
+        scope,
+        target_member_id: scope === 'SUBTREE_EXPAND' ? targetId || null : null,
+        source_title: sourceTitle.trim() || null,
+        quota: quota === '' ? null : Number(quota),
+      });
+      setIsError(false);
+      setMsg('Đã cấp quyền nhập hộ gia phả thành công.');
+      setSourceTitle('');
+    } catch (err) {
+      setIsError(true);
+      setMsg(err?.response?.data?.message || err.message || 'Không thể cấp quyền lúc này.');
+    }
+  };
+
+  return (
+    <div className="w-full">
+      <div className="rounded-3xl border-2 border-slate-200 bg-white p-5 sm:p-6 shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <h3 className="text-[20px] font-black text-slate-900">
+              Ủy quyền nhập hộ gia phả
+            </h3>
+            <p className="text-[16px] leading-relaxed text-slate-600">
+              Cho phép một thành viên đáng tin cậy nhập thêm con cháu theo nhánh hoặc lập cụm gia đình dự kiến.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <AudioHelpButton
+              text="Mục này dùng để ủy quyền cho một thành viên đáng tin cậy trong họ nhập thêm thông tin con cháu theo nhánh hoặc dựng cụm gia đình độc lập. Quản trị hệ thống cần chọn dòng họ trước khi tìm kiếm thành viên."
+              label="Nghe hướng dẫn"
+              variant="soft"
+            />
+            <button
+              type="button"
+              onClick={() => setOpen(!open)}
+              className="h-12 min-h-[48px] rounded-2xl border-2 border-slate-300 bg-slate-50 px-5 text-[16px] font-extrabold text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+            >
+              {open ? 'Thu gọn' : '+ Thêm ủy quyền'}
+            </button>
+          </div>
+        </div>
+
+        {open && (
+          <form onSubmit={handleSubmit} className="mt-5 grid grid-cols-1 gap-5 border-t-2 border-slate-100 pt-5 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={LABEL_CLS}>
+                  Dòng họ áp dụng <span className="text-rose-600">*</span>
+                </label>
+                <ZoneVoiceButton
+                  helperText="Dòng họ áp dụng. Quản trị hệ thống chọn một dòng họ để tìm kiếm thành viên. Quản trị viên dòng họ sẽ mặc định theo dòng họ của mình."
+                  text="Dòng họ áp dụng. Quản trị hệ thống chọn một dòng họ để tìm kiếm thành viên. Quản trị viên dòng họ sẽ mặc định theo dòng họ của mình."
+                />
+              </div>
+
+              {isSystemAdmin ? (
+                <>
+                  <div className="relative">
+                    <select
+                      value={selectedTenantId}
+                      onChange={(e) => handleTenantChange(e.target.value)}
+                      className={SELECT_CLS}
+                      disabled={loadingTenants}
+                    >
+                      <option value="">
+                        {loadingTenants
+                          ? 'Đang tải danh sách dòng họ...'
+                          : '-- Chọn dòng họ để tìm thành viên --'}
+                      </option>
+                      {tenants.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}{t.slug ? ` (${t.slug})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={20}
+                      className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 translate-y-1 text-slate-500"
+                    />
+                  </div>
+                  {tenantLoadErr && (
+                    <p className="mt-1.5 text-[15px] font-semibold text-rose-700">
+                      {tenantLoadErr}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <input
+                  type="text"
+                  readOnly
+                  value={defaultTenantName}
+                  className="mt-2 h-12 min-h-[48px] w-full rounded-xl border-2 border-slate-200 bg-slate-100 px-4 text-[17px] font-bold text-slate-700 cursor-not-allowed"
+                />
+              )}
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={LABEL_CLS}>
+                  Người được ủy quyền <span className="text-rose-600">*</span>
+                </label>
+                <ZoneVoiceButton
+                  helperText="Gõ họ tên thành viên sẽ nhận quyền nhập hộ gia phả, sau đó chọn đúng người trong danh sách."
+                  text="Gõ họ tên thành viên sẽ nhận quyền nhập hộ gia phả, sau đó chọn đúng người trong danh sách."
+                />
+              </div>
+              <input
+                type="text"
+                value={granteeQuery}
+                onChange={(e) => handleSearch(e.target.value, false)}
+                placeholder="Gõ họ tên thành viên để tìm..."
+                className={FIELD_CLS}
+              />
+              {granteeList.length > 0 && (
+                <div className="relative">
+                  <select
+                    value={granteeId}
+                    onChange={(e) => setGranteeId(e.target.value)}
+                    className={SELECT_CLS}
+                  >
+                    <option value="">-- Chọn thành viên --</option>
+                    {granteeList.map((m) => (
+                      <option key={m.id} value={m.id}>{m.full_name} (Đời {m.generation || '?'})</option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={20}
+                    className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 translate-y-1 text-slate-500"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={LABEL_CLS}>
+                  Phạm vi cho phép <span className="text-rose-600">*</span>
+                </label>
+                <ZoneVoiceButton
+                  helperText="Chọn Bổ sung con cháu từ một cụ tổ có sẵn, hoặc Dựng cụm gia đình độc lập nếu chưa rõ người nối trên cây."
+                  text="Chọn Bổ sung con cháu từ một cụ tổ có sẵn, hoặc Dựng cụm gia đình độc lập nếu chưa rõ người nối trên cây."
+                />
+              </div>
+              <div className="relative">
+                <select
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value)}
+                  className={SELECT_CLS}
+                >
+                  <option value="SUBTREE_EXPAND">Bổ sung con cháu từ một cụ tổ / người thân có sẵn</option>
+                  <option value="UNANCHORED_5L">Dựng cụm gia đình độc lập (chưa rõ người nối trên cây)</option>
+                </select>
+                <ChevronDown
+                  size={20}
+                  className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 translate-y-1 text-slate-500"
+                />
+              </div>
+            </div>
+
+            {scope === 'SUBTREE_EXPAND' ? (
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={LABEL_CLS}>
+                    Cụ tổ / người thân gốc của nhánh <span className="text-rose-600">*</span>
+                  </label>
+                  <ZoneVoiceButton
+                    helperText="Gõ tên cụ tổ hoặc người đứng đầu nhánh để làm gốc bổ sung con cháu."
+                    text="Gõ tên cụ tổ hoặc người đứng đầu nhánh để làm gốc bổ sung con cháu."
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={targetQuery}
+                  onChange={(e) => handleSearch(e.target.value, true)}
+                  placeholder="Gõ tên cụ tổ / người đứng đầu nhánh..."
+                  className={FIELD_CLS}
+                />
+                {targetList.length > 0 && (
+                  <div className="relative">
+                    <select
+                      value={targetId}
+                      onChange={(e) => setTargetId(e.target.value)}
+                      className={SELECT_CLS}
+                    >
+                      <option value="">-- Chọn người gốc của nhánh --</option>
+                      {targetList.map((m) => (
+                        <option key={m.id} value={m.id}>{m.full_name} (Đời {m.generation || '?'})</option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={20}
+                      className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 translate-y-1 text-slate-500"
+                    />
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={LABEL_CLS}>
+                    Số lượng cụm tối đa
+                  </label>
+                  <ZoneVoiceButton
+                    helperText="Nhập số lượng cụm gia đình tối đa được phép dựng. Để trống nếu không giới hạn."
+                    text="Nhập số lượng cụm gia đình tối đa được phép dựng. Để trống nếu không giới hạn."
+                  />
+                </div>
+                <input
+                  type="number"
+                  min="1"
+                  value={quota}
+                  onChange={(e) => setQuota(e.target.value)}
+                  placeholder="Để trống nếu không giới hạn"
+                  className={FIELD_CLS}
+                />
+              </div>
+            )}
+
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className={LABEL_CLS}>
+                  Nguồn tài liệu tham khảo (tùy chọn)
+                </label>
+                <ZoneVoiceButton
+                  helperText="Ghi tên sổ tay gia phả hoặc tài liệu tham khảo làm căn cứ, không bắt buộc."
+                  text="Ghi tên sổ tay gia phả hoặc tài liệu tham khảo làm căn cứ, không bắt buộc."
+                />
+              </div>
+              <input
+                type="text"
+                value={sourceTitle}
+                onChange={(e) => setSourceTitle(e.target.value)}
+                placeholder="VD: Sổ tay gia phả nhánh..."
+                className={FIELD_CLS}
+              />
+            </div>
+
+            <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3 pt-2">
+              <span className={`text-[16px] font-bold ${isError ? 'text-rose-700' : 'text-emerald-700'}`}>
+                {msg}
+              </span>
+              <button
+                type="submit"
+                className="h-12 min-h-[48px] rounded-2xl bg-[#1D4ED8] hover:bg-[#1E3A8A] px-6 text-[17px] font-extrabold text-white shadow-sm transition cursor-pointer"
+              >
+                Xác nhận ủy quyền
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -17,7 +17,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { XCircle, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
-import { enqueueMfoAlarm, claimMfoAlarmSpeech } from '../lib/mfoAlarmStore.js';
+import { enqueueMfoAlarm, claimMfoAlarmSpeech, resolveMfoAlarm, getMfoAlarmSnapshot } from '../lib/mfoAlarmStore.js';
 import { MFO_ICON, MFO_ICON_CLASS } from '../constants/mfoIcons.js';
 
 // <2026-12-04T15:45:00+07:00> Mục đích: Phát giọng đọc tiếng Việt ngay lập tức cho EU, tránh lỗi Chrome/Safari nuốt utterance sau cancel().
@@ -71,6 +71,7 @@ export default function MfoAlarmOverlay({
   host = false,
   alarmId,
   children = null,
+  hideDefaultClose = false,
 }) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -222,19 +223,49 @@ export default function MfoAlarmOverlay({
             <MFO_ICON.hear.Icon className={MFO_ICON_CLASS} />
             {MFO_ICON.hear.label}
           </button>
-          <button
-          ref={closeButtonRef}
-          type="button"
-          onClick={() => {
-            if (typeof window !== 'undefined' && window.speechSynthesis) {
-              window.speechSynthesis.cancel(); // Tắt tiếng khi bấm đóng
-            }
-            onClose?.();
-          }}
-          className={`min-h-[52px] flex-1 rounded-2xl font-black text-base uppercase tracking-wider transition-all active:scale-[0.98] outline-none focus:ring-4 ${config.ringColor} ${config.btnBg}`}
-        >
-          Đóng
-        </button>
+          {!hideDefaultClose && getMfoAlarmSnapshot()?.mode === 'confirm' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined' && window.speechSynthesis) {
+                    window.speechSynthesis.cancel();
+                  }
+                  resolveMfoAlarm(alarmId, false);
+                }}
+                className="min-h-[52px] flex-1 rounded-2xl border border-slate-300 bg-white font-black text-base text-slate-700 hover:bg-slate-50 transition-all active:scale-[0.98]"
+              >
+                {getMfoAlarmSnapshot()?.cancelLabel || 'Hủy bỏ'}
+              </button>
+              <button
+                ref={closeButtonRef}
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined' && window.speechSynthesis) {
+                    window.speechSynthesis.cancel();
+                  }
+                  resolveMfoAlarm(alarmId, true);
+                }}
+                className={`min-h-[52px] flex-1 rounded-2xl font-black text-base uppercase tracking-wider transition-all active:scale-[0.98] outline-none focus:ring-4 ${config.ringColor} ${config.btnBg}`}
+              >
+                {getMfoAlarmSnapshot()?.confirmLabel || 'Đồng ý'}
+              </button>
+            </>
+          ) : !hideDefaultClose ? (
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.speechSynthesis) {
+                  window.speechSynthesis.cancel(); // Tắt tiếng khi bấm đóng
+                }
+                onClose?.();
+              }}
+              className={`min-h-[52px] flex-1 rounded-2xl font-black text-base uppercase tracking-wider transition-all active:scale-[0.98] outline-none focus:ring-4 ${config.ringColor} ${config.btnBg}`}
+            >
+              Đóng
+            </button>
+          ) : null}
         </div>
       </div>
     </div>,

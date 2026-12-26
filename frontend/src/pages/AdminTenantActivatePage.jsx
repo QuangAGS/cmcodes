@@ -132,7 +132,7 @@ const AdminTenantActivatePage = () => {
 
   if (isClanAdmin && !fetching && !isActivatableForClanAdmin) {
     return (
-      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col">
+      <div className="mx-auto flex w-full flex-col">
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4">
           <p className="text-center text-slate-600">
             Dòng họ không ở trạng thái cần kích hoạt.
@@ -146,7 +146,7 @@ const AdminTenantActivatePage = () => {
           </button>
         </div>
         <div className="px-4 pb-6">
-          <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
         </div>
       </div>
     );
@@ -154,7 +154,7 @@ const AdminTenantActivatePage = () => {
 
   if (isSystemAdmin && !queryTenantId) {
     return (
-      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col">
+      <div className="mx-auto flex w-full flex-col">
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4">
           <p className="text-center text-slate-600">
             Vui lòng chọn dòng họ cần kích hoạt từ trang quản trị.
@@ -168,7 +168,7 @@ const AdminTenantActivatePage = () => {
           </button>
         </div>
         <div className="px-4 pb-6">
-          <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
         </div>
       </div>
     );
@@ -176,7 +176,7 @@ const AdminTenantActivatePage = () => {
 
   if (!tenantId) {
     return (
-      <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col">
+      <div className="mx-auto flex w-full flex-col">
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4">
           <p className="text-center text-slate-600">
             Không xác định được dòng họ.
@@ -190,15 +190,15 @@ const AdminTenantActivatePage = () => {
           </button>
         </div>
         <div className="px-4 pb-6">
-          <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
-      <div className="mx-auto w-full max-w-[480px] px-4 py-8">
+    <div className="bg-gradient-to-b from-slate-50 to-white">
+      <div className="mx-auto w-full px-4 py-8">
         <button
           type="button"
           onClick={back}
@@ -303,7 +303,7 @@ const AdminTenantActivatePage = () => {
         </div>
 
         <div className="mt-8 pb-6">
-          <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
         </div>
       </div>
     </div>

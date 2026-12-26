@@ -15,6 +15,8 @@ import apiClient from '../lib/apiClient.js';
 import BaseProfileForm from '../features/onboarding/components/BaseProfileForm.jsx';
 import { OP_BASE_PROFILE_TOAST } from '../features/onboarding/constants/opMessages.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
@@ -22,6 +24,7 @@ import { resolveFooterNav } from '../lib/resolveFooterNav.js';
 export default function OpBaseProfilePage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const [myOp, setMyOp] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -62,16 +65,16 @@ export default function OpBaseProfilePage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-slate-500">
+      <div className="flex items-center justify-center text-slate-500">
         Đang tải hồ sơ...
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
-      <div className="mx-auto w-full max-w-[480px]">
-        <TenantHeader tenant={sessionTenant} subtitle={subtitle} />
+    <div className="bg-gradient-to-b from-slate-50 to-white">
+      <div className="mx-auto w-full">
+        {!inOpShell && <TenantHeader tenant={sessionTenant} subtitle={subtitle} />}
 
         <div className="px-4 py-6">
           {footerNav.backTo ? (
@@ -101,10 +104,16 @@ export default function OpBaseProfilePage() {
             />
           )}
 
-          <AppFooterNav
+          {!inOpShell && (
+
+
+            <AppFooterNav
             {...footerNav}
             onLogout={handleLogout}
           />
+
+
+          )}
         </div>
       </div>
     </div>

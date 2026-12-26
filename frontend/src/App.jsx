@@ -1,8 +1,8 @@
 /**
  * =============================================================================
  * PATH        : frontend/src/App.jsx
- * DATETIME    : 2026-11-30T12:45:00+07:00
- * VERSION     : 3.10.0-WP-U5L-03-UNIFIED-5L-ROUTES
+ * DATETIME    : 2026-12-25T20:15:38+07:00
+ * VERSION     : 3.11.0-ADMIN-SHELL-LAYOUT-SSOT
  * CHANGELOGS  :
  * - 2026-11-30T12:45:00+07:00 | 3.10.0 | Hợp nhất Single 5L Pipeline: chuyển hướng toàn bộ tuyến /op/mfo/small-trees* và /op/small-trees* sang /op/mfo/plan theo SSOT V2.3.
  * DESCRIPTION : Định tuyến ứng dụng Gia Phả Số chuẩn AMEND-RP-OP-2026-02 V1.5.0
@@ -29,6 +29,8 @@ import { OpProtectedRoute } from './components/routes/OpProtectedRoute.jsx';
 import { SandboxModeBanner } from './components/common/SandboxModeBanner';
 import { HeaderClanSwitcher } from './features/membership/components/HeaderClanSwitcher';
 import MfoAlarmHost from './features/mfo/components/MfoAlarmHost.jsx';
+import AdminShellLayout from './features/admin/components/AdminShellLayout.jsx';
+import OpShellLayout from './features/op/components/OpShellLayout.jsx';
 
 // --- Membership (P0 + Multi-Home C1 / C1-S) ---
 import { ClaimMemberPage } from './features/membership/pages/ClaimMemberPage';
@@ -38,6 +40,8 @@ import { ClanSetupPage } from './features/membership/pages/ClanSetupPage';
 // --- Entity Resolution integrated (Small Trees hợp nhất về Single 5L Pipeline /op/mfo/plan) ---
 import { EntityResolutionWizardPage } from './features/mfo/entity-resolution/EntityResolutionWizardPage';
 import NopOnboardingPage from './features/nop-onboarding/pages/NopOnboardingPage.jsx';
+import NopConnectPage from './features/nop-onboarding/pages/NopConnectPage.jsx';
+import NopClanSearchPage from './features/nop-onboarding/pages/NopClanSearchPage.jsx';
 
 // --- Lazy pages ---
 const HomePage = lazy(() => import('./pages/HomePage.jsx'));
@@ -67,6 +71,7 @@ const ProofUploadPage = lazy(() => import('./pages/ProofUploadPage.jsx'));
 const DocumentUploadPage = lazy(() => import('./pages/DocumentUploadPage.jsx'));
 const BioFileUploadPage = lazy(() => import('./pages/BioFileUploadPage.jsx'));
 const AdminMemberVitalPage = lazy(() => import('./pages/AdminMemberVitalPage.jsx'));
+const AdminMemberDetailPage = lazy(() => import('./pages/AdminMemberDetailPage.jsx'));
 const AdminBranchesPage = lazy(() => import('./pages/AdminBranchesPage.jsx'));
 
 const queryClient = new QueryClient({
@@ -163,6 +168,8 @@ const AppRouter = () => {
         <Route path="/" element={<HomePage />} />
         <Route path="/auth" element={<AuthPage />} />
           <Route path="/onboarding/nop" element={<NopOnboardingPage />} />
+          <Route path="/onboarding/connect" element={<NopConnectPage />} />
+          <Route path="/onboarding/nop/select-clan" element={<NopClanSearchPage />} />
 
         {/* Đồng thuận Người được khai hộ (Magic Link 1 lần dùng - UC-03) */}
         <Route
@@ -221,7 +228,9 @@ const AppRouter = () => {
           path="/members/:id/profile"
           element={
             <ProtectedRoute allowedStatus="DA_DUYET">
-              <MemberProfilePage />
+              <OpShellLayout level={2} backTo="/op" subtitle="Hồ sơ thành viên">
+                <MemberProfilePage />
+              </OpShellLayout>
             </ProtectedRoute>
           }
         />
@@ -229,7 +238,9 @@ const AppRouter = () => {
           path="/me/profile"
           element={
             <ProtectedRoute allowedStatus="DA_DUYET">
-              <MemberProfilePage />
+              <OpShellLayout level={1} backTo="/op" subtitle="Hồ sơ cá nhân">
+                <MemberProfilePage />
+              </OpShellLayout>
             </ProtectedRoute>
           }
         />
@@ -237,7 +248,9 @@ const AppRouter = () => {
           path="/me/profile/address"
           element={
             <ProtectedRoute allowedStatus="DA_DUYET">
-              <AddressFormPage />
+              <OpShellLayout level={2} backTo="/me/profile" subtitle="Cập nhật địa chỉ">
+                <AddressFormPage />
+              </OpShellLayout>
             </ProtectedRoute>
           }
         />
@@ -245,7 +258,9 @@ const AppRouter = () => {
           path="/me/profile/achievement/:id/proof"
           element={
             <ProtectedRoute allowedStatus="DA_DUYET">
-              <ProofUploadPage />
+              <OpShellLayout level={2} backTo="/me/profile" subtitle="Minh chứng thành tựu">
+                <ProofUploadPage />
+              </OpShellLayout>
             </ProtectedRoute>
           }
         />
@@ -253,7 +268,9 @@ const AppRouter = () => {
           path="/me/profile/document"
           element={
             <ProtectedRoute allowedStatus="DA_DUYET">
-              <DocumentUploadPage />
+              <OpShellLayout level={2} backTo="/me/profile" subtitle="Tài liệu hồ sơ">
+                <DocumentUploadPage />
+              </OpShellLayout>
             </ProtectedRoute>
           }
         />
@@ -261,7 +278,9 @@ const AppRouter = () => {
           path="/me/profile/biography/:topic/file"
           element={
             <ProtectedRoute allowedStatus="DA_DUYET">
-              <BioFileUploadPage />
+              <OpShellLayout level={2} backTo="/me/profile" subtitle="Tệp tiểu sử">
+                <BioFileUploadPage />
+              </OpShellLayout>
             </ProtectedRoute>
           }
         />
@@ -281,7 +300,9 @@ const AppRouter = () => {
           path="/op"
           element={
             <OpProtectedRoute>
-              <OpHubPage />
+              <OpShellLayout level={0} subtitle="Hồ sơ dòng họ">
+                <OpHubPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -289,7 +310,9 @@ const AppRouter = () => {
           path="/op/base-profile"
           element={
             <OpProtectedRoute>
-              <OpBaseProfilePage />
+              <OpShellLayout level={1} backTo="/op" subtitle="Hồ sơ cơ bản">
+                <OpBaseProfilePage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -297,7 +320,9 @@ const AppRouter = () => {
           path="/op/mfo/plans/new"
           element={
             <OpProtectedRoute>
-              <OpMfoPlanPage />
+              <OpShellLayout level={1} backTo="/op" wide subtitle="Tạo nhánh phả hệ">
+                <OpMfoPlanPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -305,7 +330,9 @@ const AppRouter = () => {
           path="/op/mfo/plan"
           element={
             <OpProtectedRoute>
-              <OpMfoPlanPage />
+              <OpShellLayout level={1} backTo="/op" wide subtitle="Tạo nhánh phả hệ">
+                <OpMfoPlanPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -315,7 +342,9 @@ const AppRouter = () => {
           path="/admin/entity-resolution"
           element={
             <AdminProtectedRoute>
-              <EntityResolutionWizardPage />
+              <AdminShellLayout level={1} backTo="/admin" wide subtitle="Gộp hồ sơ trùng lặp">
+                <EntityResolutionWizardPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -341,7 +370,9 @@ const AppRouter = () => {
           path="/op/mfo/plans/:id/work"
           element={
             <OpProtectedRoute>
-              <OpMfoWorkbenchPage />
+              <OpShellLayout level={2} backTo="/op/mfo/plan" wide subtitle="Bàn làm việc phả hệ">
+                <OpMfoWorkbenchPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -349,7 +380,9 @@ const AppRouter = () => {
           path="/op/mfo/plans/:id"
           element={
             <OpProtectedRoute>
-              <OpMfoPlanTicketPage />
+              <OpShellLayout level={2} backTo="/op/mfo/plan" subtitle="Chi tiết phiếu">
+                <OpMfoPlanTicketPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -357,7 +390,9 @@ const AppRouter = () => {
           path="/op/mfo/members/:id"
           element={
             <OpProtectedRoute>
-              <OpMfoMemberPreviewPage />
+              <OpShellLayout level={2} backTo="/op/members/search" subtitle="Xem người trên sổ">
+                <OpMfoMemberPreviewPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -365,7 +400,9 @@ const AppRouter = () => {
           path="/op/members/search"
           element={
             <OpProtectedRoute>
-              <OpMemberSearchPage />
+              <OpShellLayout level={1} backTo="/op" subtitle="Tìm người trên sổ">
+                <OpMemberSearchPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -373,7 +410,9 @@ const AppRouter = () => {
           path="/op/tree/pick-origin"
           element={
             <OpProtectedRoute>
-              <OpGflPickPage />
+              <OpShellLayout level={1} backTo="/op" subtitle="Chọn đời gốc trên cây họ">
+                <OpGflPickPage />
+              </OpShellLayout>
             </OpProtectedRoute>
           }
         />
@@ -383,7 +422,9 @@ const AppRouter = () => {
           path="/admin"
           element={
             <AdminProtectedRoute>
-              <AdminWorkSelectorPage />
+              <AdminShellLayout level={0} subtitle="Trang quản trị">
+                <AdminWorkSelectorPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -391,7 +432,9 @@ const AppRouter = () => {
           path="/admin/tenant/activate"
           element={
             <AdminProtectedRoute>
-              <AdminTenantActivatePage />
+              <AdminShellLayout level={1} backTo="/admin" subtitle="Kích hoạt dòng họ">
+                <AdminTenantActivatePage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -399,7 +442,9 @@ const AppRouter = () => {
           path="/admin/mfo/plans"
           element={
             <AdminProtectedRoute>
-              <AdminMfoPlanPage />
+              <AdminShellLayout level={1} backTo="/admin" wide subtitle="Hồ sơ nhánh phả đồ 5 đời">
+                <AdminMfoPlanPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -407,7 +452,9 @@ const AppRouter = () => {
           path="/admin/approval"
           element={
             <AdminProtectedRoute>
-              <AdminUserApprovalPage />
+              <AdminShellLayout level={1} backTo="/admin" wide subtitle="Phê duyệt hồ sơ gia nhập">
+                <AdminUserApprovalPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -415,7 +462,9 @@ const AppRouter = () => {
           path="/admin/approval/op/:caseId"
           element={
             <AdminProtectedRoute>
-              <OpCaseDetailPage />
+              <AdminShellLayout level={2} backTo="/admin/approval" wide subtitle="Chi tiết hồ sơ">
+                <OpCaseDetailPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -423,7 +472,9 @@ const AppRouter = () => {
           path="/admin/tenant/origin"
           element={
             <AdminProtectedRoute>
-              <AdminTenantOriginPage />
+              <AdminShellLayout level={2} backTo="/admin/tenant/settings" subtitle="Nơi phát tích">
+                <AdminTenantOriginPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -431,7 +482,9 @@ const AppRouter = () => {
           path="/admin/tenant/settings"
           element={
             <AdminProtectedRoute>
-              <AdminTenantSettingsPage />
+              <AdminShellLayout level={1} backTo="/admin" subtitle="Cài đặt dòng họ">
+                <AdminTenantSettingsPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -439,7 +492,9 @@ const AppRouter = () => {
           path="/admin/tenants"
           element={
             <AdminProtectedRoute>
-              <AdminTenantDirectoryPage />
+              <AdminShellLayout level={1} backTo="/admin" wide subtitle="Danh sách dòng họ">
+                <AdminTenantDirectoryPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -447,7 +502,9 @@ const AppRouter = () => {
           path="/admin/branches"
           element={
             <AdminProtectedRoute>
-              <AdminBranchesPage />
+              <AdminShellLayout level={1} backTo="/admin" subtitle="Quản lý chi ngành">
+                <AdminBranchesPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -455,7 +512,9 @@ const AppRouter = () => {
           path="/admin/members/vital"
           element={
             <AdminProtectedRoute>
-              <AdminMemberVitalPage />
+              <AdminShellLayout level={1} backTo="/admin" subtitle="Tình trạng sống / mất">
+                <AdminMemberVitalPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />
@@ -463,7 +522,19 @@ const AppRouter = () => {
           path="/admin/members/:id/vital"
           element={
             <AdminProtectedRoute>
-              <AdminMemberVitalPage />
+              <AdminShellLayout level={2} backTo="/admin/members/vital" subtitle="Cập nhật tình trạng sống">
+                <AdminMemberVitalPage />
+              </AdminShellLayout>
+            </AdminProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/members/:id"
+          element={
+            <AdminProtectedRoute>
+              <AdminShellLayout level={2} backTo="/admin/members/vital" subtitle="Chi tiết thành viên">
+                <AdminMemberDetailPage />
+              </AdminShellLayout>
             </AdminProtectedRoute>
           }
         />

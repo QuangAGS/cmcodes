@@ -14,6 +14,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import AudioHelpButton from '../features/elder-doctrine/components/AudioHelpButton.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -55,6 +57,7 @@ export default function OpMfoPlanTicketPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const { speak } = useTts();
   const tenant = resolveTenant(user);
   const footerNav = resolveFooterNav(user, { pageKey: 'op-mfo-ticket', backTo: '/op', showBack: true });
@@ -180,23 +183,27 @@ async function submit() {
   if (!payload.plan_ok) {
     return (
       <div className="flex min-h-dvh flex-col bg-slate-50">
-        <TenantHeader tenant={tenant} />
-        <main className="mx-auto w-full max-w-[480px] flex-1 px-4 py-4">
+        {!inOpShell && <TenantHeader tenant={tenant} />}
+        <main className="mx-auto w-full flex-1 px-4 py-4">
           <h1 className="text-lg font-bold">Tờ khai 5 đời</h1>
           <p className="mt-3 text-sm text-slate-700">{ticket ? opMfoStatusLabel(ticket) : 'Đang tải…'}</p>
           <p className="mt-2 text-sm text-slate-600">Đã gửi. Chờ Ban quản trị đóng dấu.</p>
           {err ? <p className="mt-3 text-sm text-rose-700">{err}</p> : null}
           <button type="button" className="mt-4 min-h-12 w-full rounded-2xl bg-indigo-700 font-bold text-white" onClick={() => navigate('/op')}>Về trang việc</button>
         </main>
-        <AppFooterNav {...footerNav} />
+        {!inOpShell && (
+
+          <AppFooterNav {...footerNav} />
+
+        )}
       </div>
     );
   }
 
   return (
     <div className="flex min-h-dvh flex-col bg-slate-50">
-      <TenantHeader tenant={tenant} />
-      <main className="mx-auto w-full max-w-[480px] flex-1 px-4 py-4">
+      {!inOpShell && <TenantHeader tenant={tenant} />}
+      <main className="mx-auto w-full flex-1 px-4 py-4">
         <div className="mb-2 flex items-center justify-between">
           <h1 className="text-lg font-black">Khai báo tờ khai</h1>
           <AudioHelpButton text="Khung đã có tem. Ghi hồ sơ người xin tạo rồi trình." />
@@ -259,7 +266,11 @@ async function submit() {
         ) : null}
         <button type="button" className="mt-3 min-h-12 w-full rounded-2xl border bg-white font-bold" onClick={() => navigate('/op')}>Về trang việc</button>
       </main>
-      <AppFooterNav {...footerNav} />
+      {!inOpShell && (
+
+        <AppFooterNav {...footerNav} />
+
+      )}
     </div>
   );
 }

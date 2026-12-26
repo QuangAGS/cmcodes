@@ -325,6 +325,29 @@ function normalizeSocial(input) {
     if (it.kind === 'FACEBOOK' && !out.facebook) out.facebook = it.value;
     if (it.kind === 'WEBSITE' && !out.website) out.website = it.value;
   });
+
+  // Smoke-EXT1: giữ lại channels[] & qr_media_id (không lưu blob: URL chết, chỉ giữ qr_media_id như Avatar)
+  if (Array.isArray(input.channels)) {
+    const channels = [];
+    for (const raw of input.channels) {
+      if (!raw || typeof raw !== 'object') continue;
+      const platform = String(raw.platform || raw.kind || 'ZALO').trim().toUpperCase().slice(0, 32);
+      const id = raw.id ? String(raw.id).trim().slice(0, 64) : `ch_${channels.length + 1}`;
+      const label = raw.label == null ? '' : String(raw.label).trim().slice(0, 120);
+      const value = raw.value == null ? '' : String(raw.value).trim().slice(0, 500);
+      const qr_media_id = raw.qr_media_id ? String(raw.qr_media_id).trim().slice(0, 36) : null;
+      const rawUrl = raw.qr_url == null ? '' : String(raw.qr_url).trim();
+      const qr_url = rawUrl && !rawUrl.startsWith('blob:') && /^https?:\/\//i.test(rawUrl) ? rawUrl.slice(0, 1000) : null;
+      const is_contact_public = raw.is_contact_public !== false;
+      if (!value && !qr_media_id && !qr_url) continue;
+      channels.push({ id, platform, label, value, qr_media_id, qr_url, is_contact_public });
+      if (platform === 'ZALO' && !out.zalo && value) out.zalo = value;
+      if (platform === 'FACEBOOK' && !out.facebook && value) out.facebook = value;
+      if (platform === 'WEBSITE' && !out.website && value) out.website = value;
+    }
+    out.channels = channels;
+  }
+
   return out;
 }
 

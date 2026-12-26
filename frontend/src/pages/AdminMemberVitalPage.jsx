@@ -1,13 +1,15 @@
 /**
  * PATH       : src/pages/AdminMemberVitalPage.jsx
- * DATETIME   : 2026-09-04T12:40:00+07:00
- * VERSION    : 1.0.0-M11
+ * DATETIME   : 2026-12-25T19:46:05+07:00
+ * VERSION    : 1.1.0-ADMIN-FOOTER-NAV
+ * CHANGELOGS : 2026-12-25T19:46:05+07:00 (1.1.0-ADMIN-FOOTER-NAV): Hiển thị đầy đủ nút Quay lại, Trung tâm quản trị (/admin) và Đăng xuất.
  * DESCRIPTION: Steward sống/mất. CLAN_ADMIN / SYSTEM_ADMIN. Không mở OP.
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { toast } from 'sonner';
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
+import { getAdminErrorMessage } from '../features/admin/utils/adminErrorMessages.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import apiClient from '../lib/apiClient.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
@@ -78,7 +80,7 @@ export default function AdminMemberVitalPage() {
           if (!cancelled) setList(items);
         }
       } catch (e) {
-        toast.error(e.response?.data?.message || 'Không tải được danh sách.');
+        enqueueMfoAlarm(getAdminErrorMessage(e, 'Không tải được danh sách.'), { kind: 'error', type: 'ERROR' });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -90,7 +92,7 @@ export default function AdminMemberVitalPage() {
     ev.preventDefault();
     if (!id) return;
     if (!form.is_alive && !form.death_year) {
-      toast.error('Người đã mất cần năm mất.');
+      enqueueMfoAlarm('Người đã mất cần năm mất.', { kind: 'warning', type: 'WARNING' });
       return;
     }
     setSaving(true);
@@ -103,10 +105,10 @@ export default function AdminMemberVitalPage() {
         is_death_lunar: form.is_alive ? false : !!form.is_death_lunar,
         death_note: form.is_alive ? null : (form.death_note || null),
       });
-      toast.success('Đã lưu tình trạng sống.');
+      enqueueMfoAlarm('Đã lưu tình trạng sống.', { kind: 'success', type: 'SUCCESS' });
       navigate('/admin/members/vital', { replace: true });
     } catch (e) {
-      toast.error(e.response?.data?.message || 'Không lưu được.');
+      enqueueMfoAlarm(getAdminErrorMessage(e, 'Không lưu được.'), { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
@@ -124,7 +126,7 @@ export default function AdminMemberVitalPage() {
   });
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
       <TenantHeader tenant={sessionTenant} subtitle="Tình trạng sống" />
       <div className="px-4 pt-3">
         <h1 className="text-2xl font-black text-slate-800">
@@ -202,6 +204,11 @@ export default function AdminMemberVitalPage() {
       <div className="px-4 pb-6">
         <AppFooterNav
           {...footerNav}
+          backTo={id ? '/admin/members/vital' : '/admin'}
+          showBack={true}
+          showHome={true}
+          homeTo="/admin"
+          homeLabel="Trung tâm quản trị"
           onLogout={() => {
             logout();
             navigate('/auth', { replace: true });

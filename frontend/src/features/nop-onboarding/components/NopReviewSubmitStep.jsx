@@ -1,17 +1,22 @@
 /**
  * ============================================================================
  * PATH       : src/features/nop-onboarding/components/NopReviewSubmitStep.jsx
- * DATETIME   : 2026-12-14T17:45:00+07:00
- * VERSION    : 1.2.0-NOP-V3.1-CTX01-06
+ * DATETIME   : 2026-12-14T22:15:00+07:00
+ * VERSION    : 1.3.0-NOP-V3.1.3-AMEND001
  * DESCRIPTION:
- * - Màn hình rà soát tổng thể (PR3) & Xác nhận tiếp nhận hồ sơ (PR4) đồng bộ
- *   đầy đủ 6 ngữ cảnh CTX-01..06 (dòng họ đích, thành viên nhận hồ sơ CTX-02,
- *   3 câu hỏi xác minh gia mật, người giới thiệu, 5 thân nhân trung tính).
+ * - Màn hình rà soát tổng thể (PR3) & Xác nhận tiếp nhận hồ sơ (PR4) triển
+ *   khai NOP-AMEND-001 v3.1.3:
+ *   + Nhánh (a) EEU đã Login: Miễn xác thực lại danh tính, ẩn khung tạo mật
+ *     khẩu / OTP / Turnstile tạo tài khoản.
+ *   + Nhánh (c) Tài khoản mới (Guest): Chốt PR3-Gate với Tạo mật khẩu +
+ *     Cloudflare Turnstile (CaptchaAttentionField + useCaptchaZone) + Honeypot
+ *     hp_field trước khi gọi POST /api/auth/register.
  * ============================================================================
  * CHANGELOGS:
  * - 2026-12-14T12:15:00+07:00: Khởi tạo NopReviewSubmitStep.jsx (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T15:50:00+07:00: Bổ sung thẻ rà soát Dòng họ & Quan hệ (Tuân thủ nghiêm ngặt QX Q1-Q4).
- * - 2026-12-14T17:45:00+07:00: Hiển thị rà soát chi tiết CTX-01..06 (SELF_CLAIM / ANCHOR / REFERRER / CLAN_SETUP) (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T17:45:00+07:00: Hiển thị rà soát chi tiết CTX-01..06 (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T22:15:00+07:00: Triển khai PR3-Gate (Turnstile + hp_field + Mật khẩu) cho Nhánh (c) & Miễn xác thực lại cho Nhánh (a) EEU theo NOP-AMEND-001 v3.1.3 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -24,10 +29,18 @@ import {
   CheckCircle2,
   Send,
   Home,
+  ShieldCheck,
+  Lock,
+  AlertTriangle,
 } from 'lucide-react';
 import { speakText } from '../../elder-doctrine/services/tts.service.js';
+import CaptchaAttentionField from '../../elder-doctrine/components/CaptchaAttentionField.jsx';
+import useCaptchaZone from '../../elder-doctrine/hooks/useCaptchaZone.js';
 import PersistentMessageBanner from '../../../components/common/PersistentMessageBanner.jsx';
-import { useNopOnboarding } from '../store/nopOnboardingStore.js';
+import {
+  useNopOnboarding,
+  clearLocalSessionDraft,
+} from '../store/nopOnboardingStore.js';
 import { useNopDraft } from '../hooks/useNopDraft.js';
 import { submitNopRegistration } from '../api/nopApi.js';
 import SamfSpafWrapper from './SamfSpafWrapper.jsx';
@@ -41,6 +54,7 @@ import {
   NOP_PRIMARY_CTA_CLASS,
   NOP_SECONDARY_BTN_CLASS,
   NOP_EXIT_BTN_CLASS,
+  NOP_LOCKED_REASON_CLASS,
 } from '../constants/nopDesignTokens.js';
 
 export default function NopReviewSubmitStep({
@@ -51,17 +65,88 @@ export default function NopReviewSubmitStep({
   const { state, dispatch, derivedTriage } = useNopOnboarding();
   const { buildSpafDraftPayload } = useNopDraft();
 
+  const captchaZone = useCaptchaZone({
+    zoneId: 'nop-pr3-gate-captcha',
+    nextZone: 'submit',
+    debugName: 'NOP_PR3_GATE',
+  });
+
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [isReadingBack, setIsReadingBack] = useState(false);
+  const [newPassword, setNewPassword] = useState(state.password || '');
+  const [confirmPassword, setConfirmPassword] = useState(state.password || '');
+  const [hpField, setHpField] = useState('');
 
   const isClanSetup = derivedTriage.contextCode === 'CTX-05';
   const isSelfClaim = derivedTriage.mode === 'SELF_CLAIM';
   const isSubmitted = state.stage === 'SUBMITTED';
+  const isRevisionAuthenticated = Boolean(state.isRevision && state.password);
+  const isEeuBypass = Boolean(state.isAuthenticatedEeu || isRevisionAuthenticated);
+
+  const turnstileRequired = import.meta.env.VITE_TURNSTILE_REQUIRED !== 'false';
+  const hasVerifiedCaptcha = Boolean(captchaZone.captchaToken);
+
+  const pr3GateMissingReason = useMemo(() => {
+    if (isEeuBypass) return '';
+    if (!newPassword || newPassword.trim().length < 6) {
+      return 'Bác vui lòng tạo mật khẩu đăng nhập từ 6 ký tự trở lên';
+    }
+    if (newPassword !== confirmPassword) {
+      return 'Mật khẩu nhập lại chưa khớp với mật khẩu phía trên';
+    }
+    if (turnstileRequired && !hasVerifiedCaptcha) {
+      return 'Bác vui lòng bấm vào ô vuông xác nhận an toàn (hiển thị dấu tích màu xanh)';
+    }
+    return '';
+  }, [
+    isEeuBypass,
+    newPassword,
+    confirmPassword,
+    turnstileRequired,
+    hasVerifiedCaptcha,
+  ]);
+
+  const canSubmit = !submitting && !pr3GateMissingReason;
 
   const targetClanName = isClanSetup
     ? state.triage.clanSetupInfo?.clanName
     : state.triage.targetTenantName;
+
+  const spouseQualityWarnings = useMemo(() => {
+    const spouseRel = state.relativesByRole?.VO_CHONG;
+    if (!spouseRel || spouseRel.is_unknown) return [];
+    const spMember = spouseRel.member || {};
+    const spName = String(spMember.full_name || '').trim();
+    if (!spName) return [];
+
+    const warnings = [];
+    const selfGender = String(state.spfMember?.gender || 'NAM').toUpperCase();
+    const spouseGender = String(spMember.gender || '').toUpperCase();
+
+    if (
+      (selfGender === 'NAM' || selfGender === 'NU') &&
+      spouseGender === selfGender
+    ) {
+      const genderText = selfGender === 'NAM' ? 'Nam' : 'Nữ';
+      warnings.push(
+        `Lưu ý kiểm tra giới tính: Người khai báo và Vợ/Chồng (${spName}) đang cùng là giới tính ${genderText}. Nếu đúng thực tế gia đình thì bác giữ nguyên; nếu chọn nhầm, bác có thể bấm Quay lại để sửa.`
+      );
+    }
+
+    const selfIsClan =
+      state.spfMember?.is_clan === true ||
+      (state.spfMember?.is_clan !== false && state.triage?.clanRelation === 'noi');
+    const spouseIsClan = spMember.is_clan === true;
+
+    if (selfIsClan && spouseIsClan) {
+      warnings.push(
+        `Lưu ý kiểm tra huyết thống Nội tộc: Cả người khai báo và Vợ/Chồng (${spName}) đều đang được đánh dấu là Nội tộc. Nếu đúng thực tế thì bác giữ nguyên; nếu Vợ/Chồng là dâu/rể họ khác vào, bác có thể bấm Quay lại để sửa thành Ngoại tộc.`
+      );
+    }
+
+    return warnings;
+  }, [state.relativesByRole, state.spfMember, state.triage]);
 
   const anchorLabel = useMemo(() => {
     const found = ANCHOR_LEVEL_OPTIONS.find(
@@ -91,11 +176,9 @@ export default function NopReviewSubmitStep({
       for (const item of NEUTRAL_RELATIVE_ITEMS) {
         const rel = state.relativesByRole[item.role];
         if (rel?.is_unknown) {
-          const unknownLine = item.title + ': Không biết.';
-          parts.push(unknownLine);
+          parts.push(item.title + ': Không biết.');
         } else if (rel?.member?.full_name) {
-          const knownLine = item.title + ': ' + rel.member.full_name + '.';
-          parts.push(knownLine);
+          parts.push(item.title + ': ' + rel.member.full_name + '.');
         }
       }
     }
@@ -115,17 +198,24 @@ export default function NopReviewSubmitStep({
   };
 
   const handleConfirmAndSubmit = async () => {
+    if (!canSubmit) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
       const spafPayload = buildSpafDraftPayload();
+      const effectivePassword = isEeuBypass
+        ? state.password || undefined
+        : newPassword.trim();
+
       await submitNopRegistration({
         identifier:
           state.identifier ||
           state.spfMember?.phone ||
           state.spfMember?.email ||
           '',
-        password: state.password || undefined,
+        password: effectivePassword,
+        turnstileToken: isEeuBypass ? undefined : captchaZone.captchaToken || undefined,
+        hp_field: hpField || undefined,
         isNewClan: isClanSetup,
         clanName: state.triage.clanSetupInfo?.clanName || undefined,
         description: state.triage.clanSetupInfo?.description || undefined,
@@ -151,11 +241,23 @@ export default function NopReviewSubmitStep({
             state.triage.rulesAgreement?.agreed
         ),
         agreed_rules_snapshot: state.triage.rulesAgreement?.agreed_rules_snapshot,
-        registration_profile: spafPayload,
+        note: String(state.spfMember?.note || '').trim() || undefined,
+        registration_profile: {
+          ...spafPayload,
+          note: String(state.spfMember?.note || '').trim() || null,
+          applicant: {
+            ...(spafPayload.applicant || {}),
+            biography: String(state.spfMember?.note || '').trim() || null,
+          },
+        },
       });
 
+      clearLocalSessionDraft();
       dispatch({ type: 'SET_STAGE', stage: 'SUBMITTED' });
     } catch (err) {
+      if (!isEeuBypass) {
+        captchaZone.handleExpire?.();
+      }
       setSubmitError(mapNopErrorToNaturalText(err));
     } finally {
       setSubmitting(false);
@@ -170,9 +272,19 @@ export default function NopReviewSubmitStep({
           <h1 className="text-[24px] font-black text-slate-900">
             Đã gửi hồ sơ thành công!
           </h1>
-          <p className="text-[18px] leading-relaxed text-slate-700">
-            Hồ sơ của bác đã được chuyển tới Ban Quản trị dòng họ để xem xét phê duyệt. Khi có kết quả, hệ thống sẽ báo tin qua số điện thoại hoặc email bác đã đăng ký.
+          <p className="text-[18px] leading-relaxed text-slate-800">
+            Xin chúc mừng! Hồ sơ của bác đã nộp thành công. Từ nay trở đi bác sử dụng tài khoản{' '}
+            <strong className="font-black text-[#1E3A8A]">
+              {state.identifier || state.spfMember?.phone || state.spfMember?.email || 'đã đăng ký'}
+            </strong>{' '}
+            đã đăng ký và mật khẩu của bác để truy cập vào hệ thống và biết kết quả phê duyệt hồ sơ.
           </p>
+
+          {!isEeuBypass && (
+            <div className="rounded-2xl border-2 border-[#1D4ED8] bg-blue-50 p-4 sm:p-5 text-left text-[18px] font-bold leading-relaxed text-[#1E3A8A]">
+              Bác đã có tài khoản đăng nhập vào hệ thống với mật khẩu của bác đã khai báo. Từ nay trở đi, Bác sử dụng tài khoản đó để theo dõi kết quả xử lý hồ sơ!
+            </div>
+          )}
 
           <div className="pt-3">
             <button
@@ -301,7 +413,7 @@ export default function NopReviewSubmitStep({
         />
       </div>
 
-      {/* Mục III: Xác minh gia đình (CTX-02) hoặc Tiền nhân & Cách nối cây */}
+      {/* Mục III */}
       {isSelfClaim ? (
         <div className="rounded-3xl border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-sm space-y-2.5">
           <h2 className="text-[19px] sm:text-[20px] font-extrabold text-slate-900">
@@ -334,16 +446,33 @@ export default function NopReviewSubmitStep({
             {NEUTRAL_RELATIVE_ITEMS.map((item) => {
               const rel = state.relativesByRole[item.role];
               return (
-                <SamfSpafWrapper
-                  key={item.role}
-                  title={item.title}
-                  mode="review"
-                  required={false}
-                  showExtendedSection={false}
-                  allowUnknown={true}
-                  isUnknown={Boolean(rel?.is_unknown)}
-                  value={rel?.member}
-                />
+                <div key={item.role} className="space-y-2.5">
+                  <SamfSpafWrapper
+                    title={item.title}
+                    mode="review"
+                    required={false}
+                    showExtendedSection={true}
+                    allowUnknown={true}
+                    isUnknown={Boolean(rel?.is_unknown)}
+                    value={rel?.member}
+                  />
+                  {item.role === 'VO_CHONG' && spouseQualityWarnings.length > 0 && (
+                    <div
+                      role="status"
+                      className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-[17px] leading-relaxed text-amber-950 space-y-1.5"
+                    >
+                      <div className="flex items-center gap-2 font-extrabold text-amber-900">
+                        <AlertTriangle size={22} className="shrink-0 text-amber-700" />
+                        <span>Lưu ý kiểm tra quan hệ Vợ / Chồng trước khi gửi</span>
+                      </div>
+                      <ul className="list-disc pl-5 space-y-1 font-semibold">
+                        {spouseQualityWarnings.map((w, wIdx) => (
+                          <li key={wIdx}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -365,11 +494,118 @@ export default function NopReviewSubmitStep({
         </div>
       )}
 
+      {/* Card riêng: Lời nhắn cho Ban Quản trị dòng họ để trình phê duyệt */}
+      <div className="rounded-3xl border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-sm space-y-3">
+        <label
+          htmlFor="nop-applicant-admin-note"
+          className="block text-[19px] sm:text-[20px] font-extrabold text-slate-900"
+        >
+          Lời nhắn gửi Ban Quản trị dòng họ để trình phê duyệt (không bắt buộc)
+        </label>
+        <p className="text-[17px] leading-relaxed text-slate-700">
+          Bác có thể ghi thêm đôi lời giới thiệu về gia đình, chi phái hoặc mốc gia phả để Ban Quản trị thuận tiện đối chiếu và phê duyệt nhanh hơn:
+        </p>
+        <textarea
+          id="nop-applicant-admin-note"
+          rows={3}
+          value={state.spfMember?.note || ''}
+          onChange={(e) =>
+            dispatch({
+              type: 'UPDATE_SPF_MEMBER',
+              patch: { note: e.target.value },
+            })
+          }
+          placeholder="Ví dụ: Kính gửi Ban Quản trị dòng họ, tôi là con thứ hai của ông Đỗ Trọng Nghê (Chi 2), xin đăng ký bổ sung thông tin gia đình vào sổ họ..."
+          className="w-full rounded-2xl border-2 border-slate-400 bg-white p-4 text-[18px] leading-relaxed text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+        />
+      </div>
+
+      {/* CHỐT XÁC THỰC PR3-GATE (Nhánh c) vs MIỄN XÁC THỰC LẠI (Nhánh a EEU) */}
+      {isEeuBypass ? (
+        <div className="rounded-3xl border-2 border-emerald-500 bg-emerald-50 p-5 sm:p-6 shadow-sm space-y-2 text-emerald-950">
+          <div className="flex items-center gap-2.5 text-[19px] font-extrabold">
+            <ShieldCheck size={26} className="text-emerald-700 shrink-0" />
+            <span>
+              {isRevisionAuthenticated
+                ? 'Đã xác thực tài khoản nộp bổ sung hồ sơ'
+                : 'Đã xác thực danh tính qua tài khoản thành viên hiện tại'}
+            </span>
+          </div>
+          <p className="text-[17px] leading-relaxed">
+            {isRevisionAuthenticated
+              ? 'Hệ thống giữ nguyên mật khẩu đăng nhập hiện tại của bác. Bác có thể bấm gửi lại hồ sơ bổ sung ngay bên dưới.'
+              : 'Hệ thống miễn xác thực lại danh tính và bỏ qua bước tạo mật khẩu / mã xác nhận OTP. Bác có thể bấm gửi hồ sơ xét duyệt ngay bên dưới.'}
+          </p>
+        </div>
+      ) : (
+        <div className="rounded-3xl border-2 border-[#1D4ED8] bg-blue-50/70 p-5 sm:p-6 shadow-sm space-y-4">
+          <div className="flex items-center gap-2.5 text-[19px] sm:text-[20px] font-extrabold text-[#1E3A8A]">
+            <Lock size={24} className="shrink-0" />
+            <span>Bước xác nhận bảo mật &amp; Tạo mật khẩu đăng nhập</span>
+          </div>
+
+          <p className="text-[17px] leading-relaxed text-slate-800">
+            Bác đặt mật khẩu để dùng cho những lần đăng nhập sau và tích vào ô xác nhận an toàn bên dưới trước khi gửi hồ sơ:
+          </p>
+
+          {/* Trường bẫy chống bot Honeypot */}
+          <input
+            type="text"
+            name="hp_field"
+            value={hpField}
+            onChange={(e) => setHpField(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            className="sr-only"
+          />
+
+          <div>
+            <label className="mb-1.5 block text-[18px] font-bold text-slate-900">
+              Tạo mật khẩu đăng nhập mới (tối thiểu 6 ký tự){' '}
+              <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Nhập mật khẩu của bác..."
+              className="min-h-[54px] w-full rounded-xl border-2 border-slate-400 bg-white px-4 text-[18px] font-bold text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[18px] font-bold text-slate-900">
+              Nhập lại mật khẩu đăng nhập{' '}
+              <span className="text-rose-600">*</span>
+            </label>
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Gõ lại đúng mật khẩu vừa nhập..."
+              className="min-h-[54px] w-full rounded-xl border-2 border-slate-400 bg-white px-4 text-[18px] font-bold text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+            />
+          </div>
+
+          {turnstileRequired && (
+            <div className="pt-1">
+              <CaptchaAttentionField
+                captchaZone={captchaZone}
+                fieldKey="nop-pr3-captcha"
+                elderAssistMode={true}
+                helperText="Bác hãy bấm vào ô vuông bên dưới. Khi thấy dấu tích màu xanh là đã xác nhận an toàn xong."
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Nút gửi duyệt chính thức */}
       <div className="rounded-3xl border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-sm space-y-3">
         <button
           type="button"
-          disabled={submitting}
+          disabled={!canSubmit}
           onClick={handleConfirmAndSubmit}
           className={NOP_PRIMARY_CTA_CLASS}
         >
@@ -380,6 +616,12 @@ export default function NopReviewSubmitStep({
             </span>
           </span>
         </button>
+
+        {pr3GateMissingReason && (
+          <p className={NOP_LOCKED_REASON_CLASS}>
+            Nút gửi hồ sơ đang tạm khóa: {pr3GateMissingReason}.
+          </p>
+        )}
       </div>
 
       {renderTopBottomNav('bottom')}

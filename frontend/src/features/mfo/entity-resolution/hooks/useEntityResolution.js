@@ -12,7 +12,7 @@
  */
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { previewMerge, executeMerge, getWizardSummary } from '../api/entityResolutionApi';
+import { previewMerge, executeMerge, getWizardSummary, unmergeEntities } from '../api/entityResolutionApi';
 
 export function usePreviewMerge() {
   return useMutation({ mutationFn: previewMerge });
@@ -20,6 +20,10 @@ export function usePreviewMerge() {
 
 export function useExecuteMerge() {
   return useMutation({ mutationFn: executeMerge });
+}
+
+export function useUnmerge() {
+  return useMutation({ mutationFn: unmergeEntities });
 }
 
 export function useWizardSummary(params, options = {}) {

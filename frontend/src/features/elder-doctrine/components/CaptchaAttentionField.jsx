@@ -14,6 +14,7 @@
  * - Q1/Q2 safe.
  */
 
+import { useEffect, useRef } from 'react';
 import Turnstile from 'react-turnstile';
 
 import GuidedFieldWrapper from  './GuidedFieldWrapper.jsx';
@@ -103,6 +104,24 @@ export default function CaptchaAttentionField({
     }
   };
 
+  const zoneContainerRef = useRef(null);
+
+  useEffect(() => {
+    if (disabled || loading) return undefined;
+    const timer = window.setInterval(() => {
+      if (captchaZone?.captchaTokenRef?.current || captchaZone?.captchaToken) return;
+      const root = zoneContainerRef.current;
+      const hiddenInput =
+        root?.querySelector?.('input[name="cf-turnstile-response"]') ||
+        document.querySelector('input[name="cf-turnstile-response"]');
+      const domToken = String(hiddenInput?.value || '').trim();
+      if (domToken) {
+        handleVerify(domToken);
+      }
+    }, 350);
+    return () => window.clearInterval(timer);
+  });
+
   const handleFocus = () => {
     if (typeof guidedFlow?.goToField === 'function') {
       guidedFlow.goToField(fieldKey);
@@ -131,6 +150,7 @@ export default function CaptchaAttentionField({
       }
     >
       <div
+        ref={zoneContainerRef}
         className={`flex justify-center py-2 ${className}`}
         onFocus={handleFocus}
       >

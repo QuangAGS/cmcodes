@@ -838,6 +838,10 @@ async function resolveDuplicateEntity({
             process_status: 'SUCCESS',
             metadata: {
               stage: 'ENTITY_RESOLUTION_MERGE',
+              merged_at: frozenAt.toISOString(),
+              unmerge_expires_at: new Date(frozenAt.getTime() + 72 * 60 * 60 * 1000).toISOString(),
+              unmerge_status: 'MERGED',
+              before_snapshot: {},
               source_member_id: sourceMemberId,
               target_member_id: targetMemberId,
               merged_into_id: targetMemberId,
@@ -869,7 +873,169 @@ async function resolveDuplicateEntity({
   );
 }
 
+/**
+ * Hoàn tác gộp thực thể (Unmerge) an toàn trong 1 Transaction duy nhất.
+ * - Kiểm tra quyền tenant, reason >= 15 ký tự.
+ * - Chống concurrent Unmerge: ALREADY_UNMERGED (409).
+ * - Chặn quá hạn 72h: UNMERGE_WINDOW_EXPIRED (409).
+ * - Chặn nếu target có parentages/marriages mới sau thời điểm gộp: UNMERGE_BLOCKED_MODIFIED_AFTER_MERGE (409).
+ * - Append-only audit: giữ nguyên log cũ, ghi thêm bản ghi ENTITY_RESOLUTION_UNMERGE.
+ */
+async function unmergeDuplicateEntity({
+  tenantId,
+  mergeLogId,
+  reason,
+  actorId = SYSTEM_ACTOR_ID,
+  actorType = 'USER',
+  correlationId = null,
+  dbClient = prisma,
+}) {
+  const cleanReason = String(reason || '').trim();
+  if (!tenantId || !mergeLogId) {
+    fail('Thiếu tenantId hoặc mergeLogId.', 422, 'ER_INVALID_PARAMS');
+  }
+  if (cleanReason.length < 15) {
+    fail('Lý do hoàn tác gộp bắt buộc phải có ít nhất 15 ký tự.', 400, 'REASON_TOO_SHORT');
+  }
+
+  const corrId = correlationId || randomUUID();
+  const actorNorm = normalizeActorType(actorType);
+
+  return dbClient.$transaction(
+    async (tx) => {
+      await acquireTopologyLock(tx, tenantId);
+
+      const mergeLog = await tx.business_process_logs.findFirst({
+        where: {
+          id: mergeLogId,
+          tenant_id: tenantId,
+          process_type: 'ENTITY_RESOLUTION_MERGE',
+        },
+      });
+
+      if (!mergeLog) {
+        fail(`Không tìm thấy bản ghi gộp [${mergeLogId}].`, 404, 'ER_MERGE_LOG_NOT_FOUND');
+      }
+
+      const meta = mergeLog.metadata || {};
+      if (meta.unmerge_status === 'UNMERGED') {
+        fail('Bản ghi gộp này đã được hoàn tác trước đó.', 409, 'ALREADY_UNMERGED');
+      }
+
+      const expiresAt = meta.unmerge_expires_at ? new Date(meta.unmerge_expires_at) : null;
+      if (expiresAt && new Date() > expiresAt) {
+        fail('Đã quá thời hạn cho phép hoàn tác gộp (72 giờ).', 409, 'UNMERGE_WINDOW_EXPIRED');
+      }
+
+      const sourceMemberId = meta.source_member_id;
+      const targetMemberId = meta.target_member_id;
+      const mergedAt = meta.merged_at ? new Date(meta.merged_at) : mergeLog.created_at;
+
+      if (!sourceMemberId || !targetMemberId) {
+        fail('Metadata bản ghi gộp thiếu source_member_id hoặc target_member_id.', 422, 'ER_MERGE_LOG_CORRUPT');
+      }
+
+      const [newParentages, newMarriages] = await Promise.all([
+        typeof tx.parentages?.count === 'function'
+          ? tx.parentages.count({
+              where: {
+                tenant_id: tenantId,
+                OR: [{ parent_id: targetMemberId }, { child_id: targetMemberId }],
+                created_at: { gt: mergedAt },
+              },
+            })
+          : 0,
+        typeof tx.marriages?.count === 'function'
+          ? tx.marriages.count({
+              where: {
+                tenant_id: tenantId,
+                OR: [{ partner_a_id: targetMemberId }, { partner_b_id: targetMemberId }],
+                created_at: { gt: mergedAt },
+              },
+            })
+          : 0,
+      ]);
+
+      if (newParentages > 0 || newMarriages > 0) {
+        fail(
+          'Không thể hoàn tác vì hồ sơ gốc đã phát sinh quan hệ Cha/Mẹ/Vợ/Chồng mới sau khi gộp.',
+          409,
+          'UNMERGE_BLOCKED_MODIFIED_AFTER_MERGE',
+          { newParentages, newMarriages }
+        );
+      }
+
+      await tx.members.update({
+        where: { id: sourceMemberId },
+        data: {
+          merged_into_id: null,
+          deleted_at: null,
+          changed_by: actorId || null,
+        },
+      });
+
+      const beforeSnapshot = meta.before_snapshot;
+      if (beforeSnapshot && typeof beforeSnapshot === 'object' && Object.keys(beforeSnapshot).length > 0) {
+        await tx.members.update({
+          where: { id: targetMemberId },
+          data: {
+            ...beforeSnapshot,
+            changed_by: actorId || null,
+          },
+        });
+      }
+
+      const unmergedAt = new Date().toISOString();
+      await tx.business_process_logs.update({
+        where: { id: mergeLogId },
+        data: {
+          metadata: {
+            ...meta,
+            unmerge_status: 'UNMERGED',
+            unmerged_at: unmergedAt,
+            unmerged_by: actorId || SYSTEM_ACTOR_ID,
+            unmerge_reason: cleanReason,
+          },
+        },
+      });
+
+      const unmergeLog = await tx.business_process_logs.create({
+        data: {
+          id: randomUUID(),
+          correlation_id: corrId,
+          attempt_no: 1,
+          process_type: 'ENTITY_RESOLUTION_UNMERGE',
+          actor_type: actorNorm.actorType,
+          actor_id: actorId || SYSTEM_ACTOR_ID,
+          tenant_id: tenantId,
+          process_status: 'SUCCESS',
+          metadata: {
+            stage: 'ENTITY_RESOLUTION_UNMERGE',
+            reverted_merge_log_id: mergeLogId,
+            source_member_id: sourceMemberId,
+            target_member_id: targetMemberId,
+            reason: cleanReason,
+            unmerged_at: unmergedAt,
+          },
+        },
+      });
+
+      return {
+        status: 'success',
+        unmerge_log_id: unmergeLog.id,
+        reverted_merge_log_id: mergeLogId,
+        source_member_id: sourceMemberId,
+        target_member_id: targetMemberId,
+        unmerged_at: unmergedAt,
+      };
+    },
+    { timeout: 15000 }
+  );
+}
+
 module.exports = {
+  unmergeDuplicateEntity,
+
   DEFAULT_CITATION,
   CONFLICT_CIT_PREFIX,
   MAX_REDIRECT_DEPTH,

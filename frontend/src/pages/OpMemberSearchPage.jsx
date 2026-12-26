@@ -13,6 +13,8 @@ import { useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import AudioHelpButton from '../features/elder-doctrine/components/AudioHelpButton.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
@@ -34,6 +36,7 @@ function parseBool(v) {
 export default function OpMemberSearchPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const [params, setParams] = useSearchParams();
   const preset = params.get('preset') === 'assign' ? 'assign' : 'origin';
   const returnTo = params.get('returnTo') || '/op';
@@ -78,8 +81,8 @@ export default function OpMemberSearchPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={tenant} subtitle="Tìm người trên sổ" />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={tenant} subtitle="Tìm người trên sổ" />}
       <div className="px-4 pt-3">
         <AudioHelpButton text="Tìm đúng người trên sổ rồi chọn." label="Nghe" />
       </div>
@@ -222,7 +225,11 @@ export default function OpMemberSearchPage() {
         type="WARN"
         onClose={() => setDuplicateAlarm('')}
       />
-      <AppFooterNav {...footerNav} />
+      {!inOpShell && (
+
+        <AppFooterNav {...footerNav} />
+
+      )}
     </div>
   );
 }

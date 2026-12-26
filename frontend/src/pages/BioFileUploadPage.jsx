@@ -1,3 +1,4 @@
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/pages/BioFileUploadPage.jsx
  * DATETIME   : 2026-09-04T06:55:00+07:00
@@ -13,6 +14,8 @@ import apiClient from '../lib/apiClient.js';
 import { memberIdFromSearch, profileHome } from '../lib/profileTarget.js';
 import { compressImageFile } from '../lib/compressImage.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
@@ -33,6 +36,7 @@ const LABELS = {
 export default function BioFileUploadPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const [params] = useSearchParams();
   const targetId = memberIdFromSearch(params);
   const home = profileHome(targetId, 'bio_read');
@@ -52,11 +56,11 @@ export default function BioFileUploadPage() {
   async function onSubmit(ev) {
     ev.preventDefault();
     if (!file) {
-      toastSpeak('error', 'Chọn ảnh hoặc PDF.');
+      enqueueMfoAlarm('Chọn ảnh hoặc PDF.', { kind: 'error', type: 'ERROR' });
       return;
     }
     if (!caption.trim()) {
-      toastSpeak('error', 'Nhập mô tả ngắn.');
+      enqueueMfoAlarm('Nhập mô tả ngắn.', { kind: 'error', type: 'ERROR' });
       return;
     }
     setSaving(true);
@@ -67,20 +71,20 @@ export default function BioFileUploadPage() {
       fd.append('caption', caption.trim());
       if (targetId) fd.append('member_id', targetId);
       await apiClient.post(`/me/biography/${topic}/files`, fd, { params: targetId ? { member_id: targetId } : {} });
-      toastSpeak('ok', 'Đã thêm tư liệu tiểu sử.');
+      enqueueMfoAlarm('Đã thêm tư liệu tiểu sử.', { kind: 'success', type: 'SUCCESS' });
       writeProfileSection('bio_read');
       writeBioTopic(topic);
       navigate(home, { replace: true });
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || e.message || 'Không lưu được tư liệu.');
+      enqueueMfoAlarm(e.response?.data?.message || e.message || 'Không lưu được tư liệu.', { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={sessionTenant} subtitle="Tư liệu tiểu sử" />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={sessionTenant} subtitle="Tư liệu tiểu sử" />}
       <div className="px-4 pt-3">
         <h1 className="text-2xl font-black text-slate-800">Thêm tư liệu</h1>
         <p className="mt-1 text-sm text-slate-500">
@@ -121,13 +125,17 @@ export default function BioFileUploadPage() {
         </button>
       </form>
       <div className="px-4 pb-6">
-        <AppFooterNav
+        {!inOpShell && (
+
+          <AppFooterNav
           {...footerNav}
           onLogout={() => {
             logout();
             navigate('/auth', { replace: true });
           }}
         />
+
+        )}
       </div>
     </div>
   );

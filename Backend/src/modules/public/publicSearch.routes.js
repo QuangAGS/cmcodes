@@ -119,20 +119,84 @@ router.get(
         OR: [
           { name: { contains: keyword, mode: 'insensitive' } },
           { slug: { contains: keyword, mode: 'insensitive' } },
+          { description: { contains: keyword, mode: 'insensitive' } },
+          { slogan: { contains: keyword, mode: 'insensitive' } },
+          {
+            originAddress: {
+              OR: [
+                { admin_area: { contains: keyword, mode: 'insensitive' } },
+                { locality: { contains: keyword, mode: 'insensitive' } },
+                { sub_locality: { contains: keyword, mode: 'insensitive' } },
+                { line1: { contains: keyword, mode: 'insensitive' } },
+                { full_address: { contains: keyword, mode: 'insensitive' } },
+              ],
+            },
+          },
         ],
       },
       select: {
         id: true,
         name: true,
         slug: true,
+        description: true,
+        logo_url: true,
+        slogan: true,
+        origin_address_id: true,
+        originAddress: {
+          select: {
+            line1: true,
+            sub_locality: true,
+            locality: true,
+            admin_area: true,
+            full_address: true,
+            notes: true,
+          },
+        },
+        branches: {
+          where: {
+            deleted_at: null,
+            status: 'MERGED',
+          },
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            parent_id: true,
+          },
+          orderBy: { name: 'asc' },
+        },
       },
       take: 20,
       orderBy: { name: 'asc' },
     });
 
+    const formattedTenants = tenants.map((t) => {
+      const addr = t.originAddress;
+      const originAddressText = addr
+        ? addr.full_address ||
+          [addr.line1, addr.sub_locality, addr.locality, addr.admin_area]
+            .map((x) => String(x || '').trim())
+            .filter(Boolean)
+            .join(', ') ||
+          addr.notes ||
+          ''
+        : '';
+      return {
+        id: t.id,
+        name: t.name,
+        slug: t.slug,
+        description: t.description || '',
+        logo_url: t.logo_url || '',
+        slogan: t.slogan || '',
+        origin_address_id: t.origin_address_id || null,
+        origin_address_text: originAddressText,
+        branches: Array.isArray(t.branches) ? t.branches : [],
+      };
+    });
+
     return res.status(200).json({
       status: 'success',
-      data: tenants,
+      data: formattedTenants,
     });
   })
 );
@@ -281,5 +345,141 @@ router.get(
     });
   })
 );
+
+/**
+ * GET /api/public/tenants/:tenantId/connect-info
+ * NOP-AMEND-003 v3.1.6: Trả về thông tin kết nối công khai của dòng họ & CLAN_ADMIN.
+ */
+router.get('/tenants/:tenantId/connect-info', async (req, res, next) => {
+  try {
+    const tenantId = String(req.params.tenantId || '').trim();
+    if (!tenantId) {
+      return res.status(400).json({ status: 'error', message: 'Thiếu tenantId.' });
+    }
+
+    const prismaMod = require('../../lib/prisma');
+    const prismaClient = prismaMod.basePrisma || prismaMod.prisma || prismaMod;
+    const tenant = await prismaClient.tenants.findFirst({
+      where: { id: tenantId },
+      select: { id: true, name: true, slug: true, description: true },
+    });
+
+    if (!tenant) {
+      return res.status(404).json({ status: 'error', message: 'Không tìm thấy dòng họ.' });
+    }
+
+    let socialSpaces = [];
+    if (typeof prismaClient.tenant_social_spaces?.findMany === 'function') {
+      try {
+        socialSpaces = await prismaClient.tenant_social_spaces.findMany({
+          where: { tenant_id: tenantId },
+          orderBy: { created_at: 'desc' },
+          take: 10,
+        });
+      } catch {
+        socialSpaces = [];
+      }
+    }
+
+    let adminChannels = [];
+    if (!socialSpaces || socialSpaces.length === 0) {
+      try {
+        let adminMemberIds = [];
+        // SSOT Multi-Home: role thực sự của EU nằm trên bảng user_member_links
+        if (typeof prismaClient.user_member_links?.findMany === 'function') {
+          const links = await prismaClient.user_member_links.findMany({
+            where: {
+              tenant_id: tenantId,
+              role_in_tenant: 'CLAN_ADMIN',
+              status: 'DA_DUYET',
+              deleted_at: null,
+            },
+            select: { member_id: true, user_id: true },
+            take: 10,
+          });
+          adminMemberIds = links.map((l) => l.member_id).filter(Boolean);
+        }
+        // Fallback legacy: users.role = CLAN_ADMIN
+        if (adminMemberIds.length === 0 && typeof prismaClient.users?.findMany === 'function') {
+          const admins = await prismaClient.users.findMany({
+            where: { tenant_id: tenantId, role: 'CLAN_ADMIN', deleted_at: null },
+            select: { member_id: true },
+            take: 10,
+          });
+          adminMemberIds = admins.map((a) => a.member_id).filter(Boolean);
+        }
+
+        const uniqueIds = Array.from(new Set(adminMemberIds));
+        const membersList =
+          uniqueIds.length > 0 && typeof prismaClient.members?.findMany === 'function'
+            ? await prismaClient.members.findMany({
+                where: { id: { in: uniqueIds }, tenant_id: tenantId, deleted_at: null },
+                select: { id: true, full_name: true, social_profiles: true },
+              })
+            : [];
+
+        for (const mem of membersList) {
+          const sp = mem.social_profiles && typeof mem.social_profiles === 'object' ? mem.social_profiles : {};
+          const chs = Array.isArray(sp.channels) ? sp.channels : [];
+          for (const ch of chs) {
+            if (ch && ch.is_contact_public !== false && (ch.value || ch.qr_url || ch.qr_media_id)) {
+              let freshQrUrl = null;
+              // Luôn ký lại presigned URL mới từ qr_media_id (tránh URL cũ trong DB hết hạn 3600s)
+              if (ch.qr_media_id && typeof prismaClient.media?.findFirst === 'function') {
+                try {
+                  const mediaRow = await prismaClient.media.findFirst({
+                    where: { id: ch.qr_media_id, deleted_at: null },
+                    select: { id: true, storage_key: true, file_url: true },
+                  });
+                  if (mediaRow?.storage_key) {
+                    const r2 = require('../../shared/storage/r2.storage.service.js');
+                    if (typeof r2.getPresignedGetUrl === 'function') {
+                      const signed = await r2.getPresignedGetUrl(mediaRow.storage_key, 3600);
+                      freshQrUrl = typeof signed === 'string' ? signed : (signed?.url || signed?.signedUrl || null);
+                    }
+                  }
+                  if (!freshQrUrl && mediaRow?.file_url) {
+                    freshQrUrl = mediaRow.file_url;
+                  }
+                } catch (signErr) {
+                  console.warn('[connect-info] Lỗi ký lại QR URL:', signErr?.message || signErr);
+                }
+              }
+              if (!freshQrUrl && ch.qr_url && !String(ch.qr_url).startsWith('blob:')) {
+                freshQrUrl = ch.qr_url;
+              }
+
+              adminChannels.push({
+                id: ch.id || `${mem.id}_${ch.platform}`,
+                platform: ch.platform || 'OTHER',
+                name: ch.label || `${ch.platform} — ${mem.full_name}`,
+                description: ch.value || '',
+                invite_url: String(ch.value || '').startsWith('http') ? ch.value : null,
+                qr_media_id: ch.qr_media_id || null,
+                qr_url: freshQrUrl,
+              });
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('[connect-info] Lỗi đọc kênh CLAN_ADMIN từ user_member_links:', e?.message || e);
+        adminChannels = [];
+      }
+    }
+
+    return res.status(200).json({
+      status: 'success',
+      data: {
+        tenant,
+        socialSpaces:
+          Array.isArray(socialSpaces) && socialSpaces.length > 0
+            ? socialSpaces
+            : adminChannels,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
 
 module.exports = router;

@@ -15,6 +15,7 @@ const {
   previewMergeHandler,
   executeMergeHandler,
   wizardSummaryHandler,
+  unmergeHandler,
 } = require('./entity-resolution.controller.js');
 const {
   verifyToken,
@@ -28,6 +29,7 @@ const router = express.Router();
 
 router.post('/preview', verifyToken, checkRole(ADMIN_ROLES), previewMergeHandler);
 router.post('/merge', verifyToken, checkRole(ADMIN_ROLES), assertActiveLink, executeMergeHandler);
+router.post('/unmerge', verifyToken, checkRole(ADMIN_ROLES), assertActiveLink, unmergeHandler);
 router.get('/wizard-summary', verifyToken, checkRole(ADMIN_ROLES), wizardSummaryHandler);
 
 module.exports = router;

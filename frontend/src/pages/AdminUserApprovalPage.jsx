@@ -2,8 +2,8 @@ import DelegatedGrantQuickBox from '../features/governance/components/DelegatedG
 /**
  * =============================================================================
  * PATH       : frontend/src/pages/AdminUserApprovalPage.jsx
- * DATETIME   : 2026-12-11T16:50:00+07:00
- * VERSION    : 25.10.0-UNIFIED-E2E-V2.1
+ * DATETIME   : 2026-12-25T09:50:44+07:00
+ * VERSION    : 25.11.0-MOBILE-FIRST-RESPONSIVE
  * DESCRIPTION:
  * - [PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.1 Lát 1]:
  *   + Truyền tiếp `confirmDistinctPerson` và `grantUnanchored` trong `handleApprovalSubmit`
@@ -14,6 +14,7 @@ import DelegatedGrantQuickBox from '../features/governance/components/DelegatedG
  * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 4] Trang danh sách & điều phối xét duyệt hồ sơ Admin.
  * =============================================================================
  * CHANGELOGS:
+ * - 2026-12-25T09:50:44+07:00 (25.11.0-MOBILE-FIRST-RESPONSIVE): Chuẩn hóa Mobile-First Responsive (max-w-4xl / max-w-3xl) và đưa DelegatedGrantQuickBox vào trong container chính.
  * - 2026-12-11T16:45:00+07:00 (UAT-BUG13-FIX-INFINITE-LOOP-JOIN-REQUEST-EFFECT): Bổ sung useRef guard (appliedJoinReqSyncKeyRef) trong useEffect đồng bộ ?joinRequestId & ?mergedTargetId để ngắt triệt để vòng lặp vô hạn Maximum update depth exceeded (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-11-23 (25.9.1): Phase 1.5 FE-01 bridge hardened.
  * - 2026-12-01 (25.10.0): Hỗ trợ Deduplication 422 & Pre-checked UNANCHORED_GRANT (V2.1).
@@ -36,11 +37,14 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import UserApprovalForm from '../features/admin/components/UserApprovalForm.jsx';
+import CollapsibleDetailCard from '../components/common/CollapsibleDetailCard.jsx';
 import AdminClanLookupDrawer from '../features/admin/components/AdminClanLookupDrawer.jsx';
 import apiClient from '../lib/apiClient.js';
 import { membershipApi } from '../features/membership/api/membershipApi.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import OpApprovalPanel from '../features/admin/components/OpApprovalPanel.jsx';
+import AdminDoublePersonAnchorComparator from '../features/admin/components/AdminDoublePersonAnchorComparator.jsx';
+import DedupCheckCard from '../features/admin/components/DedupCheckCard.jsx';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
@@ -50,6 +54,7 @@ import { ADMIN_APPROVAL_RP_HELP } from '../features/admin/constants/adminMessage
 import PersistentMessageBanner from '../components/common/PersistentMessageBanner.jsx';
 import BlockingLoadingOverlay from '../components/common/BlockingLoadingOverlay.jsx';
 import { extractApiErrorInfo } from '../shared/hooks/useTurnstileFailClosed.js';
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 
 const STATUS_BADGES = {
   CHO_DUYET: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -434,14 +439,24 @@ const AdminUserApprovalPage = () => {
       const userId = selectedUser.id;
       const caseId = selectedUser.caseId || null;
       const isMultiHome = selectedUser.isMultiHomeCase === true && Boolean(caseId);
-      const adminNote = (formData.adminNote || '').trim();
+      const sectionNotes =
+        formData.sectionNotes && typeof formData.sectionNotes === 'object'
+          ? formData.sectionNotes
+          : {};
+      const sectionLines = Object.entries(sectionNotes)
+        .filter(([, val]) => String(val || '').trim() !== '')
+        .map(([label, val]) => `[${label}]: ${String(val).trim()}`);
+      const rawOverallNote = (formData.adminNote || '').trim();
+      const adminNote = [rawOverallNote, ...sectionLines]
+        .filter(Boolean)
+        .join(' | ');
 
       if (!adminNote) {
         setBannerState({
           type: 'warning',
           mode: 'inline',
           title: 'Thiếu bút phê quản trị',
-          message: 'Vui lòng nhập bút phê / ghi chú.',
+          message: 'Vui lòng nhập bút phê tổng thể hoặc bút phê tại chỉ mục cần sửa.',
           correlationId: 'Không có',
         });
         return;
@@ -450,12 +465,10 @@ const AdminUserApprovalPage = () => {
       if (isMultiHome) {
         if (formData.newStatus === 'RETURN_FOR_REVISION') {
           await membershipApi.returnForRevision(caseId, { adminNote });
-          setBannerState({
-            type: 'success',
-            mode: 'inline',
-            title: 'Đã yêu cầu bổ sung hồ sơ',
-            message: 'Đã yêu cầu bổ sung hồ sơ Multi-Home (trả về sửa).',
-            correlationId: 'Không có',
+          enqueueMfoAlarm('Đã yêu cầu bổ sung hồ sơ Multi-Home (trả về sửa).', {
+            kind: 'success',
+            type: 'SUCCESS',
+            code: 'RETURN_FOR_REVISION_SUCCESS',
           });
         } else {
           await membershipApi.approveCase(caseId, {
@@ -466,31 +479,31 @@ const AdminUserApprovalPage = () => {
             confirmDistinctPerson: formData.confirmDistinctPerson === true,
             grantUnanchored: formData.grantUnanchored,
           });
-          setBannerState({
-            type: 'success',
-            mode: 'inline',
-            title: 'Đã cập nhật hồ sơ thành công',
-            message: formData.isFinalRejection
+          enqueueMfoAlarm(
+            formData.isFinalRejection
               ? 'Đã gắn từ chối lần cuối cho hồ sơ Multi-Home.'
               : formData.newStatus === 'DA_DUYET'
                 ? 'Đã duyệt hồ sơ gia nhập dòng họ (Multi-Home) thành công!'
                 : 'Đã từ chối hồ sơ Multi-Home.',
-            correlationId: 'Không có',
-          });
+            {
+              kind: 'success',
+              type: 'SUCCESS',
+              code: 'MULTIHOME_APPROVAL_SUCCESS',
+            }
+          );
         }
       } else {
         if (formData.newStatus === 'RETURN_FOR_REVISION') {
           await apiClient.post('/auth/return-for-revision', {
             userId,
             caseId: caseId || undefined,
-            adminNote,
+            adminNote: rawOverallNote || adminNote,
+            sectionNotes,
           });
-          setBannerState({
-            type: 'success',
-            mode: 'inline',
-            title: 'Đã yêu cầu bổ sung hồ sơ',
-            message: 'Đã yêu cầu bổ sung hồ sơ (trả về sửa).',
-            correlationId: 'Không có',
+          enqueueMfoAlarm('Đã yêu cầu bổ sung hồ sơ (trả về sửa).', {
+            kind: 'success',
+            type: 'SUCCESS',
+            code: 'RETURN_FOR_REVISION_SUCCESS',
           });
         } else {
           await apiClient.post('/auth/process-approval', {
@@ -503,15 +516,16 @@ const AdminUserApprovalPage = () => {
             grantUnanchored: formData.grantUnanchored,
             isFinalRejection: formData.isFinalRejection === true,
           });
-          setBannerState({
-            type: 'success',
-            mode: 'inline',
-            title: 'Đã cập nhật trạng thái tài khoản',
-            message: formData.isFinalRejection
+          enqueueMfoAlarm(
+            formData.isFinalRejection
               ? 'Đã gắn từ chối lần cuối.'
               : 'Cập nhật trạng thái tài khoản thành công!',
-            correlationId: 'Không có',
-          });
+            {
+              kind: 'success',
+              type: 'SUCCESS',
+              code: 'USER_APPROVAL_SUCCESS',
+            }
+          );
         }
       }
 
@@ -547,17 +561,27 @@ const AdminUserApprovalPage = () => {
         return;
       }
 
-      setBannerState({
-        type: info.status === 409 ? 'warning' : 'error',
-        mode: 'inline',
-        title:
-          info.status === 409
-            ? 'Hồ sơ đang được xử lý đồng thời'
-            : 'Thao tác xử lý hồ sơ thất bại',
-        message: info.message,
-        correlationId: info.correlationId,
-        actionButton:
-          info.status === 409 ? (
+      const userFriendlyMsg =
+        info.status >= 500
+          ? 'Hệ thống đang gặp sự cố khi lưu quyết định. Vui lòng thử lại sau hoặc báo bộ phận kỹ thuật.'
+          : info.message || 'Thao tác xử lý hồ sơ thất bại. Vui lòng thử lại.';
+      enqueueMfoAlarm(
+        userFriendlyMsg,
+        {
+          kind: info.status === 409 ? 'warning' : 'error',
+          type: info.status === 409 ? 'WARNING' : 'ERROR',
+          code: info.code || 'APPROVAL_SUBMIT_ERROR',
+          correlationId: info.correlationId,
+        }
+      );
+      if (info.status === 409) {
+        setBannerState({
+          type: 'warning',
+          mode: 'inline',
+          title: 'Hồ sơ đang được xử lý đồng thời',
+          message: info.message,
+          correlationId: info.correlationId,
+          actionButton: (
             <button
               type="button"
               onClick={() => handleApprovalSubmit(formData)}
@@ -565,8 +589,9 @@ const AdminUserApprovalPage = () => {
             >
               Thử lại ngay
             </button>
-          ) : null,
-      });
+          ),
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -593,7 +618,7 @@ const AdminUserApprovalPage = () => {
       String(selectedUser?.claimCategory || '').startsWith('CLAN_SETUP');
 
     return (
-      <div className="min-h-screen bg-slate-50">
+      <div className="bg-slate-50">
         <BlockingLoadingOverlay
           isOpen={submitting}
           message="Đang lưu quyết định phê duyệt vào Sổ Cái..."
@@ -606,7 +631,7 @@ const AdminUserApprovalPage = () => {
           mode={clanLookupMode}
           targetTenantId={targetTenantId}
         />
-        <div className="max-w-[540px] mx-auto">
+        <div className="mx-auto w-full max-w-3xl">
           <TenantHeader
             tenant={sessionTenant}
             subtitle={
@@ -667,52 +692,123 @@ const AdminUserApprovalPage = () => {
             )}
 
             {!isSelectedClanSetup && (
-              <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
-                {selectedUser.mergedCanonicalMemberId ? (
-                  <div className="flex items-start gap-2 text-sm sm:text-base font-medium text-emerald-950 rounded-xl border border-emerald-300 bg-emerald-50 p-3">
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" />
-                    <div>
-                      Đã nhận hồ sơ chuẩn sau hợp nhất:{' '}
-                      <strong>{selectedUser.mergedCanonicalMemberId}</strong>. Vui
-                      lòng kiểm tra bút phê và bấm phê duyệt bên dưới để gắn liên
-                      kết tài khoản.
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-sm sm:text-base font-medium text-amber-950">
-                    Nếu phát hiện người xin gia nhập bị trùng hồ sơ thành viên
-                    trên Cây Chính, hãy kiểm tra và gộp hồ sơ trước khi duyệt
-                    liên kết:
-                  </p>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
+              <div className="mb-4">
+                <DedupCheckCard
+                  dedupCheck={selectedUser.dedupCheck}
+                  dedupStatus={selectedUser.dedupStatus || 'COMPLETED'}
+                  mergedCanonicalMemberId={selectedUser.mergedCanonicalMemberId || ''}
+                  mergeLogId={selectedUser.mergeLogId || ''}
+                  unmergeExpiresAt={selectedUser.unmergeExpiresAt || null}
+                  tenantId={selectedUser.tenantId || selectedUser.tenant?.id || ''}
+                  applicant={selectedUser}
+                  onConfirmMergeMember={(member) => {
                     const reqId = selectedUser.caseId || selectedUser.id || '';
-                    const srcId =
-                      selectedUser.draftMemberId ||
-                      selectedUser.sourceMemberId ||
-                      '';
-                    const tgtId =
-                      selectedUser.mergedCanonicalMemberId ||
-                      selectedUser.matchedMemberId ||
-                      selectedUser.memberData?.id ||
-                      selectedUser.memberId ||
-                      '';
-                    const qp = new URLSearchParams();
-                    if (srcId) qp.set('sourceId', srcId);
-                    if (tgtId) qp.set('targetId', tgtId);
-                    if (reqId) qp.set('fromJoinRequest', reqId);
-                    navigate(`/admin/entity-resolution?${qp.toString()}`);
+                    const srcId = selectedUser.draftMemberId || selectedUser.sourceMemberId || '';
+                    const tgtId = member?.id || member?.memberId || selectedUser.mergedCanonicalMemberId || '';
+                    navigate(
+                      `/admin/entity-resolution?fromJoinRequest=${encodeURIComponent(reqId)}&sourceId=${encodeURIComponent(srcId)}&targetId=${encodeURIComponent(tgtId)}`
+                    );
                   }}
-                  className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 text-[15px] font-semibold text-white hover:bg-amber-700 transition"
-                >
-                  <GitMerge size={18} />
-                  <span>Kiểm tra &amp; Gộp hồ sơ trùng</span>
-                </button>
+                  onOpenDpfDedup={() => {
+                    const reqId = selectedUser.caseId || selectedUser.id || '';
+                    const srcId = selectedUser.draftMemberId || selectedUser.sourceMemberId || '';
+                    const tgtId = selectedUser.mergedCanonicalMemberId || '';
+                    navigate(
+                      `/admin/entity-resolution?fromJoinRequest=${encodeURIComponent(reqId)}&sourceId=${encodeURIComponent(srcId)}&targetId=${encodeURIComponent(tgtId)}`
+                    );
+                  }}
+                  onUnmergeSuccess={() => fetchReviewableUsers(filters)}
+                />
               </div>
             )}
+
+            {Array.isArray(selectedUser.caseMetadata?.revision_history) &&
+              selectedUser.caseMetadata.revision_history.length > 0 && (
+                <div className="mb-4 rounded-2xl border-2 border-sky-200 bg-white p-4 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[16px] font-extrabold text-slate-900">
+                      Lịch sử Bút phê &amp; Giải trình ({selectedUser.caseMetadata.revision_history.length} vòng)
+                    </h3>
+                    {selectedUser.caseMetadata?.revision_deadline_at && (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                        Hạn: {new Date(selectedUser.caseMetadata.revision_deadline_at).toLocaleString('vi-VN')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2.5">
+                    {selectedUser.caseMetadata.revision_history
+                      .slice(-5)
+                      .reverse()
+                      .map((entry, idx) => (
+                        <details
+                          key={entry.round || idx}
+                          open={idx === 0}
+                          className="group rounded-xl border border-slate-200 bg-slate-50 text-[13px] overflow-hidden"
+                        >
+                          <summary className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 font-extrabold text-slate-800 cursor-pointer select-none hover:bg-slate-100 list-none">
+                            <span className="inline-flex items-center gap-2">
+                              <span>Vòng {entry.round || idx + 1}</span>
+                              {idx === 0 ? (
+                                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-800">
+                                  Mới nhất
+                                </span>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-sky-700 underline">
+                                  Bấm để xem lại
+                                </span>
+                              )}
+                            </span>
+                            {entry.admin_reviewed_at && (
+                              <span className="text-[11px] font-semibold text-slate-500">
+                                Admin: {new Date(entry.admin_reviewed_at).toLocaleString('vi-VN')}
+                              </span>
+                            )}
+                          </summary>
+                          <div className="border-t border-slate-200 p-3 space-y-1.5">
+                          {entry.admin_overall_note && (
+                            <p className="text-slate-800">
+                              <strong>Bút phê chung:</strong> {entry.admin_overall_note}
+                            </p>
+                          )}
+                          {entry.admin_section_notes &&
+                            Object.keys(entry.admin_section_notes).length > 0 && (
+                              <div className="pl-2 border-l-2 border-amber-400 space-y-0.5">
+                                {Object.entries(entry.admin_section_notes).map(([k, v]) => (
+                                  <p key={k} className="text-rose-800">
+                                    <strong>{k}:</strong> <span className="text-slate-900">{v}</span>
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          {(entry.guest_overall_reply ||
+                            (entry.guest_section_replies &&
+                              Object.keys(entry.guest_section_replies).length > 0)) && (
+                            <div className="mt-1.5 pt-1.5 border-t border-slate-200 space-y-0.5">
+                              <div className="flex flex-wrap items-center justify-between gap-1">
+                                <span className="font-bold text-emerald-800">Giải trình từ Guest:</span>
+                                {entry.guest_submitted_at && (
+                                  <span className="text-[11px] text-slate-500">
+                                    {new Date(entry.guest_submitted_at).toLocaleString('vi-VN')}
+                                  </span>
+                                )}
+                              </div>
+                              {entry.guest_overall_reply && (
+                                <p className="text-slate-800">{entry.guest_overall_reply}</p>
+                              )}
+                              {entry.guest_section_replies &&
+                                Object.entries(entry.guest_section_replies).map(([k, v]) => (
+                                  <p key={k} className="text-emerald-900">
+                                    <strong>{String(k || '').includes('__') ? String(k).split('__').slice(1).join('__') : ({ MUC_1: 'Mục I', MUC_2: 'Mục II', MUC_3: 'Mục III', MUC_4: 'Mục IV' }[k] || k)}:</strong> {v}
+                                  </p>
+                                ))}
+                            </div>
+                          )}
+                          </div>
+                        </details>
+                      ))}
+                  </div>
+                </div>
+              )}
 
             <UserApprovalForm
               userData={selectedUser}
@@ -735,7 +831,7 @@ const AdminUserApprovalPage = () => {
             />
 
             <div className="mt-8">
-              <AppFooterNav {...footerNav} onLogout={handleLogout} />
+              <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
             </div>
           </div>
         </div>
@@ -744,8 +840,8 @@ const AdminUserApprovalPage = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
-      <div className="mx-auto w-full max-w-[640px]">
+    <div className="bg-slate-50 text-slate-900 font-sans">
+      <div className="mx-auto w-full max-w-4xl">
         <TenantHeader
           tenant={sessionTenant}
           subtitle="Phê duyệt người dùng · RP"
@@ -963,13 +1059,15 @@ const AdminUserApprovalPage = () => {
           </div>
         )}
 
-          <div className="mt-8">
-            <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <div className="mt-6">
+            <DelegatedGrantQuickBox />
+          </div>
+
+          <div className="mt-6">
+            <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
           </div>
         </div>
       </div>
-    
-      <DelegatedGrantQuickBox />
     </div>
   );
 };

@@ -1,3 +1,4 @@
+import { confirmMfoAlarm } from '../lib/mfoAlarmStore.js';
 /**
  * PATH       : frontend/src/features/mfo/components/MyMfoPlans.jsx
  * DATETIME   : 2026-10-17T18:05:00+07:00
@@ -248,7 +249,7 @@ export function MyMfoPlans({ onSelectPlan, onPlanDeleted }) {
   const handleDeletePlan = async () => {
     if (!selectedTicketId || !canDelete) return;
 
-    if (!window.confirm('Bạn có chắc chắn muốn xóa hồ sơ nhánh phả hệ này?')) return;
+    if (!await confirmMfoAlarm('Bạn có chắc chắn muốn xóa hồ sơ nhánh phả hệ này?')) return;
 
     try {
       setLoading(true);

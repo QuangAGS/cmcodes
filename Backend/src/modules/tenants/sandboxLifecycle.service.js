@@ -286,7 +286,7 @@ async function notifyTenantAdmins(tx, { tenantId, title, content, level = 'WARNI
         title,
         content,
         status: 'PENDING',
-        event_type: 'SANDBOX_LIFECYCLE',
+        event_type: 'ADMIN_ACTION_REQUIRED',
         correlation_id: correlationId,
         level,
         reliability: 'HIGH',

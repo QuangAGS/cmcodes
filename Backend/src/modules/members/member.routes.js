@@ -100,4 +100,12 @@ router.delete(
   memberController.delete
 );
 
+router.post(
+  '/:memberId/unlink-user',
+  verifyToken,
+  checkRole(['CLAN_ADMIN', 'SYSTEM_ADMIN']),
+  assertActiveLink,
+  memberController.unlinkUser
+);
+
 module.exports = router;

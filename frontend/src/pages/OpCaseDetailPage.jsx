@@ -440,7 +440,7 @@ export default function OpCaseDetailPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50">
+      <div className="bg-slate-50">
         <BlockingLoadingOverlay
           isOpen
           message="Đang tải chi tiết hồ sơ xét duyệt..."
@@ -451,7 +451,7 @@ export default function OpCaseDetailPage() {
 
   if (!item) {
     return (
-      <div className="mx-auto max-w-[480px] px-4 py-10 text-center space-y-4">
+      <div className="mx-auto px-4 py-10 text-center space-y-4">
         {bannerState && (
           <PersistentMessageBanner
             type={bannerState.type}
@@ -491,14 +491,14 @@ export default function OpCaseDetailPage() {
   ) >= 1;
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-40">
+    <div className="bg-slate-50 pb-40">
       {/* Vòng quay chặn màn hình hợp nhất duy nhất [ARCH-04] */}
       <BlockingLoadingOverlay
         isOpen={busy}
         message="Đang xử lý quyết định xét duyệt hồ sơ..."
       />
 
-      <div className="mx-auto w-full max-w-[480px]">
+      <div className="mx-auto w-full">
         <TenantHeader
           tenant={headerTenant}
           subtitle={
@@ -752,7 +752,7 @@ export default function OpCaseDetailPage() {
         {/* Sticky actions (Ẩn nếu hồ sơ đã EXPIRED hoặc CANCELLED) */}
         {!isTerminalCleanedCase && (
           <div className="fixed bottom-0 left-0 right-0 border-t border-slate-200 bg-white/95 p-3 backdrop-blur">
-            <div className="mx-auto flex max-w-[480px] flex-col gap-2">
+            <div className="mx-auto flex flex-col gap-2">
               {item.status !== 'REJECTED' ? (
                 <button
                   type="button"
@@ -804,7 +804,7 @@ export default function OpCaseDetailPage() {
 
         {modal ? (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
-            <div className="w-full max-w-[480px] rounded-3xl bg-white p-5 shadow-xl space-y-3">
+            <div className="w-full rounded-3xl bg-white p-5 shadow-xl space-y-3">
               {bannerState && bannerState.mode !== 'modal' && (
                 <PersistentMessageBanner
                   type={bannerState.type}

@@ -1,3 +1,4 @@
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/pages/MemberViewProfilePage.jsx
  * DATETIME   : 2026-09-05T08:20:00+07:00
@@ -11,6 +12,8 @@ import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext.jsx';
 import apiClient from '../lib/apiClient.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
@@ -68,6 +71,7 @@ function emptyBio() {
 export default function MemberViewProfilePage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const { id } = useParams();
   const sessionTenant = resolveTenant(user);
   const footerNav = resolveFooterNav(user, { pageKey: 'profile', backTo: '/', showBack: true });
@@ -108,7 +112,7 @@ export default function MemberViewProfilePage() {
         const res = await apiClient.get(`/members/${id}/profile`);
         if (!cancelled) applyPayload(res.data?.data || {});
       } catch (e) {
-        toast.error(e.response?.data?.message || 'Không tải được hồ sơ.');
+        enqueueMfoAlarm(e.response?.data?.message || 'Không tải được hồ sơ.', { kind: 'error', type: 'ERROR' });
         if (!cancelled) setData(null);
       } finally {
         if (!cancelled) setLoading(false);
@@ -155,9 +159,9 @@ export default function MemberViewProfilePage() {
         },
       });
       applyPayload(res.data?.data || {});
-      toast.success('Đã lưu hồ sơ.');
+      enqueueMfoAlarm('Đã lưu hồ sơ.', { kind: 'success', type: 'SUCCESS' });
     } catch (e) {
-      toast.error(e.response?.data?.message || 'Không lưu được.');
+      enqueueMfoAlarm(e.response?.data?.message || 'Không lưu được.', { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
@@ -177,8 +181,8 @@ export default function MemberViewProfilePage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={sessionTenant} subtitle="Hồ sơ thành viên" />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={sessionTenant} subtitle="Hồ sơ thành viên" />}
       {loading ? (
         <p className="px-4 py-10 text-center text-sm text-slate-500">Đang tải...</p>
       ) : !member ? (
@@ -318,7 +322,11 @@ export default function MemberViewProfilePage() {
         </form>
       )}
       <div className="px-4 pb-6">
-        <AppFooterNav {...footerNav} onLogout={() => { logout(); navigate('/auth', { replace: true }); }} />
+        {!inOpShell && (
+
+          <AppFooterNav {...footerNav} onLogout={() => { logout(); navigate('/auth', { replace: true }); }} />
+
+        )}
       </div>
     </div>
   );

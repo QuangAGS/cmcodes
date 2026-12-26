@@ -62,6 +62,8 @@ import {
 
 import { useAuth } from '../context/AuthContext.jsx';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import AudioHelpButton from '../features/elder-doctrine/components/AudioHelpButton.jsx';
 import FamilyCoupleNode from '../features/genealogy/components/FamilyCoupleNode.jsx';
@@ -175,6 +177,7 @@ function emptyGraphNodes(onOpenActionForm, fullSet, isReadOnly = false) {
 export function OpMfoPlanPage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const { id: routeTicketId } = useParams();
@@ -1713,7 +1716,7 @@ export function OpMfoPlanPage() {
 
   if (authLoading || loadingTree)
     return (
-      <div className="mx-auto flex min-h-screen w-full max-w-[480px] items-center justify-center bg-slate-50 p-6 text-center">
+      <div className="mx-auto flex w-full items-center justify-center bg-slate-50 p-6 text-center">
         <p className="text-base font-bold text-slate-600">Đang tải sơ đồ nhánh phả hệ...</p>
       </div>
     );
@@ -1739,8 +1742,8 @@ export function OpMfoPlanPage() {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={tenant} subtitle={isGate2 ? profileLabel : "Tạo nhánh phả hệ"} />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={tenant} subtitle={isGate2 ? profileLabel : "Tạo nhánh phả hệ"} />}
       {!isGate2 && !isReadOnly && ((grantInfo.canCreateUnanchored && Number(grantInfo.remainingQuota || 0) > 0) || lotMode !== 'ANCHORED' || isContextLockedSeed) ? (
         <section className="mx-3 mt-3 rounded-3xl border border-indigo-200 bg-white p-3.5 shadow-sm space-y-2.5">
           {isContextLockedSeed && (
@@ -2283,7 +2286,11 @@ export function OpMfoPlanPage() {
         onClose={closeProfile} 
       />
       <MfoAlarmOverlay open={Boolean(profileAlarm)} message={profileAlarm} onClose={() => setProfileAlarm('')} />
-      <AppFooterNav {...footerNav} />
+      {!inOpShell && (
+
+        <AppFooterNav {...footerNav} />
+
+      )}
     
       <MfoSeedModeBanner />
       <ProvisionalClusterPanel isAdminView={false} />

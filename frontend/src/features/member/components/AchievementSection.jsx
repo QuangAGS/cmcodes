@@ -1,3 +1,4 @@
+import { enqueueMfoAlarm } from '../../mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/features/member/components/AchievementSection.jsx
  * DATETIME   : 2026-09-07T14:30:00+07:00
@@ -79,7 +80,7 @@ export function ProofStrip({ proofs = [], onAdd, onRemove, busy, title = 'Minh c
                       try {
                         await downloadMediaSafe(p);
                       } catch (e) {
-                        toastSpeak('error', e.response?.data?.message || 'Không tải được tệp.');
+                        enqueueMfoAlarm(e.response?.data?.message || 'Không tải được tệp.', { kind: 'error', type: 'ERROR' });
                       }
                     }}
                   >

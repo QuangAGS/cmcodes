@@ -564,7 +564,7 @@ export function AdminMfoPlanPage() {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50 font-sans">
+    <div className="mx-auto flex w-full flex-col bg-slate-50 font-sans">
       <TenantHeader tenant={tenant} subtitle="" /> 
 
       <main className="flex flex-1 flex-col gap-3 px-3 py-3 pb-28">
@@ -932,7 +932,7 @@ export function AdminMfoPlanPage() {
       )}
 
       <MfoAlarmOverlay open={Boolean(alarm)} message={alarm} onClose={() => setAlarm('')} />
-      <AppFooterNav {...footerNav} />
+      <AppFooterNav {...footerNav} homeTo="/admin" homeLabel="Trung tâm quản trị" />
     
       <ProvisionalClusterPanel isAdminView={true} />
     </div>

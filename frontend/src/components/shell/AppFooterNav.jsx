@@ -8,6 +8,7 @@
  */
 
 import { useNavigate } from 'react-router-dom';
+import { useInsideAdminShell } from '../../features/admin/context/AdminShellContext.jsx';
 import { ArrowLeft, Home, LogOut } from 'lucide-react';
 
 const btnBase =
@@ -32,6 +33,8 @@ export default function AppFooterNav({
   sticky = false,
 }) {
   const navigate = useNavigate();
+  const insideAdminShell = useInsideAdminShell();
+  if (insideAdminShell) return null;
 
   const hasBack =
     showBack &&

@@ -1,8 +1,8 @@
 /**
  * ============================================================================
  * PATH       : frontend/src/features/admin/components/AdminClanLookupDrawer.jsx
- * DATETIME   : 2026-11-22T15:15:00+07:00
- * VERSION    : 1.2.0-ISO29148-CLAN-SETUP-M2
+ * DATETIME   : 2026-12-25T10:38:01+07:00
+ * VERSION    : 1.3.0-SELECT-MEMBER-CALLBACK
  * DESCRIPTION:
  * - [UAT-IMP5 Mục 3] Ngăn kéo (Drawer) trợ giúp Ban Quản trị tra cứu thông tin
  *   thành viên trong dòng họ ngay tại màn hình xét duyệt (/admin/approval):
@@ -14,6 +14,7 @@
  *     kèm nút gọi điện trực tiếp (tel:...) để Admin xác minh người giới thiệu.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-25T10:38:01+07:00 (1.3.0-SELECT-MEMBER-CALLBACK): Bổ sung prop tùy chọn onSelectMember để tái sử dụng ngăn kéo tra cứu thành viên cho các form chọn member chuẩn.
  * - 2026-11-21T17:30:00+07:00 (v1.0.0-ISO29148-UAT-IMP5): Khởi tạo ngăn tra cứu Admin.
  * - 2026-11-21T20:25:00+07:00 (v1.1.0-ISO29148-UAT-BUG9-FIX):
  *   + Fix UAT-Bug 9: Đọc đúng cột `members.phone_number` (fallback `m?.phone`) và
@@ -226,6 +227,7 @@ export default function AdminClanLookupDrawer({
   clanName = '',
   mode = 'MEMBERS', // MEMBERS | CLAN_DIRECTORY
   targetTenantId = '',
+  onSelectMember = null,
 }) {
   const isClanDirectoryMode = mode === 'CLAN_DIRECTORY';
   const [directoryClans, setDirectoryClans] = useState([]);
@@ -835,6 +837,19 @@ export default function AdminClanLookupDrawer({
                 >
                   <div className="space-y-3">
                     <KeyValueDetailTable rows={detailRows} notes={detailNotes} />
+
+                    {typeof onSelectMember === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectMember(m);
+                          onClose?.();
+                        }}
+                        className="min-h-[48px] h-12 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E3A8A] px-4 text-base font-extrabold text-white shadow-sm transition cursor-pointer"
+                      >
+                        <span>Chọn thành viên này</span>
+                      </button>
+                    )}
 
                     {memberPhone && (
                       <a

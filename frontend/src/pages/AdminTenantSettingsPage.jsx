@@ -1,4 +1,7 @@
 import GovernanceAdminPanel from '../features/governance/components/GovernanceAdminPanel';
+import AddressForm from '../features/member/components/AddressForm.jsx';
+import SocialChannelsEditor from '../features/member/components/SocialChannelsEditor.jsx';
+import { EMPTY_ADDRESS, addressFromApi, addressToPatch } from '../features/member/constants/addressCatalog.js';
 /**
  * PATH       : src/pages/AdminTenantSettingsPage.jsx
  * DATETIME   : 2026-08-25T20:40:00+07:00
@@ -12,7 +15,8 @@ import GovernanceAdminPanel from '../features/governance/components/GovernanceAd
 
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
+import { getAdminErrorMessage } from '../features/admin/utils/adminErrorMessages.js';
 import {
   Landmark,
   Home,
@@ -62,7 +66,7 @@ const ZONE = {
   profile:
     'Điền tên dòng họ, câu gia đạo và mô tả ngắn. Tên bắt buộc. Mã slug chỉ xem, không sửa tại đây.',
   theme: 'Chọn màu chủ đạo dạng mã màu sáu ký tự, ví dụ #4F46E5.',
-  social: 'Tuỳ chọn: dán liên kết Zalo, Facebook hoặc website của dòng họ.',
+  social: 'Tuỳ chọn: nhập thông tin liên lạc như Zalo, Facebook hoặc website của dòng họ.',
 };
 
 function Card({ title, zoneText, open, onToggle, children }) {
@@ -122,6 +126,71 @@ export default function AdminTenantSettingsPage() {
   const [zalo, setZalo] = useState('');
   const [facebook, setFacebook] = useState('');
   const [website, setWebsite] = useState('');
+  const [socialChannels, setSocialChannels] = useState([]);
+  const [roleSearchQ, setRoleSearchQ] = useState('');
+  const [roleSearchHits, setRoleSearchHits] = useState([]);
+  const [roleSearching, setRoleSearching] = useState(false);
+  const [selectedRoleMember, setSelectedRoleMember] = useState(null);
+  const [nextRole, setNextRole] = useState('USER');
+  const [savingRole, setSavingRole] = useState(false);
+
+  const ROLE_LABEL_MAP = {
+    SYSTEM_ADMIN: 'Quản trị hệ thống',
+    CLAN_ADMIN: 'Quản trị viên dòng họ',
+    MODERATOR: 'Ban trị sự / Điều hành',
+    EDITOR: 'Biên tập viên gia phả',
+    USER: 'Thành viên thường',
+    MEMBER: 'Thành viên thường',
+  };
+
+  async function handleSearchRoleMember() {
+    const q = String(roleSearchQ || '').trim();
+    if (q.length < 2) {
+      enqueueMfoAlarm('Bác vui lòng nhập ít nhất 2 ký tự (tên hoặc số điện thoại).', {
+        kind: 'warning',
+        type: 'WARNING',
+      });
+      return;
+    }
+    setRoleSearching(true);
+    try {
+      const res = await apiClient.get('/members', { params: { q, limit: 20 } });
+      const rows = res?.data?.data?.items || res?.data?.data || [];
+      setRoleSearchHits(Array.isArray(rows) ? rows : []);
+    } catch (e) {
+      enqueueMfoAlarm(getAdminErrorMessage(e, 'Không tìm được thành viên.'), {
+        kind: 'error',
+        type: 'ERROR',
+      });
+    } finally {
+      setRoleSearching(false);
+    }
+  }
+
+  async function handleSaveAdjustedRole() {
+    if (!selectedRoleMember) return;
+    setSavingRole(true);
+    try {
+      await apiClient.patch(`/members/${selectedRoleMember.id}/role`, {
+        role: nextRole,
+      });
+      enqueueMfoAlarm('Đã cập nhật quyền mới cho thành viên.', {
+        kind: 'success',
+        type: 'SUCCESS',
+      });
+      setSelectedRoleMember((prev) => (prev ? { ...prev, role: nextRole } : prev));
+    } catch (e) {
+      enqueueMfoAlarm(
+        getAdminErrorMessage(
+          e,
+          'Chưa lưu được quyền mới. Vui lòng kiểm tra endpoint PATCH /members/:id/role trên Backend.'
+        ),
+        { kind: 'error', type: 'ERROR' }
+      );
+    } finally {
+      setSavingRole(false);
+    }
+  }
 
   /** 'icon' | 'image' | null */
   const [idMode, setIdMode] = useState(null);
@@ -131,7 +200,11 @@ export default function AdminTenantSettingsPage() {
   const [status, setStatus] = useState(null);
 
   const [cropFile, setCropFile] = useState(null);
+  const [originAddr, setOriginAddr] = useState({ ...EMPTY_ADDRESS });
   const [openCard, setOpenCard] = useState({
+    origin: false,
+    rbac: false,
+    roleAdjust: false,
     identity: true,
     profile: true,
     theme: false,
@@ -168,6 +241,15 @@ export default function AdminTenantSettingsPage() {
       setZalo(sc.zalo || '');
       setFacebook(sc.facebook || '');
       setWebsite(sc.website || '');
+      if (Array.isArray(sc.channels) && sc.channels.length > 0) {
+        setSocialChannels(sc.channels);
+      } else {
+        const migrated = [];
+        if (sc.zalo) migrated.push({ id: 'legacy-zalo', platform: 'ZALO', value: sc.zalo });
+        if (sc.facebook) migrated.push({ id: 'legacy-fb', platform: 'FACEBOOK', value: sc.facebook });
+        if (sc.website) migrated.push({ id: 'legacy-web', platform: 'WEBSITE', value: sc.website });
+        setSocialChannels(migrated);
+      }
 
       const icon = d.logo_icon || sc.logo_icon || null;
       let mediaId = null;
@@ -197,9 +279,7 @@ export default function AdminTenantSettingsPage() {
         setLogoPreviewUrl(null);
       }
     } catch (e) {
-      toast.error(
-        e?.response?.data?.message || 'Không tải được thông tin dòng họ.'
-      );
+      enqueueMfoAlarm(e?.response?.data?.message || 'Không tải được thông tin dòng họ.', { kind: 'error', type: 'ERROR' });
     } finally {
       setLoading(false);
     }
@@ -231,11 +311,11 @@ export default function AdminTenantSettingsPage() {
     ev.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      toast.error('Chỉ chọn file ảnh (PNG, JPG, WEBP…).');
+      enqueueMfoAlarm('Chỉ chọn file ảnh (PNG, JPG, WEBP…).', { kind: 'warning', type: 'WARNING' });
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      toast.error('Ảnh tối đa 8MB trước khi cắt.');
+      enqueueMfoAlarm('Ảnh tối đa 8MB trước khi cắt.', { kind: 'warning', type: 'WARNING' });
       return;
     }
     setCropFile(file);
@@ -266,7 +346,7 @@ export default function AdminTenantSettingsPage() {
         readUrl = urlRes.data?.data?.url || urlRes.data?.url || null;
       }
       if (!isHttpUrl(readUrl)) {
-        toast.error('Đã lưu R2 nhưng chưa lấy được link xem. F5 thử lại.');
+        enqueueMfoAlarm('Đã lưu ảnh nhưng chưa lấy được đường dẫn xem. Bác vui lòng tải lại trang.', { kind: 'warning', type: 'WARNING' });
         setLogoMediaId(media.id);
         return;
       }
@@ -278,15 +358,16 @@ export default function AdminTenantSettingsPage() {
       setTenantLogoUrl?.(readUrl);
 
       await apiClient.patch('/tenants/me', {
+        ...(addressToPatch(originAddr) ? { origin_address: { ...addressToPatch(originAddr), reuse_place: !!originAddr.address_id } } : {}),
         ...(isSystemAdmin && queryTenantId ? { tenant_id: queryTenantId } : {}),
         logo_url: null,
         logo_icon: null,
       });
 
-      toast.success('Đã cập nhật ảnh logo.');
+      enqueueMfoAlarm('Đã cập nhật ảnh logo.', { kind: 'success', type: 'SUCCESS' });
     } catch (err) {
       console.error('[settings] upload', err?.response?.data || err);
-      toast.error(err?.response?.data?.message || 'Upload logo thất bại.');
+      enqueueMfoAlarm(getAdminErrorMessage(err, 'Tải ảnh logo thất bại.'), { kind: 'error', type: 'ERROR' });
     } finally {
       setUploading(false);
     }
@@ -310,22 +391,25 @@ export default function AdminTenantSettingsPage() {
       if (isSystemAdmin && queryTenantId) body.tenant_id = queryTenantId;
 
       // Gửi social qua PATCH body mở rộng — nếu BE chưa nhận, không phá name/slogan
-      body.social_zalo = zalo.trim() || null;
-      body.social_facebook = facebook.trim() || null;
-      body.social_website = website.trim() || null;
+      const firstOf = (pf) =>
+        String(
+          socialChannels.find((c) => String(c?.platform || '').toUpperCase() === pf)?.value || ''
+        ).trim() || null;
+      body.social_channels = socialChannels;
+      body.social_zalo = firstOf('ZALO') || zalo.trim() || null;
+      body.social_facebook = firstOf('FACEBOOK') || facebook.trim() || null;
+      body.social_website = firstOf('WEBSITE') || website.trim() || null;
 
       const res = await apiClient.patch('/tenants/me', body);
       const d = res.data?.data || res.data;
       setSlogan(d.slogan || '');
       setLogoIcon(d.logo_icon || (idMode === 'icon' ? logoIcon : null));
-      toast.success('Đã lưu thông tin dòng họ.');
+      enqueueMfoAlarm('Đã lưu thông tin dòng họ.', { kind: 'success', type: 'SUCCESS' });
       try {
         await refreshUser?.();
       } catch (_) {}
     } catch (err) {
-      toast.error(
-        err?.response?.data?.message || 'Không lưu được. Vui lòng thử lại.'
-      );
+      enqueueMfoAlarm(getAdminErrorMessage(err, 'Không thể thực hiện thao tác lúc này. Vui lòng thử lại.'), { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
@@ -342,7 +426,7 @@ export default function AdminTenantSettingsPage() {
 
   if (!tenantId) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 px-4">
+      <div className="flex flex-col items-center justify-center gap-4 px-4">
         <p className="text-center text-slate-600">
           Không xác định được dòng họ. SYSTEM_ADMIN mở kèm ?tenantId=
         </p>
@@ -358,7 +442,7 @@ export default function AdminTenantSettingsPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
       <TenantHeader
         tenant={headerTenant}
         subtitle={status ? `Trạng thái: ${status}` : null}
@@ -529,7 +613,19 @@ export default function AdminTenantSettingsPage() {
           </Card>
 
           <Card
-            title="3. Màu chủ đạo"
+            title="3. Nơi phát tích"
+            zoneText="Nơi phát tích dòng họ. Chỉ quản trị viên được cập nhật, không làm thay đổi quê quán của từng thành viên."
+            open={Boolean(openCard.origin)}
+            onToggle={() => setOpenCard((p) => ({ ...p, origin: !p.origin }))}
+          >
+            <p className="mb-3 text-[15px] text-slate-600">
+              Chỉ dành cho quản trị viên. Thay đổi này không ảnh hưởng quê quán của từng thành viên.
+            </p>
+            <AddressForm value={originAddr} onChange={setOriginAddr} />
+          </Card>
+
+          <Card
+            title="4. Màu chủ đạo"
             zoneText={ZONE.theme}
             open={openCard.theme}
             onToggle={() => toggle('theme')}
@@ -552,38 +648,141 @@ export default function AdminTenantSettingsPage() {
           </Card>
 
           <Card
-            title="4. Liên kết mạng xã hội"
-            zoneText={ZONE.social}
+            title="5. Liên lạc"
+            zoneText="Tuỳ chọn: thêm các kênh liên lạc mạng xã hội và mã QR kết nối của dòng họ."
             open={openCard.social}
             onToggle={() => toggle('social')}
           >
-            <label className="block text-sm">
-              <span className="font-bold text-slate-700">Zalo</span>
-              <input
-                value={zalo}
-                onChange={(e) => setZalo(e.target.value)}
-                placeholder="https://zalo.me/..."
-                className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-bold text-slate-700">Facebook</span>
-              <input
-                value={facebook}
-                onChange={(e) => setFacebook(e.target.value)}
-                placeholder="https://facebook.com/..."
-                className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="font-bold text-slate-700">Website</span>
-              <input
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                placeholder="https://..."
-                className="mt-1 w-full rounded-2xl border border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"
-              />
-            </label>
+            <SocialChannelsEditor
+              channels={socialChannels}
+              onChange={setSocialChannels}
+              tenantId={tenantId || ''}
+              memberId={tenantId || ''}
+              memberName={name || 'Dòng họ'}
+              allowQrUpload={Boolean(tenantId)}
+            />
+          </Card>
+
+          <Card
+            title="6. Quản Trị Chức Danh & Ủy Quyền Đa Miền (RBAC / ReBAC)"
+            zoneText="Quản trị chức danh và ủy quyền đa miền cho các thành viên đáng tin cậy trong dòng họ."
+            open={Boolean(openCard.rbac)}
+            onToggle={() => setOpenCard((p) => ({ ...p, rbac: !p.rbac }))}
+          >
+            <GovernanceAdminPanel />
+          </Card>
+
+          <Card
+            title="7. Điều chỉnh quyền"
+            zoneText="Tìm kiếm một thành viên, xem quyền hiện tại và thiết lập quyền mới cho thành viên đó."
+            open={Boolean(openCard.roleAdjust)}
+            onToggle={() => setOpenCard((p) => ({ ...p, roleAdjust: !p.roleAdjust }))}
+          >
+            <div className="space-y-4">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={roleSearchQ}
+                  onChange={(e) => setRoleSearchQ(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSearchRoleMember();
+                    }
+                  }}
+                  placeholder="Nhập tên, số điện thoại hoặc email thành viên..."
+                  className="min-h-[48px] flex-1 rounded-2xl border border-slate-200 px-4 py-3 text-base font-medium outline-none focus:border-indigo-400"
+                />
+                <button
+                  type="button"
+                  onClick={handleSearchRoleMember}
+                  disabled={roleSearching}
+                  className="min-h-[48px] shrink-0 rounded-2xl bg-slate-900 px-5 text-base font-extrabold text-white hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {roleSearching ? 'Đang tìm…' : 'Tìm'}
+                </button>
+              </div>
+
+              {roleSearchHits.length > 0 && (
+                <ul className="max-h-56 space-y-2 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50 p-2">
+                  {roleSearchHits.map((m) => (
+                    <li key={m.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRoleMember(m);
+                          setNextRole(String(m.role || m.user?.role || 'USER').toUpperCase());
+                        }}
+                        className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                          selectedRoleMember?.id === m.id
+                            ? 'border-indigo-500 bg-indigo-50'
+                            : 'border-slate-200 bg-white hover:bg-slate-100'
+                        }`}
+                      >
+                        <p className="text-[16px] font-extrabold text-slate-900">
+                          {m.full_name || m.name || 'Chưa rõ tên'}
+                        </p>
+                        <p className="text-sm text-slate-600">
+                          {[
+                            m.phone_number || m.phone || m.email || null,
+                            m.generation != null ? `Đời ${m.generation}` : null,
+                            `Quyền hiện tại: ${
+                              ROLE_LABEL_MAP[String(m.role || m.user?.role || 'USER').toUpperCase()] ||
+                              m.role ||
+                              'Thành viên thường'
+                            }`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {selectedRoleMember && (
+                <div className="space-y-3 rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-4">
+                  <div>
+                    <p className="text-sm font-bold text-slate-600">Thành viên đang chọn</p>
+                    <p className="text-lg font-black text-slate-900">
+                      {selectedRoleMember.full_name || selectedRoleMember.name}
+                    </p>
+                    <p className="text-sm font-semibold text-indigo-800">
+                      Quyền hiện tại:{' '}
+                      {ROLE_LABEL_MAP[
+                        String(selectedRoleMember.role || selectedRoleMember.user?.role || 'USER').toUpperCase()
+                      ] || 'Thành viên thường'}
+                    </p>
+                  </div>
+
+                  <label className="block">
+                    <span className="mb-1 block text-sm font-bold text-slate-700">
+                      Thiết lập quyền mới
+                    </span>
+                    <select
+                      value={nextRole}
+                      onChange={(e) => setNextRole(e.target.value)}
+                      className="min-h-[48px] w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-base font-medium outline-none focus:border-indigo-400"
+                    >
+                      <option value="USER">Thành viên thường</option>
+                      <option value="EDITOR">Biên tập viên gia phả</option>
+                      <option value="MODERATOR">Ban trị sự / Điều hành</option>
+                      <option value="CLAN_ADMIN">Quản trị viên dòng họ</option>
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveAdjustedRole}
+                    disabled={savingRole}
+                    className="min-h-[48px] w-full rounded-2xl bg-indigo-600 px-5 text-base font-extrabold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingRole ? 'Đang lưu quyền…' : 'Lưu quyền mới'}
+                  </button>
+                </div>
+              )}
+            </div>
           </Card>
 
           <button
@@ -602,7 +801,7 @@ export default function AdminTenantSettingsPage() {
       )}
 
       <div className="px-4 pb-6">
-        <AppFooterNav {...footerNav} onLogout={handleLogout} />
+        <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
       </div>
 
       {cropFile ? (
@@ -613,7 +812,6 @@ export default function AdminTenantSettingsPage() {
         />
       ) : null}
     
-      <GovernanceAdminPanel />
     </div>
   );
 }

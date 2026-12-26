@@ -1,3 +1,4 @@
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/pages/AdminBranchesPage.jsx
  * DATETIME   : 2026-09-10T16:15:00+07:00
@@ -49,7 +50,7 @@ export default function AdminBranchesPage() {
       try {
         await load();
       } catch (e) {
-        toastSpeak('error', e.response?.data?.message || 'Không tải được cây chi.');
+        enqueueMfoAlarm(e.response?.data?.message || 'Không tải được cây chi.', { kind: 'error', type: 'ERROR' });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -63,7 +64,7 @@ export default function AdminBranchesPage() {
     ev.preventDefault();
     const name = String(form.name || '').trim();
     if (!name) {
-      toastSpeak('error', 'Tên chi bắt buộc.');
+      enqueueMfoAlarm('Tên chi bắt buộc.', { kind: 'error', type: 'ERROR' });
       return;
     }
     if (!window.confirm(form.id ? 'Lưu chi này?' : 'Tạo chi mới?')) return;
@@ -76,11 +77,11 @@ export default function AdminBranchesPage() {
       };
       if (form.id) await apiClient.put(`/branches/${form.id}`, body);
       else await apiClient.post('/branches', body);
-      toastSpeak('ok', form.id ? 'Đã lưu chi.' : 'Đã tạo chi.');
+      enqueueMfoAlarm(form.id ? 'Đã lưu chi.' : 'Đã tạo chi.', { kind: 'success', type: 'SUCCESS' });
       setForm({ ...EMPTY });
       await load();
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || 'Không lưu được chi.');
+      enqueueMfoAlarm(e.response?.data?.message || 'Không lưu được chi.', { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
@@ -90,16 +91,16 @@ export default function AdminBranchesPage() {
     if (!window.confirm(`Xóa mềm chi «${name}»? Con sẽ mất cha (parent null).`)) return;
     try {
       await apiClient.delete(`/branches/${id}`, { data: { change_reason: 'ADMIN xóa chi' } });
-      toastSpeak('ok', 'Đã xóa chi.');
+      enqueueMfoAlarm('Đã xóa chi.', { kind: 'success', type: 'SUCCESS' });
       if (form.id === id) setForm({ ...EMPTY });
       await load();
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || 'Không xóa được chi.');
+      enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được chi.', { kind: 'error', type: 'ERROR' });
     }
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
       <TenantHeader tenant={sessionTenant} subtitle="Chi họ" />
       <div className="px-4 pt-3">
         <h1 className="text-2xl font-black text-slate-800">Chi / ngành</h1>
@@ -174,7 +175,7 @@ export default function AdminBranchesPage() {
           </form>
         </div>
       )}
-      <AppFooterNav {...footerNav} onLogout={logout} />
+      <AppFooterNav {...footerNav} onLogout={logout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
     </div>
   );
 }

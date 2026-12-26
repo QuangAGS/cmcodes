@@ -9,6 +9,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import ZoneVoiceButton from '../features/elder-doctrine/components/ZoneVoiceButton.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
@@ -52,6 +54,7 @@ export default function OpMfoMemberPreviewPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const returnTo =
@@ -181,8 +184,8 @@ export default function OpMfoMemberPreviewPage() {
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={tenant} subtitle="Xem người trên sổ" />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={tenant} subtitle="Xem người trên sổ" />}
       <main className="flex flex-1 flex-col gap-4 px-4 py-4 pb-28">
         {loading ? <p className="text-base text-slate-500">Đang tải…</p> : null}
         {err ? (
@@ -252,7 +255,11 @@ export default function OpMfoMemberPreviewPage() {
           ) : null}
         </div>
       </main>
-      <AppFooterNav {...footerNav} />
+      {!inOpShell && (
+
+        <AppFooterNav {...footerNav} />
+
+      )}
     </div>
   );
 }

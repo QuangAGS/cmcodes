@@ -1,3 +1,4 @@
+import { useInsideAdminShell } from '../../features/admin/context/AdminShellContext.jsx';
 /**
  * PATH       : src/components/shell/TenantHeader.jsx
  * DATETIME   : 2026-09-03T09:25:00+07:00
@@ -33,6 +34,8 @@ const ICON_MAP = {
 };
 
 export default function TenantHeader({ tenant, subtitle = null, className = '' }) {
+  const insideAdminShell = useInsideAdminShell();
+  if (insideAdminShell) return null;
   const [logoBroken, setLogoBroken] = useState(false);
   const name =
     (tenant && (tenant.name || tenant.tenant_name || tenant.displayName)) ||

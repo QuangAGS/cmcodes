@@ -1,3 +1,4 @@
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/pages/DocumentUploadPage.jsx
  * DATETIME   : 2026-09-03T19:50:00+07:00
@@ -12,6 +13,8 @@ import { useAuth } from '../context/AuthContext.jsx';
 import apiClient from '../lib/apiClient.js';
 import { compressImageFile } from '../lib/compressImage.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
@@ -46,6 +49,7 @@ const ACCEPT = [
 export default function DocumentUploadPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const [params] = useSearchParams();
   const targetId = memberIdFromSearch(params);
   const home = profileHome(targetId, 'docs');
@@ -63,11 +67,11 @@ export default function DocumentUploadPage() {
   async function onSubmit(ev) {
     ev.preventDefault();
     if (!file) {
-      toastSpeak('error', 'Chọn file.');
+      enqueueMfoAlarm('Chọn file.', { kind: 'error', type: 'ERROR' });
       return;
     }
     if (!caption.trim()) {
-      toastSpeak('error', 'Nhập mô tả ngắn.');
+      enqueueMfoAlarm('Nhập mô tả ngắn.', { kind: 'error', type: 'ERROR' });
       return;
     }
     setSaving(true);
@@ -78,19 +82,19 @@ export default function DocumentUploadPage() {
       fd.append('caption', caption.trim());
       if (targetId) fd.append('member_id', targetId);
       await apiClient.post('/me/documents', fd, { params: targetId ? { member_id: targetId } : {} });
-      toastSpeak('ok', 'Đã lưu tài liệu.');
+      enqueueMfoAlarm('Đã lưu tài liệu.', { kind: 'success', type: 'SUCCESS' });
       writeProfileSection('docs');
       navigate(home, { replace: true });
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || e.message || 'Không lưu được tài liệu.');
+      enqueueMfoAlarm(e.response?.data?.message || e.message || 'Không lưu được tài liệu.', { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={sessionTenant} subtitle="Tài liệu khác" />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={sessionTenant} subtitle="Tài liệu khác" />}
       <div className="px-4 pt-3">
         <h1 className="text-2xl font-black text-slate-800">Thêm tài liệu</h1>
         <p className="mt-1 text-sm text-slate-500">Ảnh, PDF, Office, zip, mp3/wav, mp4/webm · mỗi file ≤ 10MB · tổng ≤ 30MB. Bắt buộc mô tả.</p>
@@ -129,13 +133,17 @@ export default function DocumentUploadPage() {
         </button>
       </form>
       <div className="px-4 pb-6">
-        <AppFooterNav
+        {!inOpShell && (
+
+          <AppFooterNav
           {...footerNav}
           onLogout={() => {
             logout();
             navigate('/auth', { replace: true });
           }}
         />
+
+        )}
       </div>
     </div>
   );

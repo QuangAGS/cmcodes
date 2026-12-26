@@ -1,7 +1,7 @@
 /**
  * PATH       : src/features/admin/constants/adminWorkItems.js
- * DATETIME   : 2026-10-30T07:40:00+07:00
- * VERSION    : 1.3.1-MFO-PLAN
+ * DATETIME   : 2026-12-25T16:17:03+07:00
+ * VERSION    : 1.4.0-SMOKE-IMP11
  * DESCRIPTION: Thay «Đóng dấu tờ khai 5 đời» bằng "Xét duyệt thay đổi nhánh phả hệ"
  * - Work items Admin.
  * - Thay «Xét duyệt thay đổi nhánh phả hệ».
@@ -15,6 +15,8 @@ export const SYSTEM_ADMIN_WORK_ITEMS = [
     path: '/admin/approval',
     icon: 'Users',
   },
+  // [SMOKE-IMP11] Cô lập item "Phê duyệt thành viên" (code riêng, tạm ẩn khỏi /admin)
+  /*
   {
     id: 'op-approval-join',
     title: 'Phê duyệt thành viên',
@@ -22,6 +24,7 @@ export const SYSTEM_ADMIN_WORK_ITEMS = [
     path: '/admin/approval?process=OP',
     icon: 'UserCheck',
   },
+  */
   {
     id: 'mfo-plan',
     title: 'Xét duyệt thay đổi nhánh phả hệ',
@@ -43,6 +46,8 @@ export const SYSTEM_ADMIN_WORK_ITEMS = [
     path: '/admin/tenant/settings',
     icon: 'Settings',
   },
+  // [MERGED-INTO-SETTINGS] Nơi phát tích đã gộp vào /admin/tenant/settings
+  /*
   {
     id: 'tenant-origin',
     title: 'Nơi phát tích',
@@ -50,6 +55,7 @@ export const SYSTEM_ADMIN_WORK_ITEMS = [
     path: '/admin/tenant/origin',
     icon: 'Landmark',
   },
+  */
   {
     id: 'member-vital',
     title: 'Tình trạng sống / đã mất',
@@ -83,6 +89,8 @@ export const CLAN_ADMIN_WORK_ITEMS = [
     icon: 'GitFork',
     when: ['HOAT_DONG', 'TAM_NGUNG'],
   },
+  // [MERGED-INTO-SETTINGS] Nơi phát tích đã gộp vào /admin/tenant/settings
+  /*
   {
     id: 'tenant-origin',
     title: 'Nơi phát tích',
@@ -90,6 +98,7 @@ export const CLAN_ADMIN_WORK_ITEMS = [
     path: '/admin/tenant/origin',
     icon: 'Landmark',
   },
+  */
   {
     id: 'activate',
     title: 'Kích hoạt dòng họ',
@@ -107,6 +116,8 @@ export const CLAN_ADMIN_WORK_ITEMS = [
     icon: 'Users',
     when: ['HOAT_DONG'],
   },
+  // [SMOKE-IMP11] Cô lập item "Phê duyệt thành viên" (code riêng, tạm ẩn khỏi /admin)
+  /*
   {
     id: 'op-approval-join',
     title: 'Phê duyệt thành viên',
@@ -115,6 +126,7 @@ export const CLAN_ADMIN_WORK_ITEMS = [
     icon: 'UserCheck',
     when: ['HOAT_DONG'],
   },
+  */
   {
     id: 'tenant-settings',
     title: 'Cài đặt dòng họ',

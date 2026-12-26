@@ -1,3 +1,4 @@
+import { enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/pages/ProofUploadPage.jsx
  * DATETIME   : 2026-09-03T14:00:00+07:00
@@ -13,6 +14,8 @@ import apiClient from '../lib/apiClient.js';
 import { memberIdFromSearch, profileHome } from '../lib/profileTarget.js';
 import { compressImageFile } from '../lib/compressImage.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
@@ -21,6 +24,7 @@ import { writeAchOpenId, writeProfileSection } from '../lib/profileSection.js';
 export default function ProofUploadPage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const [params] = useSearchParams();
   const targetId = memberIdFromSearch(params);
   const home = profileHome(targetId, 'ach_read');
@@ -39,11 +43,11 @@ export default function ProofUploadPage() {
   async function onSubmit(ev) {
     ev.preventDefault();
     if (!file) {
-      toastSpeak('error', 'Chọn ảnh hoặc PDF.');
+      enqueueMfoAlarm('Chọn ảnh hoặc PDF.', { kind: 'error', type: 'ERROR' });
       return;
     }
     if (!caption.trim()) {
-      toastSpeak('error', 'Nhập mô tả ngắn.');
+      enqueueMfoAlarm('Nhập mô tả ngắn.', { kind: 'error', type: 'ERROR' });
       return;
     }
     setSaving(true);
@@ -54,20 +58,20 @@ export default function ProofUploadPage() {
       fd.append('caption', caption.trim());
       if (targetId) fd.append('member_id', targetId);
       await apiClient.post(`/me/achievements/${id}/proofs`, fd, { params: targetId ? { member_id: targetId } : {} });
-      toastSpeak('ok', 'Đã thêm minh chứng.');
+      enqueueMfoAlarm('Đã thêm minh chứng.', { kind: 'success', type: 'SUCCESS' });
       writeProfileSection('ach_read');
       writeAchOpenId(id);
       navigate(home, { replace: true });
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || e.message || 'Không tải được minh chứng.');
+      enqueueMfoAlarm(e.response?.data?.message || e.message || 'Không tải được minh chứng.', { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={sessionTenant} subtitle="Minh chứng thành tích" />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={sessionTenant} subtitle="Minh chứng thành tích" />}
       <div className="px-4 pt-3">
         <h1 className="text-2xl font-black text-slate-800">Thêm minh chứng</h1>
         <p className="mt-1 text-sm text-slate-500">Ảnh hoặc PDF · tối đa 5MB. Bắt buộc mô tả.</p>
@@ -106,13 +110,17 @@ export default function ProofUploadPage() {
         </button>
       </form>
       <div className="px-4 pb-6">
-        <AppFooterNav
+        {!inOpShell && (
+
+          <AppFooterNav
           {...footerNav}
           onLogout={() => {
             logout();
             navigate('/auth', { replace: true });
           }}
         />
+
+        )}
       </div>
     </div>
   );

@@ -37,9 +37,15 @@
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
+  Quote,
+  MapPin,
+  Hash,
+  Landmark,
+  Search,
   X,
   ChevronDown,
   ChevronUp,
@@ -50,10 +56,20 @@ import {
   ShieldCheck,
   FileWarning,
 } from 'lucide-react';
+import { Eye, EyeOff, Send, Home, Lock } from 'lucide-react';
 import AudioHelpButton from '../../elder-doctrine/components/AudioHelpButton.jsx';
-import PersistentMessageBanner from '../../../components/common/PersistentMessageBanner.jsx';
-import { useNopOnboarding } from '../store/nopOnboardingStore.js';
+import ZoneVoiceButton from '../../elder-doctrine/components/ZoneVoiceButton.jsx';
+import BlockingLoadingOverlay from '../../../components/common/BlockingLoadingOverlay.jsx';
+import MfoAlarmOverlay from '../../mfo/components/MfoAlarmOverlay.jsx';
+import { enqueueMfoAlarm } from '../../mfo/lib/mfoAlarmStore.js';
+import CaptchaAttentionField from '../../elder-doctrine/components/CaptchaAttentionField.jsx';
+import useCaptchaZone from '../../elder-doctrine/hooks/useCaptchaZone.js';
+import {
+  useNopOnboarding,
+  clearLocalSessionDraft,
+} from '../store/nopOnboardingStore.js';
 import { useNopDraft } from '../hooks/useNopDraft.js';
+import { submitNopRegistration } from '../api/nopApi.js';
 import NopClanSearchPicker from './NopClanSearchPicker.jsx';
 import NopClaimMemberPicker from './NopClaimMemberPicker.jsx';
 import SamfSpafWrapper from './SamfSpafWrapper.jsx';
@@ -77,25 +93,239 @@ export default function FtbdAccordionBoard({
   onExit,
   onProceedToReview,
 }) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { state, dispatch, derivedTriage } = useNopOnboarding();
+  const topBoardRef = useRef(null);
+  const muc1SectionRef = useRef(null);
+  const captchaZone = useCaptchaZone({
+    zoneId: 'nop-pr3-gate-captcha',
+    nextZone: 'submit',
+    debugName: 'NOP_PR3_GATE',
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
+  const [submittedReceipt, setSubmittedReceipt] = useState(null);
+  const [newPassword, setNewPassword] = useState(state.password || '');
+  const [confirmPassword, setConfirmPassword] = useState(state.password || '');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [hpField, setHpField] = useState('');
+
+  useEffect(() => {
+    if (location.state?.focusSection === 'MUC_1') {
+      setExpandedSections((prev) => ({ ...prev, MUC_1: true }));
+      window.setTimeout(() => {
+        muc1SectionRef.current?.scrollIntoView?.({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 80);
+    }
+  }, [location.state?.focusSection]);
+
+  const handleOpenFullscreenClanSearch = () => {
+    navigate('/onboarding/nop/select-clan', {
+      state: {
+        selectedTenantId: state.triage.targetTenantId || '',
+        initialKeyword: '',
+        preservedLocationState: location.state || {},
+      },
+    });
+  };
   const {
     isSaving,
     draftVersion,
     versionConflict,
+    buildSpafDraftPayload,
     saveDraft,
     dismissVersionConflict,
   } = useNopDraft();
 
+  const [expandedRelatives, setExpandedRelatives] = useState({
+    CHA: false,
+    ME: false,
+    ONG: false,
+    BA: false,
+    VO_CHONG: false,
+  });
+  const [anchorSelectorExpanded, setAnchorSelectorExpanded] = useState(
+    !Boolean(state.lineageAnchor?.anchorLevel)
+  );
+  const toggleRelativeCard = (roleKey) => {
+    setExpandedRelatives((prev) => ({ ...prev, [roleKey]: !prev[roleKey] }));
+  };
+
   const [expandedSections, setExpandedSections] = useState({
-    MUC_1: true,
-    MUC_2: true,
-    MUC_3: true,
-    MUC_4: true,
+    MUC_1: false,
+    MUC_2: false,
+    MUC_3: false,
+    MUC_4: false,
   });
   const [bannerState, setBannerState] = useState(null);
 
+  const spouseQualityWarnings = useMemo(() => {
+    const spouseRel = state.relativesByRole?.VO_CHONG;
+    if (!spouseRel || spouseRel.is_unknown) return [];
+    const spMember = spouseRel.member || {};
+    const spName = String(spMember.full_name || '').trim();
+    if (!spName) return [];
+
+    const warnings = [];
+    const selfGender = String(state.spfMember?.gender || 'NAM').toUpperCase();
+    const spouseGender = String(spMember.gender || '').toUpperCase();
+
+    if (
+      (selfGender === 'NAM' || selfGender === 'NU') &&
+      spouseGender === selfGender
+    ) {
+      const genderText = selfGender === 'NAM' ? 'Nam' : 'Nữ';
+      warnings.push(
+        `Lưu ý kiểm tra giới tính: Người khai báo và Vợ/Chồng (${spName}) đang cùng được khai báo là giới tính ${genderText}. Nếu đúng thực tế gia đình thì bác giữ nguyên; nếu chọn nhầm, bác vui lòng bấm Sửa để điều chỉnh lại.`
+      );
+    }
+
+    const selfIsClan =
+      state.spfMember?.is_clan === true ||
+      (state.spfMember?.is_clan !== false && state.triage?.clanRelation === 'noi');
+    const spouseIsClan = spMember.is_clan === true;
+
+    if (selfIsClan && spouseIsClan) {
+      warnings.push(
+        `Lưu ý kiểm tra huyết thống Nội tộc: Cả người khai báo và Vợ/Chồng (${spName}) đều đang được đánh dấu là Nội tộc của dòng họ này. Nếu hai người cùng thuộc dòng họ này thì bác giữ nguyên; nếu Vợ/Chồng là dâu/rể từ họ khác vào, bác vui lòng sửa lại mục Huyết thống của Vợ/Chồng thành Ngoại tộc.`
+      );
+    }
+
+    return warnings;
+  }, [state.relativesByRole, state.spfMember, state.triage]);
+
   const toggleSection = (key) => {
     setExpandedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const revisionNotesMap = useMemo(() => {
+    const raw = state.revisionSectionNotes || {};
+    const byKey = { MUC_1: [], MUC_2: [], MUC_3: [], MUC_4: [] };
+    for (const [label, msg] of Object.entries(raw)) {
+      const text = String(msg || '').trim();
+      if (!text) continue;
+      const upper = String(label || '').toUpperCase();
+      if (upper.includes('IV') || upper.includes('MỤC 4')) {
+        byKey.MUC_4.push({ label, msg: text });
+      } else if (upper.includes('III') || upper.includes('MỤC 3')) {
+        byKey.MUC_3.push({ label, msg: text });
+      } else if (upper.includes('II') || upper.includes('MỤC 2')) {
+        byKey.MUC_2.push({ label, msg: text });
+      } else if (upper.includes('I') || upper.includes('MỤC 1')) {
+        byKey.MUC_1.push({ label, msg: text });
+      }
+    }
+    return byKey;
+  }, [state.revisionSectionNotes]);
+
+  const jumpToSection = (secKey, subRole = '') => {
+    setExpandedSections((prev) => ({ ...prev, [secKey]: true }));
+    if (subRole) {
+      setExpandedRelatives((prev) => ({ ...prev, [subRole]: true }));
+    }
+    window.setTimeout(() => {
+      const targetId = subRole
+        ? `nop-ftbd-rel-${subRole.toLowerCase()}`
+        : `nop-ftbd-${secKey.toLowerCase().replace('_', '-')}`;
+      const el = document.getElementById(targetId);
+      el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  };
+
+  const isSubNoteOfRole = (label, idx) => {
+    const upper = String(label || '').toUpperCase();
+    return upper.includes(`III.${idx + 1}`) || upper.includes(`MỤC 3.${idx + 1}`);
+  };
+
+  const renderRelativeRevisionBox = (roleIdx) => {
+    if (!isRevisionCtx) return null;
+    const notes = (revisionNotesMap.MUC_3 || []).filter((n) => isSubNoteOfRole(n.label, roleIdx));
+    if (notes.length === 0) return null;
+    return (
+      <div className="space-y-2.5">
+        {notes.map((n, i) => {
+          const subKey = `MUC_3__${n.label}`;
+          const subVal = state.guestSectionReplies?.[subKey] || '';
+          const subDone = subVal.trim().length >= 2;
+          return (
+            <div
+              key={subKey || i}
+              className={`rounded-2xl border-2 p-3.5 space-y-2 ${subDone ? 'border-emerald-400 bg-emerald-50/60' : 'border-amber-400 bg-amber-50'}`}
+            >
+              <div className="text-[16px] font-extrabold text-amber-950 flex items-center gap-2">
+                <FileWarning size={18} className="shrink-0 text-amber-700" />
+                <span>Bút phê — {n.label}</span>
+              </div>
+              <p className="text-[16px] font-semibold text-slate-900">{n.msg}</p>
+              <textarea
+                rows={2}
+                value={subVal}
+                onChange={(e) => {
+                  const nextSubVal = e.target.value;
+                  dispatch({
+                    type: 'UPDATE_GUEST_SECTION_REPLY',
+                    sectionKey: subKey,
+                    value: nextSubVal,
+                  });
+                }}
+                placeholder={`Nhập nội dung giải trình cho ${n.label}...`}
+                className="w-full rounded-xl border-2 border-amber-400 focus:border-[#1D4ED8] focus:outline-none bg-white p-3 text-[16px] text-slate-900"
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderRevisionFeedbackBox = (secKey) => {
+    if (!isRevisionCtx) return null;
+    const rawNotes = revisionNotesMap[secKey] || [];
+    // Với Mục III, ẩn các bút phê con (III.1..III.5) ở đầu Card vì đã hiển thị riêng trong từng thẻ con
+    const notes = secKey === 'MUC_3'
+      ? rawNotes.filter((n) => ![0, 1, 2, 3, 4].some((i) => isSubNoteOfRole(n.label, i)))
+      : rawNotes;
+    if (notes.length === 0) return null;
+    const replyVal = state.guestSectionReplies?.[secKey] || '';
+    const hasReply = replyVal.trim().length >= 2;
+    return (
+      <div className={`rounded-2xl border-2 p-4 space-y-3 ${hasReply ? 'border-emerald-400 bg-emerald-50/60' : 'border-amber-400 bg-amber-50'}`}>
+        <div className="space-y-1">
+          <div className="text-[17px] font-extrabold text-amber-950 flex items-center gap-2">
+            <FileWarning size={20} className="shrink-0 text-amber-700" />
+            <span>Bút phê Ban Quản trị tại mục này</span>
+          </div>
+          {notes.map((n, i) => (
+            <p key={i} className="text-[17px] font-semibold text-slate-900">
+              • <strong>{n.label}:</strong> {n.msg}
+            </p>
+          ))}
+        </div>
+        <div className="space-y-1.5">
+          <label className="block text-[17px] font-extrabold text-slate-900">
+            Giải trình / Phản hồi của bác <span className="text-rose-600">*</span>
+          </label>
+          <textarea
+            rows={2}
+            value={replyVal}
+            onChange={(e) =>
+              dispatch({
+                type: 'UPDATE_GUEST_SECTION_REPLY',
+                sectionKey: secKey,
+                value: e.target.value,
+              })
+            }
+            placeholder="Nhập nội dung đã chỉnh sửa hoặc giải trình gửi Ban Quản trị..."
+            className="w-full rounded-xl border-2 border-amber-400 focus:border-[#1D4ED8] focus:outline-none bg-white p-3 text-[17px] text-slate-900"
+          />
+        </div>
+      </div>
+    );
   };
 
   const ctx = derivedTriage.contextCode; // 'CTX-01' | 'CTX-02' | 'CTX-03' | 'CTX-04' | 'CTX-05' | 'CTX-06'
@@ -148,6 +378,67 @@ export default function FtbdAccordionBoard({
 
   const isStep2Complete = effectiveFullName.length >= 2;
 
+  const anchorLvl = state.lineageAnchor.anchorLevel;
+  const requiresDeclaredAnchor =
+    !isClanSetup &&
+    !isSelfClaim &&
+    ['ANC-2', 'ANC-3', 'ANC-4'].includes(anchorLvl);
+
+  const effectiveDeclaredAnchorRole = useMemo(() => {
+    if (!requiresDeclaredAnchor) return '';
+    if (anchorLvl === 'ANC-3') return 'VO_CHONG';
+    const cur = state.lineageAnchor.declaredAnchorRole || '';
+    if (anchorLvl === 'ANC-2' && ['CHA', 'ME'].includes(cur)) return cur;
+    if (anchorLvl === 'ANC-4' && ['ONG', 'BA'].includes(cur)) return cur;
+    return '';
+  }, [requiresDeclaredAnchor, anchorLvl, state.lineageAnchor.declaredAnchorRole]);
+
+  const declaredAnchorMissingFields = useMemo(() => {
+    if (!requiresDeclaredAnchor) return [];
+    if (!effectiveDeclaredAnchorRole) {
+      return [
+        anchorLvl === 'ANC-2'
+          ? 'Chọn người nối cụ thể là Cha hoặc Mẹ'
+          : 'Chọn người nối cụ thể là Ông hoặc Bà',
+      ];
+    }
+    const relEntry = state.relativesByRole[effectiveDeclaredAnchorRole];
+    const m = relEntry?.member || {};
+    const missing = [];
+    if (relEntry?.is_unknown) {
+      missing.push('Không được chọn "Không biết" cho người làm điểm nối cây');
+    }
+    if (String(m.full_name || '').trim().length < 2) {
+      missing.push('Họ và tên');
+    }
+    if (typeof m.is_alive !== 'boolean') {
+      missing.push('Tình trạng sống / chết');
+    }
+    if (typeof m.is_clan !== 'boolean') {
+      missing.push('Nội tộc / Ngoại tộc');
+    }
+    if (!String(m.child_type || '').trim()) {
+      missing.push('Thân phận con');
+    }
+    const originObj = m.origin_address_obj || {};
+    const hasOrigin =
+      String(originObj.full_address || '').trim().length >= 2 ||
+      String(originObj.admin_area || '').trim().length >= 2 ||
+      String(m.birth_place || '').trim().length >= 2;
+    if (!hasOrigin) {
+      missing.push('Quê quán');
+    }
+    if (String(m.note || '').trim().length < 2) {
+      missing.push('Ghi chú nhận diện');
+    }
+    return missing;
+  }, [
+    requiresDeclaredAnchor,
+    effectiveDeclaredAnchorRole,
+    anchorLvl,
+    state.relativesByRole,
+  ]);
+
   const isStep3Complete = useMemo(() => {
     if (isSelfClaim) {
       const sa = state.claimTarget.securityAnswers;
@@ -164,6 +455,9 @@ export default function FtbdAccordionBoard({
         String(cha?.member?.full_name || '').trim().length >= 2
       );
     }
+    if (requiresDeclaredAnchor && declaredAnchorMissingFields.length > 0) {
+      return false;
+    }
     if (isProxy) {
       return (
         String(state.lineageAnchor.proxyRelationToApplicant || '').trim()
@@ -175,6 +469,8 @@ export default function FtbdAccordionBoard({
     isSelfClaim,
     isClanSetup,
     isProxy,
+    requiresDeclaredAnchor,
+    declaredAnchorMissingFields,
     state.claimTarget.securityAnswers,
     state.relativesByRole,
     state.lineageAnchor,
@@ -224,6 +520,18 @@ export default function FtbdAccordionBoard({
         list.push('Mục III (Khai báo thông tin Cha hoặc bấm Không biết)');
       } else if (isProxy) {
         list.push('Mục III (Ghi rõ quan hệ với người thân được khai hộ)');
+      } else if (requiresDeclaredAnchor && declaredAnchorMissingFields.length > 0) {
+        const roleLabelMap = {
+          CHA: 'Cha (Mục III.1)',
+          ME: 'Mẹ (Mục III.2)',
+          ONG: 'Ông (Mục III.3)',
+          BA: 'Bà (Mục III.4)',
+          VO_CHONG: 'Vợ / Chồng (Mục III.5)',
+        };
+        const targetLabel = roleLabelMap[effectiveDeclaredAnchorRole] || 'người thân nối cây';
+        list.push(
+          `Mục III (${targetLabel} còn thiếu: ${declaredAnchorMissingFields.join(', ')})`
+        );
       } else {
         list.push('Mục III (Chọn cách nối cây gia phả)');
       }
@@ -239,6 +547,33 @@ export default function FtbdAccordionBoard({
         list.push('Mục IV (Ít nhất Số điện thoại hoặc Email liên hệ)');
       }
     }
+    if (isRevisionCtx) {
+      const labelMap = { MUC_1: 'Mục I', MUC_2: 'Mục II', MUC_3: 'Mục III', MUC_4: 'Mục IV' };
+      for (const secKey of ['MUC_1', 'MUC_2', 'MUC_3', 'MUC_4']) {
+        const notes = revisionNotesMap[secKey] || [];
+        for (const n of notes) {
+          const isSubNote =
+            secKey === 'MUC_3' &&
+            /III\.[1-5]|MỤC 3\.[1-5]/i.test(String(n.label || ''));
+          if (isSubNote) {
+            const subKey = `${secKey}__${n.label}`;
+            const subReply = String(state.guestSectionReplies?.[subKey] || '').trim();
+            if (subReply.length < 2) {
+              list.push(`${n.label} (Chưa nhập giải trình phản hồi bút phê của Ban Quản trị)`);
+            }
+          } else {
+            const reply = String(
+              state.guestSectionReplies?.[`${secKey}__${n.label}`] ||
+                state.guestSectionReplies?.[secKey] ||
+                ''
+            ).trim();
+            if (reply.length < 2) {
+              list.push(`${labelMap[secKey]} (Chưa nhập giải trình phản hồi bút phê của Ban Quản trị)`);
+            }
+          }
+        }
+      }
+    }
     return list;
   }, [
     isStep1Complete,
@@ -250,6 +585,9 @@ export default function FtbdAccordionBoard({
     isProxy,
     requiresReferrer,
     hasReferrerInfo,
+    isRevisionCtx,
+    revisionNotesMap,
+    state.guestSectionReplies,
   ]);
 
   const canProceedReview = missingChecklist.length === 0;
@@ -357,33 +695,166 @@ export default function FtbdAccordionBoard({
     };
   }, [isClanSetup, isSelfClaim, isProxy, isMultiHome]);
 
-  return (
-    <div className={NOP_SHELL_CONTAINER_CLASS}>
-      {renderTopBottomNav('top')}
+  if (state.stage === 'SUBMITTED' || submittedReceipt) {
+    const receiptIdentifier =
+      submittedReceipt?.identifier ||
+      state.identifier ||
+      state.spfMember?.phone ||
+      state.spfMember?.email ||
+      '';
+    const receiptClanName =
+      submittedReceipt?.clanName ||
+      (isClanSetup
+        ? state.triage.clanSetupInfo?.clanName
+        : state.triage.targetTenantName) ||
+      'Dòng họ đã chọn';
+    const receiptFullName =
+      submittedReceipt?.fullName || state.spfMember?.full_name || '';
 
-      {bannerState && (
-        <PersistentMessageBanner
-          type={bannerState.type}
-          mode={bannerState.mode}
-          title={bannerState.title}
-          message={bannerState.message}
-          onClose={() => setBannerState(null)}
-        />
-      )}
+    return (
+      <div ref={topBoardRef} className={NOP_SHELL_CONTAINER_CLASS}>
+        <div className="rounded-3xl border-2 border-emerald-500 bg-white p-6 sm:p-8 text-center shadow-sm space-y-5">
+          <CheckCircle2 size={68} className="mx-auto text-emerald-600" />
+          <div className="space-y-2">
+            <span className="inline-block rounded-full bg-emerald-100 px-4 py-1 text-[17px] font-extrabold text-emerald-900">
+              Hoàn tất gửi hồ sơ
+            </span>
+            <h1 className="text-[24px] sm:text-[28px] font-black text-slate-900">
+              Đã nộp hồ sơ thành công!
+            </h1>
+            <p className="text-[18px] leading-relaxed text-slate-800">
+              Xin chúc mừng! Hồ sơ của bác đã nộp thành công. Từ nay trở đi bác sử dụng tài khoản{' '}
+              <strong className="font-black text-[#1E3A8A]">
+                {receiptIdentifier || 'đã đăng ký'}
+              </strong>{' '}
+              đã đăng ký và mật khẩu của bác để truy cập vào hệ thống và biết kết quả phê duyệt hồ sơ.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 p-4 sm:p-5 text-left text-[17px] space-y-2 text-slate-900">
+            {receiptFullName && (
+              <div>
+                <strong>Người khai báo:</strong> {receiptFullName}
+              </div>
+            )}
+            <div>
+              <strong>Dòng họ tiếp nhận:</strong> {receiptClanName}
+            </div>
+            {receiptIdentifier && (
+              <div>
+                <strong>Tài khoản đăng nhập:</strong>{' '}
+                <strong className="font-black text-[#1E3A8A]">
+                  {receiptIdentifier}
+                </strong>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3 pt-2">
+            <button
+              type="button"
+              onClick={() =>
+                navigate('/auth', {
+                  state: {
+                    prefillIdentifier: receiptIdentifier,
+                    justSubmittedNop: true,
+                  },
+                })
+              }
+              className={NOP_PRIMARY_CTA_CLASS}
+            >
+              Đăng nhập để theo dõi trạng thái hồ sơ →
+            </button>
+
+            <button
+              type="button"
+              onClick={onExit}
+              className="min-h-[54px] w-full inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-slate-300 bg-white px-5 text-[18px] font-bold text-slate-800 hover:bg-slate-50"
+            >
+              <Home size={20} />
+              <span>Về trang chủ</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={topBoardRef} className={NOP_SHELL_CONTAINER_CLASS}>
+      <BlockingLoadingOverlay
+        isOpen={submitting}
+        message="Đang gửi hồ sơ đăng ký của bác lên hệ thống, xin vui lòng chờ trong giây lát..."
+      />
+      {renderTopBottomNav('top')}
+      {/* [QX-Q1-ANCHOR] PersistentMessageBanner được thay thế hoàn toàn bằng MfoAlarmOverlay */}
+
+
 
       {/* Bút phê Ban Quản trị khi hồ sơ ở trạng thái NEEDS_REVISION (CTX-06) */}
       {isRevisionCtx && (
-        <div className="rounded-3xl border-2 border-[#D97706] bg-amber-50 p-5 shadow-sm space-y-2">
+        <div className="rounded-3xl border-2 border-[#D97706] bg-amber-50 p-5 shadow-sm space-y-2.5">
           <div className="flex items-start gap-3">
             <FileWarning size={26} className="mt-0.5 shrink-0 text-amber-800" />
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <h2 className="text-[19px] font-extrabold text-amber-950">
-                Góp ý bổ sung từ Ban Quản trị dòng họ
+                Góp ý bổ sung từ Ban Quản trị dòng họ (Hồ sơ cần chỉnh sửa)
               </h2>
-              <p className="text-[17px] leading-relaxed text-amber-950">
-                {state.reviewNote ||
-                  'Ban Quản trị đề nghị bác kiểm tra và bổ sung đầy đủ thông tin nhân thân, tiền nhân bên dưới rồi gửi lại hồ sơ.'}
-              </p>
+              <div className="space-y-1.5 text-[17px] leading-relaxed text-amber-950">
+                {state.reviewNote ? (
+                  state.reviewNote.split(' | ').map((part, idx) => (
+                    <p key={idx} className="font-semibold">
+                      • {part}
+                    </p>
+                  ))
+                ) : (
+                  <p>
+                    Ban Quản trị đề nghị bác kiểm tra và bổ sung đầy đủ thông tin tại các chỉ mục bên dưới rồi gửi lại hồ sơ.
+                  </p>
+                )}
+              </div>
+              {state.revisionSectionNotes &&
+                Object.keys(state.revisionSectionNotes).length > 0 && (
+                  <div className="mt-2 rounded-2xl border border-amber-300 bg-white/90 p-3.5 space-y-1">
+                    <p className="text-[17px] font-extrabold text-amber-900">
+                      Các chỉ mục cần tập trung chỉnh sửa:
+                    </p>
+                    {Object.entries(state.revisionSectionNotes).map(([secLabel, secMsg]) => {
+                      const upper = String(secLabel || '').toUpperCase();
+                      const targetKey = upper.includes('IV') || upper.includes('MỤC 4')
+                        ? 'MUC_4'
+                        : upper.includes('III') || upper.includes('MỤC 3')
+                          ? 'MUC_3'
+                          : upper.includes('II') || upper.includes('MỤC 2')
+                            ? 'MUC_2'
+                            : 'MUC_1';
+                      const subRole =
+                        targetKey === 'MUC_3'
+                          ? upper.includes('III.1') || upper.includes('MỤC 3.1')
+                            ? 'CHA'
+                            : upper.includes('III.2') || upper.includes('MỤC 3.2')
+                              ? 'ME'
+                              : upper.includes('III.3') || upper.includes('MỤC 3.3')
+                                ? 'ONG'
+                                : upper.includes('III.4') || upper.includes('MỤC 3.4')
+                                  ? 'BA'
+                                  : upper.includes('III.5') || upper.includes('MỤC 3.5')
+                                    ? 'VO_CHONG'
+                                    : ''
+                          : '';
+                      return (
+                        <button
+                          key={secLabel}
+                          type="button"
+                          onClick={() => jumpToSection(targetKey, subRole)}
+                          className="w-full text-left rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-2 text-[17px] font-bold text-rose-800 transition cursor-pointer"
+                        >
+                          → {secLabel}: <span className="font-semibold text-slate-900">{secMsg}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
             </div>
           </div>
         </div>
@@ -423,22 +894,19 @@ export default function FtbdAccordionBoard({
         </div>
       )}
 
-      {/* Header tổng quan FTBD */}
+      {/* Header tổng quan FTBD — ẩn khi đang ở chế độ bổ sung để gộp còn 1 khung duy nhất */}
+      {!isRevisionCtx && (
       <div className="rounded-3xl border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-block rounded-full bg-blue-100 px-4 py-1.5 text-[17px] font-extrabold text-[#1E3A8A]">
-            {derivedTriage.naturalTitle}
-          </span>
+          <h1 className="text-[22px] sm:text-[24px] font-black leading-tight text-slate-900">
+            Danh sách các mục cần thực hiện
+          </h1>
           <AudioHelpButton
             text="Đây là danh sách các mục công việc xếp theo từng hàng dọc. Bác chạm vào từng mục để mở rộng và điền thông tin."
             label="Nghe hướng dẫn"
             variant="soft"
           />
         </div>
-
-        <h1 className="text-[22px] sm:text-[24px] font-black leading-tight text-slate-900">
-          Danh sách các mục cần thực hiện
-        </h1>
 
         {derivedTriage.relationLabel && (
           <p className="text-[17px] font-bold text-[#1E3A8A]">
@@ -452,11 +920,16 @@ export default function FtbdAccordionBoard({
           </div>
         )}
       </div>
+      )}
 
       {/* =====================================================================
           MỤC I: CHỌN DÒNG HỌ / TÌM HỒ SƠ SẴN / KHAI HỘ / KHỞI TẠO DÒNG HỌ MỚI
          ===================================================================== */}
-      <section className="overflow-hidden rounded-3xl border-2 border-slate-300 bg-white shadow-sm">
+      <section
+        ref={muc1SectionRef}
+        id="nop-ftbd-muc-1"
+        className="scroll-mt-4 overflow-hidden rounded-3xl border-2 border-slate-300 bg-white shadow-sm"
+      >
         <button
           type="button"
           onClick={() => toggleSection('MUC_1')}
@@ -486,6 +959,7 @@ export default function FtbdAccordionBoard({
 
         {expandedSections.MUC_1 && (
           <div className="border-t-2 border-slate-200 p-5 sm:p-6 space-y-5">
+            {renderRevisionFeedbackBox('MUC_1')}
             {isProxy && (
               <label className="flex items-start gap-3.5 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50 p-4 cursor-pointer text-[17px] font-bold text-slate-900">
                 <input
@@ -566,35 +1040,141 @@ export default function FtbdAccordionBoard({
               </div>
             ) : (
               <>
-                <NopClanSearchPicker
-                  selectedTenant={selectedTenantObj}
-                  onSelectTenant={(tenant) => {
-                    dispatch({
-                      type: 'UPDATE_TRIAGE',
-                      patch: {
-                        targetTenantId: String(tenant.id),
-                        targetTenantName: tenant.name || '',
-                      },
-                    });
-                    dispatch({
-                      type: 'UPDATE_CLAIM_TARGET',
-                      patch: { member: null },
-                    });
-                  }}
-                  onClearTenant={() => {
-                    dispatch({
-                      type: 'UPDATE_TRIAGE',
-                      patch: {
-                        targetTenantId: '',
-                        targetTenantName: '',
-                      },
-                    });
-                    dispatch({
-                      type: 'UPDATE_CLAIM_TARGET',
-                      patch: { member: null },
-                    });
-                  }}
-                />
+                {!selectedTenantObj?.id ? (
+                  <div className="rounded-2xl border-2 border-dashed border-[#1D4ED8] bg-blue-50/50 p-5 space-y-3">
+                    <p className="text-[17px] leading-relaxed text-slate-800">
+                      Bác bấm nút bên dưới để mở trang tìm kiếm dòng họ toàn màn hình (hỗ trợ tìm theo tên dòng họ, mã dòng họ, gia huấn và địa chỉ quê gốc):
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleOpenFullscreenClanSearch}
+                      className={NOP_PRIMARY_CTA_CLASS}
+                    >
+                      <span className="inline-flex items-center justify-center gap-2.5">
+                        <Search size={22} />
+                        <span>Tìm &amp; Chọn Dòng họ tham gia →</span>
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 p-4 sm:p-5 text-emerald-950 space-y-4">
+                    <div className="flex items-start gap-3.5">
+                      {selectedTenantObj.logo_url ? (
+                        <img
+                          src={selectedTenantObj.logo_url}
+                          alt={selectedTenantObj.name}
+                          className="h-14 w-14 shrink-0 rounded-xl border border-emerald-300 object-cover bg-white"
+                        />
+                      ) : (
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white text-emerald-700 border border-emerald-300">
+                          <Landmark size={26} />
+                        </div>
+                      )}
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-[17px] font-bold text-emerald-800">
+                          Dòng họ đã chọn
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-[20px] font-black text-slate-900">
+                            {selectedTenantObj.name}
+                          </p>
+                          {selectedTenantObj.slug && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-0.5 text-[17px] font-extrabold text-slate-800 border border-emerald-300">
+                              <Hash size={15} />
+                              {selectedTenantObj.slug}
+                            </span>
+                          )}
+                        </div>
+                        {selectedTenantObj.origin_address_text && (
+                          <p className="flex items-start gap-1.5 text-[17px] font-semibold text-slate-800">
+                            <MapPin size={18} className="mt-1 shrink-0 text-rose-600" />
+                            <span>Quê gốc: {selectedTenantObj.origin_address_text}</span>
+                          </p>
+                        )}
+                        {selectedTenantObj.slogan && (
+                          <p className="flex items-start gap-1.5 text-[17px] italic font-semibold text-[#1E3A8A]">
+                            <Quote size={18} className="mt-1 shrink-0 text-[#1D4ED8]" />
+                            <span>Gia huấn: “{selectedTenantObj.slogan}”</span>
+                          </p>
+                        )}
+                        {selectedTenantObj.description && (
+                          <p className="text-[17px] text-slate-700">
+                            {selectedTenantObj.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-emerald-300 bg-white p-4 space-y-2.5">
+                      <label
+                        htmlFor="nop-muc1-branch-select"
+                        className="block text-[18px] font-extrabold text-slate-900"
+                      >
+                        Chọn Chi / Phái trong dòng họ (nếu bác biết)
+                      </label>
+                      {Array.isArray(selectedTenantObj.branches) &&
+                      selectedTenantObj.branches.length > 0 ? (
+                        <select
+                          id="nop-muc1-branch-select"
+                          value={state.triage.targetBranchId || ''}
+                          onChange={(e) => {
+                            const bId = e.target.value;
+                            const found = selectedTenantObj.branches.find(
+                              (b) => String(b.id) === String(bId)
+                            );
+                            dispatch({
+                              type: 'UPDATE_TRIAGE',
+                              patch: {
+                                targetBranchId: bId || '',
+                                targetBranchName: found ? found.name : '',
+                              },
+                            });
+                          }}
+                          className="min-h-[54px] w-full rounded-xl border-2 border-slate-400 bg-white px-3.5 text-[18px] font-bold text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+                        >
+                          <option value="">
+                            — Chưa rõ chi / phái (Ban Quản trị sẽ xếp chi sau) —
+                          </option>
+                          {selectedTenantObj.branches.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                              {b.description ? ` — ${b.description}` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="text-[17px] text-slate-700">
+                          Dòng họ này hiện dùng sổ phả hệ chung (chưa chia chi/phái riêng).
+                          {state.triage.targetBranchName
+                            ? ` (Đã ghi nhận: ${state.triage.targetBranchName})`
+                            : ''}
+                        </p>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleOpenFullscreenClanSearch}
+                      className="min-h-[52px] w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 border-emerald-700 bg-white px-4 text-[17px] font-extrabold text-emerald-950 hover:bg-emerald-100"
+                    >
+                      <Search size={20} />
+                      <span>Đổi dòng họ khác (Mở trang tìm kiếm)</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          `/onboarding/connect?tenantId=${encodeURIComponent(selectedTenantObj.id)}`
+                        )
+                      }
+                      className="min-h-[52px] w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#1D4ED8] bg-blue-50 px-4 text-[17px] font-extrabold text-[#1E3A8A] hover:bg-blue-100"
+                    >
+                      <span>Kết nối Zalo / Ban Quản trị dòng họ này →</span>
+                    </button>
+                  </div>
+                )}
 
                 {isSelfClaim && state.triage.targetTenantId && (
                   <div className="pt-4 border-t-2 border-slate-200">
@@ -667,7 +1247,8 @@ export default function FtbdAccordionBoard({
         </button>
 
         {expandedSections.MUC_2 && (
-          <div className="border-t-2 border-slate-200 p-5 sm:p-6">
+          <div className="border-t-2 border-slate-200 p-5 sm:p-6 space-y-5">
+            {renderRevisionFeedbackBox('MUC_2')}
             <SamfSpafWrapper
               title={
                 isProxy
@@ -725,6 +1306,7 @@ export default function FtbdAccordionBoard({
 
         {expandedSections.MUC_3 && (
           <div className="border-t-2 border-slate-200 p-5 sm:p-6 space-y-5">
+            {renderRevisionFeedbackBox('MUC_3')}
             {isSelfClaim ? (
               /* CTX-02: 3 câu hỏi xác minh gia mật (NOP-DA-001 Mục 1) */
               <div className="space-y-4">
@@ -831,48 +1413,200 @@ export default function FtbdAccordionBoard({
                   </div>
                 )}
 
-                {!isClanSetup && (
-                  <div className="space-y-3">
-                    <label className="block text-[18px] font-extrabold text-slate-900">
-                      Cách nối vị trí trên cây gia phả{' '}
-                      <span className="text-rose-600">*</span>
-                    </label>
-                    <div className="space-y-2.5">
-                      {ANCHOR_LEVEL_OPTIONS.map((opt) => {
-                        const active =
-                          state.lineageAnchor.anchorLevel === opt.code;
-                        return (
+                {!isClanSetup && (() => {
+                  const selectedAnchorOpt =
+                    ANCHOR_LEVEL_OPTIONS.find(
+                      (o) => o.code === state.lineageAnchor.anchorLevel
+                    ) || null;
+                  const showAllAnchorOptions =
+                    anchorSelectorExpanded || !selectedAnchorOpt;
+
+                  return (
+                    <div className="rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/50 p-4 sm:p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="block text-[18px] font-extrabold text-slate-900">
+                            Chọn người đã có tên trong sổ họ để nối vào cây gia phả{' '}
+                            <span className="text-rose-600">*</span>
+                          </label>
+                          <ZoneVoiceButton
+                            helperText="Bác bấm vào nút Mở rộng / Đổi lựa chọn để chọn được phương án phù hợp."
+                            text="Bác bấm vào nút Mở rộng / Đổi lựa chọn để chọn được phương án phù hợp."
+                          />
+                        </div>
+                        {!showAllAnchorOptions && (
                           <button
-                            key={opt.code}
                             type="button"
-                            onClick={() =>
-                              dispatch({
-                                type: 'UPDATE_LINEAGE_ANCHOR',
-                                patch: { anchorLevel: opt.code },
-                              })
-                            }
-                            className={`${NOP_OPTION_CARD_BASE_CLASS} ${
-                              active
-                                ? NOP_OPTION_CARD_ACTIVE_CLASS
-                                : NOP_OPTION_CARD_IDLE_CLASS
-                            }`}
+                            onClick={() => setAnchorSelectorExpanded(true)}
+                            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border-2 border-[#1D4ED8] bg-white px-3.5 py-1.5 text-[17px] font-extrabold text-[#1E3A8A] hover:bg-blue-100"
                           >
-                            <div className="space-y-1">
-                              <div>{opt.label}</div>
-                              <div
-                                className={`text-[17px] font-normal ${
-                                  active ? 'text-blue-100' : 'text-slate-600'
+                            <span>Mở rộng / Đổi lựa chọn</span>
+                            <ChevronDown size={20} />
+                          </button>
+                        )}
+                      </div>
+
+                      {showAllAnchorOptions ? (
+                        <div className="space-y-2.5">
+                          {ANCHOR_LEVEL_OPTIONS.map((opt) => {
+                            const active =
+                              state.lineageAnchor.anchorLevel === opt.code;
+                            return (
+                              <button
+                                key={opt.code}
+                                type="button"
+                                onClick={() => {
+                                  const nextRole =
+                                    opt.code === 'ANC-3'
+                                      ? 'VO_CHONG'
+                                      : opt.code === 'ANC-2'
+                                        ? 'CHA'
+                                        : opt.code === 'ANC-4'
+                                          ? 'ONG'
+                                          : '';
+                                  dispatch({
+                                    type: 'UPDATE_LINEAGE_ANCHOR',
+                                    patch: {
+                                      anchorLevel: opt.code,
+                                      declaredAnchorRole: nextRole,
+                                    },
+                                  });
+                                  if (nextRole) {
+                                    dispatch({
+                                      type: 'UPDATE_RELATIVE',
+                                      role: nextRole,
+                                      isUnknown: false,
+                                    });
+                                    setExpandedRelatives((prev) => ({
+                                      ...prev,
+                                      [nextRole]: true,
+                                    }));
+                                  }
+                                  setAnchorSelectorExpanded(false);
+                                }}
+                                className={`${NOP_OPTION_CARD_BASE_CLASS} ${
+                                  active
+                                    ? NOP_OPTION_CARD_ACTIVE_CLASS
+                                    : NOP_OPTION_CARD_IDLE_CLASS
                                 }`}
                               >
-                                {opt.description}
-                              </div>
+                                <div className="space-y-1">
+                                  <div>{opt.label}</div>
+                                  <div
+                                    className={`text-[17px] font-normal ${
+                                      active ? 'text-blue-100' : 'text-slate-600'
+                                    }`}
+                                  >
+                                    {opt.description}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className={`${NOP_OPTION_CARD_BASE_CLASS} ${NOP_OPTION_CARD_ACTIVE_CLASS}`}>
+                          <div className="space-y-1">
+                            <div>{selectedAnchorOpt.label}</div>
+                            <div className="text-[17px] font-normal text-blue-100">
+                              {selectedAnchorOpt.description}
                             </div>
-                          </button>
-                        );
-                      })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Rẽ nhánh chỉ định vai trò điểm neo (Zero Guest DB Search — INV-NOP-07) */}
+                      {['ANC-2', 'ANC-4'].includes(
+                        state.lineageAnchor.anchorLevel
+                      ) && (
+                        <div className="rounded-2xl border-2 border-indigo-300 bg-white p-4 space-y-3">
+                          <div className="text-[18px] font-extrabold text-slate-900">
+                            {state.lineageAnchor.anchorLevel === 'ANC-2'
+                              ? 'Bác muốn chỉ định nối dưới Cha hay Mẹ trên cây gia phả?'
+                              : 'Bác muốn chỉ định nối qua Ông hay Bà đời trên?'}{' '}
+                            <span className="text-rose-600">*</span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {(state.lineageAnchor.anchorLevel === 'ANC-2'
+                              ? [
+                                  { role: 'CHA', label: 'Nối dưới Cha (Mục III.1)' },
+                                  { role: 'ME', label: 'Nối dưới Mẹ (Mục III.2)' },
+                                ]
+                              : [
+                                  { role: 'ONG', label: 'Nối qua Ông (Mục III.3)' },
+                                  { role: 'BA', label: 'Nối qua Bà (Mục III.4)' },
+                                ]
+                            ).map((choice) => {
+                              const isPicked =
+                                effectiveDeclaredAnchorRole === choice.role;
+                              return (
+                                <button
+                                  key={choice.role}
+                                  type="button"
+                                  onClick={() => {
+                                    dispatch({
+                                      type: 'UPDATE_LINEAGE_ANCHOR',
+                                      patch: { declaredAnchorRole: choice.role },
+                                    });
+                                    dispatch({
+                                      type: 'UPDATE_RELATIVE',
+                                      role: choice.role,
+                                      isUnknown: false,
+                                    });
+                                    setExpandedRelatives((prev) => ({
+                                      ...prev,
+                                      [choice.role]: true,
+                                    }));
+                                  }}
+                                  className={`min-h-[52px] rounded-xl border-2 px-4 py-2.5 text-[17px] font-extrabold transition text-left ${
+                                    isPicked
+                                      ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white shadow-sm'
+                                      : 'border-slate-300 bg-slate-50 text-slate-900 hover:border-[#1D4ED8]'
+                                  }`}
+                                >
+                                  {isPicked ? '✓ ' : ''}
+                                  {choice.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {['ANC-2', 'ANC-3', 'ANC-4'].includes(
+                        state.lineageAnchor.anchorLevel
+                      ) ? (
+                        <div className="rounded-2xl border-2 border-indigo-200 bg-white p-4 text-[17px] leading-relaxed text-slate-900 space-y-1.5">
+                          <p className="font-extrabold text-[#1E3A8A]">
+                            Hướng dẫn khai báo điểm nối cây gia phả:
+                          </p>
+                          <p>
+                            Để bảo vệ an toàn thông tin thành viên trong họ, bác vui lòng khai báo đầy đủ <strong>6 thông tin cốt lõi</strong> (Họ tên, Tình trạng sống/chết, Nội/Ngoại tộc, Thân phận con, Quê quán và Ghi chú nhận diện) vào thẻ người thân được chỉ định ở bên dưới để Ban Quản trị đối chiếu với sổ gốc.
+                          </p>
+                          {state.lineageAnchor.anchorLevel === 'ANC-4' && (
+                            <p className="font-semibold text-amber-900">
+                              • Lưu ý nối qua Ông / Bà: Bác nhớ điền thêm họ tên <strong>Cha (Mục III.1)</strong> hoặc <strong>Mẹ (Mục III.2)</strong> để làm cầu nối trung gian.
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-[17px] leading-relaxed text-amber-950 space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <p>
+                              <strong>Chế độ cụm gia đình độc lập (ANC-0):</strong> Vì chưa xác định được người thân trên cây gốc, hệ thống sẽ tạo cụm gia đình độc lập tối đa 5 đời để bác và Ban Quản trị nối vào cây sau. Bác nhớ điền <strong>Người giới thiệu trong họ</strong> ở <strong>Mục IV</strong> bên dưới.
+                            </p>
+                            <div className="shrink-0">
+                              <ZoneVoiceButton
+                                helperText="Chế độ cụm gia đình độc lập. Vì chưa xác định được người thân trên cây gốc, hệ thống sẽ tạo cụm gia đình độc lập tối đa 5 đời để bác và Ban Quản trị nối vào cây sau. Bác nhớ điền Người giới thiệu trong họ ở Mục 4 bên dưới."
+                                text="Chế độ cụm gia đình độc lập. Vì chưa xác định được người thân trên cây gốc, hệ thống sẽ tạo cụm gia đình độc lập tối đa 5 đời để bác và Ban Quản trị nối vào cây sau. Bác nhớ điền Người giới thiệu trong họ ở Mục 4 bên dưới."
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="space-y-4 pt-2">
                   <p className="text-[17px] leading-relaxed text-slate-700">
@@ -884,41 +1618,164 @@ export default function FtbdAccordionBoard({
                     const relFieldKey = 'muc_iii_' + item.role.toLowerCase();
                     const isRequiredFatherInSetup =
                       isClanSetup && item.role === 'CHA';
+                    const isDesignatedAnchorCard =
+                      requiresDeclaredAnchor &&
+                      effectiveDeclaredAnchorRole === item.role;
+                    const isMandatoryRelativeCard =
+                      isRequiredFatherInSetup || isDesignatedAnchorCard;
+                    const isRelExpanded =
+                      expandedRelatives[item.role] !== undefined
+                        ? Boolean(expandedRelatives[item.role])
+                        : true;
+                    const relSummaryStatus = relState?.is_unknown
+                      ? 'Đã chọn Không biết'
+                      : String(relState?.member?.full_name || '').trim()
+                        ? relState.member.full_name
+                        : 'Chưa nhập';
+
                     return (
                       <div
                         key={item.role}
-                        className="rounded-2xl border-2 border-slate-200 bg-slate-50/70 p-4"
+                        id={`nop-ftbd-rel-${item.role.toLowerCase()}`}
+                        className={`scroll-mt-4 overflow-hidden rounded-2xl border-2 ${
+                          isDesignatedAnchorCard
+                            ? 'border-[#1D4ED8] bg-blue-50/40 shadow-sm'
+                            : 'border-slate-300 bg-slate-50/70'
+                        }`}
                       >
-                        <div className="mb-2 text-[17px] font-extrabold text-[#1E3A8A]">
-                          Mục III.{idx + 1}{' '}
-                          {isRequiredFatherInSetup ? '(Bắt buộc)' : ''}
-                        </div>
-                        <SamfSpafWrapper
-                          title={item.title}
-                          subtitle="Hỗ trợ nhập năm sinh Con giáp hoặc ngày giỗ Âm lịch"
-                          fieldKey={relFieldKey}
-                          mode="edit"
-                          required={isRequiredFatherInSetup}
-                          requiredFields={['full_name']}
-                          showExtendedSection={false}
-                          allowUnknown={true}
-                          isUnknown={Boolean(relState?.is_unknown)}
-                          onToggleUnknown={(nextUnknown) =>
-                            dispatch({
-                              type: 'UPDATE_RELATIVE',
-                              role: item.role,
-                              isUnknown: nextUnknown,
-                            })
-                          }
-                          value={relState?.member}
-                          onChange={(updatedRelMember) =>
-                            dispatch({
-                              type: 'UPDATE_RELATIVE',
-                              role: item.role,
-                              memberPatch: updatedRelMember,
-                            })
-                          }
-                        />
+                        <button
+                          type="button"
+                          onClick={() => toggleRelativeCard(item.role)}
+                          className="flex w-full items-center justify-between gap-3 bg-white px-4 py-3.5 text-left hover:bg-slate-50"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 text-[17px] font-extrabold text-[#1E3A8A]">
+                              <span>
+                                Mục III.{idx + 1} — {item.title}{' '}
+                                {isMandatoryRelativeCard ? '(Bắt buộc)' : ''}
+                              </span>
+                              {isDesignatedAnchorCard && (
+                                <span className="inline-flex items-center rounded-lg bg-blue-100 px-2.5 py-0.5 text-[17px] font-extrabold text-[#1E3A8A] border border-blue-300">
+                                  ★ Điểm nối cây (Đủ 6 mục)
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[17px] font-semibold text-slate-700 truncate">
+                              {relSummaryStatus}
+                            </div>
+                          </div>
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 bg-slate-100 px-3 py-1.5 text-[17px] font-bold text-slate-800">
+                            <span>{isRelExpanded ? 'Thu gọn' : 'Mở rộng'}</span>
+                            {isRelExpanded ? (
+                              <ChevronUp size={20} />
+                            ) : (
+                              <ChevronDown size={20} />
+                            )}
+                          </span>
+                        </button>
+
+                        {isRelExpanded && (
+                          <div className="border-t border-slate-200 p-4 space-y-3">
+                            {renderRelativeRevisionBox(idx)}
+                            <SamfSpafWrapper
+                              title={item.title}
+                              subtitle={
+                                isDesignatedAnchorCard
+                                  ? 'Bắt buộc khai báo đủ 6 thông tin: Họ tên, Sống/chết, Nội/Ngoại tộc, Thân phận con, Quê quán và Ghi chú'
+                                  : 'Biểu mẫu chuẩn đầy đủ (bao gồm phần mở rộng: ngày sinh/mất Âm lịch, mộ phần, quê quán, nơi ở, ghi chú)'
+                              }
+                              fieldKey={relFieldKey}
+                              mode="edit"
+                              required={isMandatoryRelativeCard}
+                              requiredFields={
+                                isDesignatedAnchorCard
+                                  ? [
+                                      'full_name',
+                                      'is_alive',
+                                      'is_clan',
+                                      'child_type',
+                                      'origin_address',
+                                      'note',
+                                    ]
+                                  : ['full_name']
+                              }
+                              showExtendedSection={true}
+                              allowUnknown={!isDesignatedAnchorCard}
+                              isUnknown={
+                                isDesignatedAnchorCard
+                                  ? false
+                                  : Boolean(relState?.is_unknown)
+                              }
+                              onToggleUnknown={(nextUnknown) =>
+                                dispatch({
+                                  type: 'UPDATE_RELATIVE',
+                                  role: item.role,
+                                  isUnknown: nextUnknown,
+                                })
+                              }
+                              value={relState?.member}
+                              onChange={(updatedRelMember) => {
+                                dispatch({
+                                  type: 'UPDATE_RELATIVE',
+                                  role: item.role,
+                                  memberPatch: updatedRelMember,
+                                });
+                                if (item.role === 'VO_CHONG') {
+                                  const spName = String(updatedRelMember?.full_name || '').trim();
+                                  const selfGender = String(state.spfMember?.gender || 'NAM').toUpperCase();
+                                  const spGender = String(updatedRelMember?.gender || '').toUpperCase();
+                                  const selfIsClan =
+                                    state.spfMember?.is_clan === true ||
+                                    (state.spfMember?.is_clan !== false && state.triage?.clanRelation === 'noi');
+                                  const spIsClan = updatedRelMember?.is_clan === true;
+                                  const alarmMsgs = [];
+                                  if (spName && (selfGender === 'NAM' || selfGender === 'NU') && spGender === selfGender) {
+                                    alarmMsgs.push(
+                                      `Người khai báo và Vợ/Chồng (${spName}) đang cùng được khai báo là giới tính ${selfGender === 'NAM' ? 'Nam' : 'Nữ'}.`
+                                    );
+                                  }
+                                  if (spName && selfIsClan && spIsClan) {
+                                    alarmMsgs.push(
+                                      `Cả người khai báo và Vợ/Chồng (${spName}) đều đang được đánh dấu thuộc Nội tộc của dòng họ này.`
+                                    );
+                                  }
+                                  if (alarmMsgs.length > 0) {
+                                    enqueueMfoAlarm(
+                                      'Lưu ý kiểm tra thông tin Vợ / Chồng: ' +
+                                        alarmMsgs.join(' ') +
+                                        ' Nếu đúng thực tế gia đình thì bác giữ nguyên; nếu chọn nhầm, bác vui lòng bấm Sửa để điều chỉnh lại.',
+                                      { type: 'WARN', code: 'SPOUSE_DATA_QUALITY_WARN' }
+                                    );
+                                  }
+                                }
+                              }}
+                            />
+
+                            {item.role === 'VO_CHONG' && spouseQualityWarnings.length > 0 && (
+                              <div
+                                role="status"
+                                className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-[17px] leading-relaxed text-amber-950 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 font-extrabold text-amber-900">
+                                    <AlertTriangle size={22} className="shrink-0 text-amber-700" />
+                                    <span>Cảnh báo kiểm tra thông tin Vợ / Chồng</span>
+                                  </div>
+                                  <AudioHelpButton
+                                    text={spouseQualityWarnings.join(' ')}
+                                    label="Nghe lưu ý"
+                                    variant="soft"
+                                  />
+                                </div>
+                                <ul className="list-disc pl-5 space-y-1.5 font-semibold">
+                                  {spouseQualityWarnings.map((w, wIdx) => (
+                                    <li key={wIdx}>{w}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -962,6 +1819,7 @@ export default function FtbdAccordionBoard({
 
         {expandedSections.MUC_4 && (
           <div className="space-y-4 border-t-2 border-slate-200 p-5 sm:p-6">
+            {renderRevisionFeedbackBox('MUC_4')}
             {!isClanSetup && !isSelfClaim && (
               <div className="rounded-2xl border-2 border-slate-200 bg-slate-50 p-4 space-y-3.5">
                 <div className="text-[18px] font-extrabold text-slate-900">
@@ -1051,45 +1909,391 @@ export default function FtbdAccordionBoard({
               />
             </div>
 
-            <div className="pt-2">
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={() => handleSaveDraftClick(false)}
-                className="min-h-[54px] w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#1D4ED8] bg-blue-50 px-4 text-[18px] font-extrabold text-[#1E3A8A] transition hover:bg-blue-100 disabled:opacity-50"
-              >
-                <Save size={22} />
-                <span>
-                  {isSaving ? 'Đang lưu tạm...' : 'Lưu tạm tiến độ khai báo'}
-                </span>
-              </button>
-            </div>
+            {state.isAuthenticatedEeu && (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => handleSaveDraftClick(false)}
+                  className="min-h-[54px] w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#1D4ED8] bg-blue-50 px-4 text-[18px] font-extrabold text-[#1E3A8A] transition hover:bg-blue-100 disabled:opacity-50"
+                >
+                  <Save size={22} />
+                  <span>
+                    {isSaving ? 'Đang lưu tạm...' : 'Lưu tạm tiến độ khai báo'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {/* Nút hành động chính luôn hiển thị; khóa + giải thích >= 17px bên dưới khi thiếu thông tin */}
-      <div className="rounded-3xl border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-sm space-y-3">
-        <button
-          type="button"
-          disabled={!canProceedReview}
-          onClick={() => {
-            if (!canProceedReview) return;
-            dispatch({ type: 'SET_STAGE', stage: 'REVIEW' });
-            onProceedToReview?.();
-          }}
-          className={NOP_PRIMARY_CTA_CLASS}
-        >
-          ✓ Lưu &amp; Sang việc tiếp theo →
-        </button>
+      {/* =====================================================================
+          MỤC V: XÁC NHẬN TÀI KHOẢN & LỜI NHẮN GỬI BAN QUẢN TRỊ (TRƯỚC KHI NỘP)
+         ===================================================================== */}
+      {(() => {
+        const isRevisionAuthenticated = Boolean(state.isRevision && state.password);
+        const isEeuBypass = Boolean(state.isAuthenticatedEeu || isRevisionAuthenticated);
+        const turnstileRequired = import.meta.env.VITE_TURNSTILE_REQUIRED !== 'false';
+        const domTurnstileToken =
+          typeof document !== 'undefined'
+            ? String(
+                document.querySelector('input[name="cf-turnstile-response"]')?.value || ''
+              ).trim()
+            : '';
+        const effectiveCaptchaToken =
+          captchaZone.getToken?.() || captchaZone.captchaToken || domTurnstileToken;
+        const hasVerifiedCaptcha = Boolean(effectiveCaptchaToken);
 
-        {!canProceedReview && (
-          <p className={NOP_LOCKED_REASON_CLASS}>
-            Nút tiếp tục đang tạm khóa vì bác chưa hoàn thành:{' '}
-            {missingChecklist.join('; ')}.
-          </p>
-        )}
-      </div>
+        const accountMissingReasons = [];
+        if (!isEeuBypass) {
+          if (!newPassword || newPassword.trim().length < 6) {
+            accountMissingReasons.push('Mục V (Tạo mật khẩu đăng nhập từ 6 ký tự trở lên)');
+          } else if (newPassword !== confirmPassword) {
+            accountMissingReasons.push('Mục V (Mật khẩu nhập lại chưa khớp)');
+          }
+          if (turnstileRequired && !hasVerifiedCaptcha) {
+            accountMissingReasons.push('Mục V (Tích vào ô vuông xác nhận an toàn)');
+          }
+        }
+
+        const allMissingItems = [...missingChecklist, ...accountMissingReasons];
+        const canSubmitNow = !submitting && allMissingItems.length === 0;
+
+        const handleReviewAllInPlace = () => {
+          setExpandedSections({
+            MUC_1: true,
+            MUC_2: true,
+            MUC_3: true,
+            MUC_4: true,
+          });
+          setExpandedRelatives({
+            CHA: true,
+            ME: true,
+            ONG: true,
+            BA: true,
+            VO_CHONG: true,
+          });
+          window.setTimeout(() => {
+            topBoardRef.current?.scrollIntoView?.({
+              behavior: 'smooth',
+              block: 'start',
+            });
+          }, 80);
+          enqueueMfoAlarm(
+            'Hệ thống đã mở toàn bộ các mục từ Mục I đến Mục V. Mời bác đọc rà soát lại thông tin từ đầu trang; nếu cần chỉnh sửa mục nào, bác bấm sửa ngay tại mục đó.',
+            { type: 'INFO', code: 'NOP_INPLACE_REVIEW' }
+          );
+        };
+
+        const handleOpenSubmitConfirm = () => {
+          if (!canSubmitNow) {
+            enqueueMfoAlarm(
+              'Bác vui lòng hoàn thành các mục còn thiếu trước khi nộp hồ sơ: ' +
+                allMissingItems.join('; ') +
+                '.',
+              { kind: 'warn', type: 'WARN', code: 'NOP_MISSING_FIELDS' }
+            );
+            return;
+          }
+          setConfirmSubmitOpen(true);
+        };
+
+        const handleExecuteFinalSubmit = async () => {
+          if (!canSubmitNow) return;
+          setConfirmSubmitOpen(false);
+          setSubmitting(true);
+          try {
+            const spafPayload = buildSpafDraftPayload();
+            const effectivePassword = isEeuBypass
+              ? state.password || undefined
+              : newPassword.trim();
+
+            await submitNopRegistration({
+              identifier:
+                state.identifier ||
+                state.spfMember?.phone ||
+                state.spfMember?.email ||
+                '',
+              password: effectivePassword,
+              turnstileToken: isEeuBypass
+                ? undefined
+                : effectiveCaptchaToken || undefined,
+              hp_field: hpField || undefined,
+              isNewClan: isClanSetup,
+              clanName: state.triage.clanSetupInfo?.clanName || undefined,
+              description: state.triage.clanSetupInfo?.description || undefined,
+              tenantId: state.triage.targetTenantId || undefined,
+              claimed_member_id: isSelfClaim
+                ? state.claimTarget.member?.id || undefined
+                : undefined,
+              draftToken: state.draftToken || undefined,
+              isRevision: state.isRevision,
+              guest_section_replies: state.guestSectionReplies || {},
+              guest_overall_reply: String(state.spfMember?.note || '').trim() || undefined,
+              phone: state.spfMember?.phone || undefined,
+              email: state.spfMember?.email || undefined,
+              full_name: spafPayload.applicant?.full_name || '',
+              gender: state.spfMember?.gender || 'NAM',
+              birth_year: state.spfMember?.birth_year || undefined,
+              birth_month: state.spfMember?.birth_month || undefined,
+              birth_day: state.spfMember?.birth_day || undefined,
+              is_alive: state.spfMember?.is_alive !== false,
+              alias: state.spfMember?.alias || undefined,
+              referrer_name: state.lineageAnchor.referrerFullName || undefined,
+              referrer_phone: state.lineageAnchor.referrerPhone || undefined,
+              agreed_rules: Boolean(
+                state.triage.platformTermsConsented ||
+                  state.triage.rulesAgreement?.agreed
+              ),
+              agreed_rules_snapshot:
+                state.triage.rulesAgreement?.agreed_rules_snapshot,
+              note: String(state.spfMember?.note || '').trim() || undefined,
+              registration_profile: {
+                ...spafPayload,
+                note: String(state.spfMember?.note || '').trim() || null,
+                applicant: {
+                  ...(spafPayload.applicant || {}),
+                  biography: String(state.spfMember?.note || '').trim() || null,
+                },
+              },
+            });
+
+            const finalIdentifier =
+              state.identifier ||
+              state.spfMember?.phone ||
+              state.spfMember?.email ||
+              '';
+            const finalClanName = isClanSetup
+              ? state.triage.clanSetupInfo?.clanName
+              : state.triage.targetTenantName;
+            const finalFullName = spafPayload.applicant?.full_name || '';
+
+            setSubmittedReceipt({
+              identifier: finalIdentifier,
+              clanName: finalClanName,
+              fullName: finalFullName,
+              submittedAt: new Date().toISOString(),
+            });
+            clearLocalSessionDraft();
+            dispatch({ type: 'SET_STAGE', stage: 'SUBMITTED' });
+            enqueueMfoAlarm(
+              `Xin chúc mừng! Hồ sơ của bác đã nộp thành công. Từ nay trở đi bác sử dụng tài khoản ${
+                finalIdentifier || 'đã đăng ký'
+              } đã đăng ký và mật khẩu của bác để truy cập vào hệ thống và biết kết quả phê duyệt hồ sơ.`,
+              { kind: 'success', type: 'SUCCESS', code: 'NOP_SUBMIT_SUCCESS' }
+            );
+            window.setTimeout(() => {
+              topBoardRef.current?.scrollIntoView?.({
+                behavior: 'smooth',
+                block: 'start',
+              });
+            }, 50);
+          } catch (err) {
+            if (!isEeuBypass) {
+              captchaZone.handleExpire?.();
+            }
+            const respData = err?.response?.data;
+            const errMsg =
+              (typeof respData?.error === 'string' ? respData.error : respData?.error?.message) ||
+              respData?.message ||
+              err?.message ||
+              'Hệ thống chưa thể gửi hồ sơ lúc này. Bác vui lòng kiểm tra lại kết nối và bấm thử lại.';
+            enqueueMfoAlarm(errMsg, {
+              type: 'ERROR',
+              code: 'NOP_SUBMIT_ERROR',
+            });
+          } finally {
+            setSubmitting(false);
+          }
+        };
+
+return (
+          <>
+            <section className="overflow-hidden rounded-3xl border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-sm space-y-4">
+              <div className="text-[19px] sm:text-[20px] font-black text-slate-900">
+                Mục V. Hoàn tất tài khoản &amp; Lời nhắn gửi Ban Quản trị
+              </div>
+
+              {isEeuBypass ? (
+                <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 p-4 text-[17px] font-bold leading-relaxed text-emerald-950 flex items-start gap-3">
+                  <ShieldCheck size={24} className="shrink-0 text-emerald-700 mt-0.5" />
+                  <span>
+                    Bác đã đăng nhập bằng tài khoản thành viên hiện tại: hệ thống giữ nguyên xác thực và <strong>miễn nhập lại mật khẩu hay mã xác nhận</strong>.
+                  </span>
+                </div>
+              ) : (
+                <div className="rounded-2xl border-2 border-[#1D4ED8] bg-blue-50/50 p-4 sm:p-5 space-y-4">
+                  <div className="flex items-center gap-2 text-[18px] font-extrabold text-[#1E3A8A]">
+                    <Lock size={22} className="shrink-0" />
+                    <span>Tạo mật khẩu đăng nhập &amp; Xác nhận an toàn</span>
+                  </div>
+
+                  <div className="hidden" aria-hidden="true">
+                    <input
+                      type="text"
+                      name="hp_field"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={hpField}
+                      onChange={(e) => setHpField(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="nop-inline-new-password"
+                      className="mb-1.5 block text-[18px] font-bold text-slate-900"
+                    >
+                      Tạo mật khẩu đăng nhập (ít nhất 6 ký tự){' '}
+                      <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id="nop-inline-new-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Nhập mật khẩu để sau này bác đăng nhập xem cây gia phả..."
+                        className="min-h-[54px] w-full rounded-xl border-2 border-slate-400 bg-white pl-4 pr-28 text-[18px] font-bold text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        aria-label={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                        className="absolute right-1.5 min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 text-[17px] font-extrabold text-slate-800 hover:bg-slate-200"
+                      >
+                        {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        <span>{showNewPassword ? 'Ẩn' : 'Hiện'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="nop-inline-confirm-password"
+                      className="mb-1.5 block text-[18px] font-bold text-slate-900"
+                    >
+                      Nhập lại mật khẩu phía trên{' '}
+                      <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id="nop-inline-confirm-password"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Gõ lại đúng mật khẩu vừa tạo..."
+                        className="min-h-[54px] w-full rounded-xl border-2 border-slate-400 bg-white pl-4 pr-28 text-[18px] font-bold text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        aria-label={showConfirmPassword ? 'Ẩn mật khẩu nhập lại' : 'Hiện mật khẩu nhập lại'}
+                        className="absolute right-1.5 min-h-[44px] inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 px-3 text-[17px] font-extrabold text-slate-800 hover:bg-slate-200"
+                      >
+                        {showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        <span>{showConfirmPassword ? 'Ẩn' : 'Hiện'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {turnstileRequired && (
+                    <CaptchaAttentionField
+                      captchaZone={captchaZone}
+                      label="Xác nhận an toàn trước khi nộp hồ sơ"
+                      required={true}
+                    />
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="nop-inline-note"
+                  className="mb-1.5 block text-[18px] font-bold text-slate-900"
+                >
+                  Lời nhắn gửi Ban Quản trị dòng họ (nếu có)
+                </label>
+                <textarea
+                  id="nop-inline-note"
+                  rows={3}
+                  value={state.spfMember?.note || ''}
+                  onChange={(e) =>
+                    dispatch({
+                      type: 'UPDATE_SPF_MEMBER',
+                      patch: { note: e.target.value },
+                    })
+                  }
+                  placeholder="Ví dụ: Cháu là con ông Nguyễn Văn A, đời thứ 8 chi 2, xin được gia nhập sổ gia phả..."
+                  className="w-full rounded-xl border-2 border-slate-400 bg-white p-3.5 text-[18px] font-medium text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+                />
+              </div>
+            </section>
+
+            {/* Cụm 2 nút hành động chính: Rà soát tại chỗ + Lưu & Nộp hồ sơ */}
+            <div className="rounded-3xl border-2 border-slate-300 bg-white p-5 sm:p-6 shadow-sm space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={handleReviewAllInPlace}
+                  className="min-h-[56px] w-full inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-[#1D4ED8] bg-blue-50 px-5 text-[18px] font-extrabold text-[#1E3A8A] transition hover:bg-blue-100"
+                >
+                  <Eye size={22} />
+                  <span>Rà soát</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleOpenSubmitConfirm}
+                  className={NOP_PRIMARY_CTA_CLASS}
+                >
+                  <span className="inline-flex items-center justify-center gap-2">
+                    <Send size={22} />
+                    <span>
+                      {submitting ? 'Đang nộp hồ sơ...' : 'Lưu & Nộp hồ sơ'}
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Hộp thoại xác nhận chuẩn MfoAlarmOverlay với 2 nút "Nộp" và "Quay lại" */}
+            <MfoAlarmOverlay
+              host={true}
+              open={confirmSubmitOpen}
+              hideDefaultClose={true}
+              type="WARN"
+              code="NOP_CONFIRM_SUBMIT"
+              message={
+                '1) Nếu bác chắc chắn muốn nộp hồ sơ, xin bấm nút "Nộp".\n2) Nếu bác chưa chắc chắn, xin bấm nút "Quay lại".'
+              }
+              onClose={() => setConfirmSubmitOpen(false)}
+            >
+              <div className="grid grid-cols-2 gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmSubmitOpen(false)}
+                  className="min-h-[52px] rounded-2xl border-2 border-slate-400 bg-white px-4 text-base font-black text-slate-900 hover:bg-slate-100"
+                >
+                  Quay lại
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleExecuteFinalSubmit}
+                  className="min-h-[52px] rounded-2xl bg-emerald-600 px-4 text-base font-black text-white shadow-md hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {submitting ? 'Đang nộp...' : 'Nộp'}
+                </button>
+              </div>
+            </MfoAlarmOverlay>
+          </>
+        );
+      })()}
 
       {renderTopBottomNav('bottom')}
     </div>

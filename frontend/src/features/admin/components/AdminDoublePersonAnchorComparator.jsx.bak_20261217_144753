@@ -1,0 +1,436 @@
+/**
+ * ============================================================================
+ * PATH       : src/features/admin/components/AdminDoublePersonAnchorComparator.jsx
+ * DATETIME   : 2026-12-16T22:15:00+07:00
+ * VERSION    : 1.0.0-NOP-AMEND-002-V3.1.4
+ * DESCRIPTION:
+ * - Form Đối chiếu Song song Hai Cột (Double-Person Side-by-Side Comparison) tại
+ *   /admin/approval theo NOP-AMEND-002 (DELTA-08 & DELTA-09):
+ *   + Cột Trái: Dữ liệu Guest khai báo cho người thân chỉ định làm điểm nối
+ *     (đầy đủ 06 nhóm trường cốt lõi + chi tiết SPF).
+ *   + Cột Phải: Tìm kiếm Member thật trong DB của dòng họ (chỉ Admin có quyền)
+ *     và đặt ngang hàng từng dòng để đối chiếu.
+ *   + Hỗ trợ 3 quyết định thẩm định của Admin:
+ *     (1) CONFIRMED_ANCHOR: Xác nhận đúng điểm nối thật trên cây.
+ *     (2) NEEDS_REVISION: Còn nghi ngờ -> tự động điền gợi ý bút phê Mục III.
+ *     (3) DOWNGRADED_TO_ANC0: Không khẳng định được -> Hạ cấp về cụm độc lập ANC-0.
+ * ============================================================================
+ * CHANGELOGS:
+ * - 2026-12-16T22:15:00+07:00: Khởi tạo AdminDoublePersonAnchorComparator.jsx (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * ============================================================================
+ * QX: Tuân thủ chặt chẽ Q1–Q4.
+ */
+
+import React, { useState, useCallback } from 'react';
+import {
+  Search,
+  GitMerge,
+  CheckCircle2,
+  AlertTriangle,
+  HelpCircle,
+  Loader2,
+  Eye,
+} from 'lucide-react';
+import { searchMembers, unwrapMembers } from '../../member/api/memberSearchApi.js';
+import { extractApiErrorInfo } from '../../../shared/hooks/useTurnstileFailClosed.js';
+
+const ROLE_VI_LABELS = {
+  CHA: 'Cha đẻ (Mục III.1)',
+  ME: 'Mẹ đẻ (Mục III.2)',
+  ONG: 'Ông đời trên (Mục III.3)',
+  BA: 'Bà đời trên (Mục III.4)',
+  VO_CHONG: 'Vợ / Chồng (Mục III.5)',
+};
+
+const ANCHOR_LEVEL_VI = {
+  'ANC-2': 'Nối dưới Cha hoặc Mẹ trên cây (ANC-2)',
+  'ANC-3': 'Nối qua Vợ hoặc Chồng trên cây (ANC-3)',
+  'ANC-4': 'Nối qua Ông hoặc Bà đời trên (ANC-4)',
+};
+
+const CHILD_TYPE_VI = {
+  CON_DE: 'Con đẻ',
+  CON_NUOI: 'Con nuôi',
+  CON_DAU: 'Con dâu',
+  CON_RE: 'Con rể',
+  KHAC: 'Khác',
+};
+
+function formatOriginText(samfObj) {
+  if (!samfObj || typeof samfObj !== 'object') return 'Chưa khai báo';
+  const addr = samfObj.origin_address_obj || samfObj.birth_place_obj || {};
+  const str =
+    addr.full_address ||
+    [addr.line1, addr.sub_locality, addr.locality, addr.admin_area]
+      .filter(Boolean)
+      .join(', ') ||
+    samfObj.birth_place ||
+    '';
+  return String(str).trim() || 'Chưa khai báo';
+}
+
+function formatDbMemberOrigin(m) {
+  if (!m || typeof m !== 'object') return 'Chưa có trên sổ';
+  const str =
+    m.origin_address?.full_address ||
+    m.birth_place ||
+    m.hometown ||
+    m.current_address?.full_address ||
+    '';
+  return String(str).trim() || 'Chưa ghi trên sổ';
+}
+
+export default function AdminDoublePersonAnchorComparator({
+  tenantId = '',
+  anchorLevel = 'ANC-2',
+  declaredRole = '',
+  guestRelativeEntry = null,
+  resolutionStatus = 'PENDING_ADMIN_VERIFY',
+  confirmedDbMember = null,
+  disabled = false,
+  onConfirmAnchorMember,
+  onDowngradeToAnc0,
+  onRequestRevisionWithDraftNote,
+  onInspectGuestDetail,
+}) {
+  const [keyword, setKeyword] = useState(
+    guestRelativeEntry?.samfValue?.full_name || ''
+  );
+  const [searching, setSearching] = useState(false);
+  const [candidates, setCandidates] = useState([]);
+  const [searchError, setSearchError] = useState('');
+  const [hasSearched, setHasSearched] = useState(false);
+
+  const guestSamf = guestRelativeEntry?.samfValue || {};
+  const roleTitle =
+    ROLE_VI_LABELS[declaredRole] ||
+    guestRelativeEntry?.codeLabel ||
+    'Người thân được chỉ định nối cây';
+
+  const handleSearchDb = useCallback(async () => {
+    const q = String(keyword || '').trim();
+    if (q.length < 2) {
+      setSearchError('Vui lòng nhập ít nhất 2 ký tự họ tên hoặc SĐT để tìm trên sổ họ.');
+      return;
+    }
+    setSearching(true);
+    setSearchError('');
+    try {
+      const resp = await searchMembers({
+        q,
+        ...(tenantId ? { tenantId } : {}),
+        limit: 15,
+      });
+      const list = unwrapMembers(resp);
+      setCandidates(Array.isArray(list) ? list : []);
+      setHasSearched(true);
+    } catch (err) {
+      const info = extractApiErrorInfo(err);
+      setSearchError(info.message || 'Không thể tra cứu sổ họ lúc này.');
+    } finally {
+      setSearching(false);
+    }
+  }, [keyword, tenantId]);
+
+  const guestRows = [
+    {
+      label: 'Họ và tên khai báo',
+      guestVal: guestSamf.full_name || 'Chưa khai báo',
+      dbVal: confirmedDbMember?.full_name || 'Chưa chọn thành viên đối chiếu',
+    },
+    {
+      label: 'Giới tính / Năm sinh',
+      guestVal: `${guestSamf.gender === 'NU' ? 'Nữ' : 'Nam'}${
+        guestSamf.birth_year ? ` • Sinh ${guestSamf.birth_year}` : ''
+      }`,
+      dbVal: confirmedDbMember
+        ? `${confirmedDbMember.gender === 'NU' ? 'Nữ' : 'Nam'}${
+            confirmedDbMember.birth_year ? ` • Sinh ${confirmedDbMember.birth_year}` : ''
+          }`
+        : '—',
+    },
+    {
+      label: 'Tình trạng sống / chết',
+      guestVal:
+        guestSamf.is_alive === false
+          ? `Đã mất${guestSamf.death_year ? ` (${guestSamf.death_year})` : ''}`
+          : 'Còn sống',
+      dbVal: confirmedDbMember
+        ? confirmedDbMember.is_alive === false
+          ? `Đã mất${confirmedDbMember.death_year ? ` (${confirmedDbMember.death_year})` : ''}`
+          : 'Còn sống'
+        : '—',
+    },
+    {
+      label: 'Nội tộc / Ngoại tộc',
+      guestVal:
+        guestSamf.is_clan === true
+          ? 'Nội tộc'
+          : guestSamf.is_clan === false
+            ? 'Ngoại tộc (Dâu/Rể)'
+            : 'Chưa xác định',
+      dbVal: confirmedDbMember
+        ? confirmedDbMember.is_clan === false
+          ? 'Ngoại tộc'
+          : 'Nội tộc'
+        : '—',
+    },
+    {
+      label: 'Thân phận con',
+      guestVal:
+        CHILD_TYPE_VI[guestSamf.child_type] || guestSamf.child_type || 'Chưa rõ',
+      dbVal: confirmedDbMember
+        ? CHILD_TYPE_VI[confirmedDbMember.child_type] ||
+          confirmedDbMember.child_type ||
+          'Con đẻ'
+        : '—',
+    },
+    {
+      label: 'Đời thứ / Chi phái',
+      guestVal: 'Theo hồ sơ nộp',
+      dbVal: confirmedDbMember
+        ? `Đời ${confirmedDbMember.generation ?? '?'} • ${
+            confirmedDbMember.branch_name || confirmedDbMember.branch?.name || 'Sổ chung'
+          }`
+        : '—',
+    },
+    {
+      label: 'Quê quán / Nguyên quán',
+      guestVal: formatOriginText(guestSamf),
+      dbVal: confirmedDbMember ? formatDbMemberOrigin(confirmedDbMember) : '—',
+    },
+    {
+      label: 'Ghi chú nhận diện',
+      guestVal: guestSamf.note || 'Không có ghi chú',
+      dbVal: confirmedDbMember?.note || 'Không có ghi chú trên sổ',
+    },
+  ];
+
+  return (
+    <div
+      data-testid="admin-double-person-comparator"
+      className="rounded-2xl border-2 border-amber-500 bg-amber-50/60 p-4 sm:p-5 space-y-4 shadow-sm"
+    >
+      {/* Header cảnh báo thẩm định điểm neo */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-300 pb-3">
+        <div className="flex items-start gap-2.5">
+          <GitMerge size={24} className="mt-0.5 shrink-0 text-amber-800" />
+          <div className="space-y-0.5">
+            <div className="text-base font-black text-amber-950">
+              YÊU CẦU XÁC ĐỊNH ĐIỂM NEO CHÍNH XÁC TRÊN CÂY GIA PHẢ
+            </div>
+            <div className="text-base font-bold text-slate-800">
+              {ANCHOR_LEVEL_VI[anchorLevel] || anchorLevel} — Chỉ định:{' '}
+              <span className="text-[#1E3A8A]">{roleTitle}</span>
+            </div>
+          </div>
+        </div>
+
+        <span
+          className={`inline-flex items-center self-start rounded-xl px-3 py-1.5 text-sm font-black border ${
+            resolutionStatus === 'CONFIRMED_ANCHOR'
+              ? 'bg-emerald-100 text-emerald-900 border-emerald-400'
+              : resolutionStatus === 'DOWNGRADED_TO_ANC0'
+                ? 'bg-slate-200 text-slate-900 border-slate-400'
+                : 'bg-amber-200 text-amber-950 border-amber-400'
+          }`}
+        >
+          {resolutionStatus === 'CONFIRMED_ANCHOR'
+            ? '✓ Đã chốt điểm nối thật'
+            : resolutionStatus === 'DOWNGRADED_TO_ANC0'
+              ? 'Đã hạ cấp về ANC-0 (Cụm 5 đời)'
+              : 'Chờ Admin đối chiếu xác nhận'}
+        </span>
+      </div>
+
+      {/* Khung tìm kiếm thành viên thật trong DB (chỉ Admin có quyền) */}
+      <div className="rounded-xl border border-slate-300 bg-white p-3.5 space-y-3">
+        <label className="block text-base font-extrabold text-slate-900">
+          Tìm kiếm thành viên thật trong Sổ Họ để đối chiếu song song:
+        </label>
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search
+              size={18}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+            />
+            <input
+              type="text"
+              disabled={disabled}
+              value={keyword}
+              onChange={(e) => {
+                setKeyword(e.target.value);
+                setSearchError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSearchDb();
+                }
+              }}
+              placeholder="Nhập họ tên, tên tự hoặc SĐT của thành viên trên cây..."
+              className="min-h-[48px] w-full rounded-xl border border-slate-400 bg-white pl-10 pr-4 text-base font-bold text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={disabled || searching}
+            onClick={handleSearchDb}
+            className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-5 text-base font-extrabold text-white hover:bg-blue-900 disabled:opacity-50"
+          >
+            {searching ? (
+              <Loader2 size={18} className="animate-spin" />
+            ) : (
+              <Search size={18} />
+            )}
+            <span>{searching ? 'Đang tìm...' : 'Tìm trên sổ họ'}</span>
+          </button>
+        </div>
+
+        {searchError && (
+          <p className="text-base font-bold text-rose-700" role="alert">
+            {searchError}
+          </p>
+        )}
+
+        {candidates.length > 0 && (
+          <div className="space-y-2 max-h-[240px] overflow-y-auto pt-1">
+            {candidates.map((m) => {
+              const isSelected = confirmedDbMember?.id === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => onConfirmAnchorMember?.(m)}
+                  className={`min-h-[54px] w-full rounded-xl border-2 p-3 text-left transition flex items-center justify-between gap-3 ${
+                    isSelected
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                      : 'border-slate-300 bg-slate-50 hover:border-[#1D4ED8] hover:bg-blue-50'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-base font-extrabold text-slate-900">
+                      {m.full_name}{' '}
+                      <span className="text-sm font-bold text-slate-600">
+                        ({m.gender === 'NU' ? 'Nữ' : 'Nam'}
+                        {m.birth_year ? ` • ${m.birth_year}` : ''}
+                        {m.generation != null ? ` • Đời ${m.generation}` : ''})
+                      </span>
+                    </div>
+                    <div className="text-sm text-slate-700 truncate">
+                      {m.branch_name || m.branch?.name || 'Sổ chung'}
+                      {m.father_name ? ` • Cha: ${m.father_name}` : ''}
+                      {m.note ? ` • Ghi chú: ${m.note}` : ''}
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-sm font-extrabold text-[#1E3A8A]">
+                    {isSelected ? '✓ Đang đối chiếu' : 'Chọn đối chiếu'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {hasSearched && !searching && candidates.length === 0 && !searchError && (
+          <p className="text-base font-semibold text-slate-700">
+            Không tìm thấy thành viên nào khớp từ khóa <strong>"{keyword.trim()}"</strong> trên sổ họ.
+          </p>
+        )}
+      </div>
+
+      {/* Bảng Đối chiếu Song song Hai Cột (Double-Person Side-by-Side) */}
+      <div className="overflow-hidden rounded-2xl border-2 border-slate-300 bg-white">
+        <div className="grid grid-cols-1 md:grid-cols-2 border-b-2 border-slate-300 bg-slate-100">
+          <div className="p-3.5 border-b md:border-b-0 md:border-r border-slate-300 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-black uppercase tracking-wide text-amber-800">
+                Cột 1 — Hồ sơ Guest khai báo
+              </div>
+              <div className="text-base font-black text-slate-900">
+                {guestSamf.full_name || 'Chưa khai báo'}
+              </div>
+            </div>
+            {typeof onInspectGuestDetail === 'function' && (
+              <button
+                type="button"
+                onClick={onInspectGuestDetail}
+                className="min-h-[40px] inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 px-2.5 py-1 text-sm font-extrabold text-indigo-900 hover:bg-indigo-100"
+              >
+                <Eye size={15} />
+                <span>Phiếu đầy đủ</span>
+              </button>
+            )}
+          </div>
+
+          <div className="p-3.5 bg-emerald-50/70">
+            <div className="text-xs font-black uppercase tracking-wide text-emerald-800">
+              Cột 2 — Thành viên thật trong DB
+            </div>
+            <div className="text-base font-black text-slate-900">
+              {confirmedDbMember
+                ? confirmedDbMember.full_name
+                : 'Chưa chọn thành viên trên sổ họ'}
+            </div>
+          </div>
+        </div>
+
+        <div className="divide-y divide-slate-200">
+          {guestRows.map((row) => (
+            <div
+              key={row.label}
+              className="grid grid-cols-1 md:grid-cols-2 text-base"
+            >
+              <div className="p-3 border-b md:border-b-0 md:border-r border-slate-200">
+                <div className="text-xs font-bold text-slate-500">{row.label}</div>
+                <div className="font-bold text-slate-900 break-words">
+                  {row.guestVal}
+                </div>
+              </div>
+              <div className="p-3 bg-emerald-50/30">
+                <div className="text-xs font-bold text-emerald-700">{row.label} (Sổ họ)</div>
+                <div className="font-bold text-slate-900 break-words">
+                  {row.dbVal}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Bộ 3 nút kết luận thẩm định của Admin (DELTA-09) */}
+      {!disabled && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+          <button
+            type="button"
+            disabled={!confirmedDbMember}
+            onClick={() => onConfirmAnchorMember?.(confirmedDbMember)}
+            className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3.5 py-2.5 text-base font-extrabold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+          >
+            <CheckCircle2 size={18} />
+            <span>1. Xác nhận điểm nối thật</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onRequestRevisionWithDraftNote?.()}
+            className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-amber-600 bg-white px-3.5 py-2.5 text-base font-extrabold text-amber-950 hover:bg-amber-100"
+          >
+            <AlertTriangle size={18} />
+            <span>2. Nghi ngờ — Yêu cầu giải trình</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onDowngradeToAnc0?.()}
+            className="min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl border-2 border-slate-500 bg-white px-3.5 py-2.5 text-base font-extrabold text-slate-900 hover:bg-slate-100"
+          >
+            <HelpCircle size={18} />
+            <span>3. Không rõ — Hạ về ANC-0</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

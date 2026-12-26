@@ -171,8 +171,8 @@ export default function AdminTenantDirectoryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
-      <div className="mx-auto w-full max-w-[480px]">
+    <div className="bg-gradient-to-b from-slate-50 to-white">
+      <div className="mx-auto w-full">
         <TenantHeader tenant={sessionTenant} subtitle="Quản trị dòng họ" />
 
         <div className="px-4 pt-5 sm:px-6">
@@ -453,7 +453,7 @@ export default function AdminTenantDirectoryPage() {
         </div>
 
         <div className="mt-8 px-4 pb-6 sm:px-6">
-          <AppFooterNav {...footerNav} onLogout={handleLogout} />
+          <AppFooterNav {...footerNav} onLogout={handleLogout} homeTo="/admin" homeLabel="Trung tâm quản trị" />
         </div>
       </div>
     </div>

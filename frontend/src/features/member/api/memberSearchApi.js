@@ -1,7 +1,7 @@
 /**
  * PATH       : frontend/src/features/members/api/memberSearchApi.js
- * DATETIME   : 2026-09-21T10:10:00+07:00
- * VERSION    : 1.0.0-MS
+ * DATETIME   : 2026-12-25T11:30:30+07:00
+ * VERSION    : 1.1.0-PASS-TENANT-ID
  * DESCRIPTION: GET /members với q + limit. Cache theo câu trong phiên.
  */
 
@@ -69,6 +69,7 @@ export function searchMembers(params = {}) {
     deleted: '0',
   };
   if (q.length >= 2) query.q = q;
+  if (params.tenant_id) query.tenant_id = params.tenant_id;
   if (params.is_clan === true || params.is_clan === false) {
     query.is_clan = params.is_clan ? 'true' : 'false';
   }

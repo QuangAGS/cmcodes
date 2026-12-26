@@ -36,10 +36,9 @@ export const PRE_NOP_Q0_QUESTION =
   'Bác biết đến hệ thống Gia phả số myclan.com.vn này từ đâu ạ?';
 
 export const PRE_NOP_Q0_CHANNEL_OPTIONS = Object.freeze([
-  { code: 'a', letter: 'a', label: 'Từ truyền thông (Báo chí, mạng xã hội...)' },
-  { code: 'b', letter: 'b', label: 'Từ bạn bè giới thiệu' },
-  { code: 'c', letter: 'c', label: 'Từ người trong họ' },
-  { code: 'd', letter: 'd', label: 'Từ nguồn khác' },
+  { code: 'a', letter: 'a', label: 'Từ truyền thông (Báo chí, mạng xã hội...) hoặc từ bạn bè' },
+  { code: 'c', letter: 'b', label: 'Từ người trong họ' },
+  { code: 'd', letter: 'c', label: 'Từ nguồn khác' },
 ]);
 
 export const PRE_NOP_Q1_QUESTION =
@@ -77,7 +76,6 @@ export const PRE_NOP_Q2_RELATION_OPTIONS = Object.freeze([
   { code: 'noi', letter: 'a', label: 'Dòng họ bên Nội (Họ của Cha / Ông nội)' },
   { code: 'ngoai', letter: 'b', label: 'Dòng họ bên Ngoại (Họ của Mẹ / Ông ngoại)' },
   { code: 'vo_chong', letter: 'c', label: 'Dòng họ bên Vợ / Chồng (Nhà chồng / Nhà vợ)' },
-  { code: 'dau_re', letter: 'd', label: 'Dòng họ của Con dâu / Con rể (Họ thông gia)' },
 ]);
 
 export const CLAN_RELATION_LABELS = Object.freeze({
@@ -119,12 +117,12 @@ export const PRE_NOP_QN_TERMS_SUMMARY = Object.freeze([
  */
 export const ANCHOR_LEVEL_OPTIONS = Object.freeze([
   {
-    code: 'ANC-3',
+    code: 'ANC-2',
     label: 'Nối dưới Cha hoặc Mẹ đã có trên cây gia phả',
     description: 'Đã biết Cha hoặc Mẹ có tên trong sổ họ.',
   },
   {
-    code: 'ANC-2',
+    code: 'ANC-3',
     label: 'Nối qua Vợ hoặc Chồng đã có trên cây gia phả',
     description: 'Dành cho Con dâu / Con rể nối vào họ nhà Chồng hoặc nhà Vợ.',
   },
@@ -135,7 +133,7 @@ export const ANCHOR_LEVEL_OPTIONS = Object.freeze([
   },
   {
     code: 'ANC-0',
-    label: 'Chưa tìm thấy người thân trên cây (Bắt buộc có Người giới thiệu)',
+    label: 'Chưa tìm thấy người thân trong sổ họ để nối vào cây gia phả',
     description: 'Ban Quản trị sẽ tạo cụm gia đình độc lập tối đa 5 đời để bác tự nối sau.',
   },
 ]);

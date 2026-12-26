@@ -639,9 +639,21 @@ const authService = {
         spExtendedKeys: Object.keys(hydratedSamfFromCase?.sp_extended || {}),
       });
 
+      const revSectionNotesObj =
+        caseMetadata?.revision_section_notes &&
+        typeof caseMetadata.revision_section_notes === 'object'
+          ? caseMetadata.revision_section_notes
+          : {};
+      const revSectionCodes = Object.keys(revSectionNotesObj).filter((k) =>
+        String(revSectionNotesObj[k] || '').trim()
+      );
+      const revCodesLabel = revSectionCodes.length > 0 ? revSectionCodes.join(', ') : '';
+
       const error = new Error(
         canEdit
-          ? 'Ban Quản trị có góp ý. Bác vui lòng xem và bổ sung hồ sơ.'
+          ? revCodesLabel
+            ? `Bác cần giải trình theo bút phê của Ban Quản trị tại các mục: ${revCodesLabel}.`
+            : 'Ban Quản trị có góp ý. Bác vui lòng xem và bổ sung hồ sơ.'
           : 'Hồ sơ của bác đang chờ Ban Quản trị phê duyệt. Vui lòng quay lại sau.'
       );
       error.status = 423;
@@ -1506,6 +1518,42 @@ const authService = {
             });
             if (candidateDraft && !isRegisterDraftExpired(candidateDraft)) {
               existingDraftCase = candidateDraft;
+            }
+          }
+
+          if (!existingDraftCase && (resolvedPhone || resolvedEmail)) {
+            const dupUser = await tx.users.findFirst({
+              where: {
+                deleted_at: null,
+                OR: [
+                  ...(resolvedPhone ? [{ phone: resolvedPhone }] : []),
+                  ...(resolvedEmail ? [{ email: resolvedEmail }] : []),
+                ],
+              },
+            });
+            if (dupUser) {
+              const dupDraft =
+                dupUser.status === 'CHO_DUYET'
+                  ? await tx.onboarding_cases.findFirst({
+                      where: {
+                        user_id: dupUser.id,
+                        deleted_at: null,
+                        process_kind: 'REGISTER',
+                        status: 'DRAFT',
+                      },
+                      orderBy: { created_at: 'desc' },
+                    })
+                  : null;
+              if (dupDraft) {
+                existingDraftCase = dupDraft;
+              } else {
+                const dupErr = new Error(
+                  'Số điện thoại hoặc Email này đã được đăng ký trong hệ thống. Bác vui lòng chuyển sang màn hình Đăng nhập hoặc dùng số/email khác.'
+                );
+                dupErr.status = 409;
+                dupErr.code = 'IDENTITY_ALREADY_EXISTS';
+                throw dupErr;
+              }
             }
           }
 
@@ -2488,6 +2536,121 @@ const authService = {
             typeof rawCaseMeta.registration_profile === 'object'
               ? rawCaseMeta.registration_profile
               : rawCaseMeta;
+          const spafApplicant =
+            profile.applicant && typeof profile.applicant === 'object'
+              ? profile.applicant
+              : {};
+          const spafLineage =
+            profile.lineage_and_family && typeof profile.lineage_and_family === 'object'
+              ? profile.lineage_and_family
+              : {};
+          const spafGov =
+            profile.governance_and_proofs && typeof profile.governance_and_proofs === 'object'
+              ? profile.governance_and_proofs
+              : {};
+          const spafClanSetup =
+            profile.clan_setup_info && typeof profile.clan_setup_info === 'object'
+              ? profile.clan_setup_info
+              : {};
+
+          // [NOP-V3.1-SMOKEBUG3] Đồng bộ dữ liệu SPAF v2.0-NOP (CTX-01..06) vào temp_snapshot
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
+          const baseSnap =
+            user.temp_snapshot && typeof user.temp_snapshot === 'object'
+              ? user.temp_snapshot
+              : {};
+          const hydratedSpafSnapshot = {
+            ...baseSnap,
+            full_name:
+              profile.full_name ||
+              spafApplicant.full_name ||
+              baseSnap.full_name ||
+              user.temp_full_name ||
+              '',
+            alias:
+              profile.alias ||
+              spafApplicant.alias_name ||
+              baseSnap.alias ||
+              '',
+            gender:
+              profile.gender ||
+              spafApplicant.gender ||
+              baseSnap.gender ||
+              'NAM',
+            birth_year:
+              profile.birth_year ??
+              spafApplicant.birth_date_info?.year ??
+              baseSnap.birth_year ??
+              null,
+            father_name:
+              profile.father_name ||
+              (spafLineage.father && !spafLineage.father.is_unknown
+                ? spafLineage.father.full_name
+                : '') ||
+              baseSnap.father_name ||
+              '',
+            mother_name:
+              profile.mother_name ||
+              (spafLineage.mother && !spafLineage.mother.is_unknown
+                ? spafLineage.mother.full_name
+                : '') ||
+              baseSnap.mother_name ||
+              '',
+            grandfather_name:
+              profile.grandfather_name ||
+              (spafLineage.grandfather && !spafLineage.grandfather.is_unknown
+                ? spafLineage.grandfather.full_name
+                : '') ||
+              baseSnap.grandfather_name ||
+              '',
+            grandmother_name:
+              profile.grandmother_name ||
+              (spafLineage.grandmother && !spafLineage.grandmother.is_unknown
+                ? spafLineage.grandmother.full_name
+                : '') ||
+              baseSnap.grandmother_name ||
+              '',
+            referrer_name:
+              profile.referrer_name ||
+              spafGov.referrer?.full_name ||
+              baseSnap.referrer_name ||
+              '',
+            referrer_phone:
+              profile.referrer_phone ||
+              spafGov.referrer?.phone ||
+              baseSnap.referrer_phone ||
+              '',
+            claimed_member_id:
+              profile.claimed_member_id ||
+              profile.application_context?.target_member_id ||
+              baseSnap.claimed_member_id ||
+              null,
+            earliest_ancestor_name:
+              profile.earliest_ancestor_name ||
+              spafClanSetup.founderAncestorName ||
+              baseSnap.earliest_ancestor_name ||
+              '',
+            clan_origin_place:
+              profile.clan_origin_place ||
+              spafClanSetup.ancestralHallPlace ||
+              baseSnap.clan_origin_place ||
+              '',
+            context_code:
+              profile.context_code ||
+              profile.application_context?.ctx_code ||
+              baseSnap.context_code ||
+              null,
+            anchor_type:
+              profile.anchor_type ||
+              spafLineage.anchor_spec?.anchor_level ||
+              baseSnap.anchor_type ||
+              null,
+          };
+          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
+          user.temp_snapshot = hydratedSpafSnapshot;
+          if (hydratedSpafSnapshot.full_name && !user.temp_full_name) {
+            user.temp_full_name = hydratedSpafSnapshot.full_name;
+          }
 
           // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
           const activeLink = user.tenant_id
@@ -4253,6 +4416,7 @@ const authService = {
       userId,
       caseId: explicitCaseId,
       adminNote,
+      sectionNotes,
       actorId,
       role,
       actorTenantId,
@@ -4266,7 +4430,25 @@ const authService = {
       error.status = 400;
       throw error;
     }
-    if (!adminNote || adminNote.trim() === '') {
+
+    const cleanSectionNotes = {};
+    if (sectionNotes && typeof sectionNotes === 'object') {
+      for (const [k, v] of Object.entries(sectionNotes)) {
+        const t = String(v || '').trim();
+        if (t) cleanSectionNotes[k] = t;
+      }
+    }
+    const sectionSummaryLines = Object.entries(cleanSectionNotes).map(
+      ([k, v]) => `[${k}]: ${v}`
+    );
+    const mergedAdminNote = [
+      String(adminNote || '').trim(),
+      ...sectionSummaryLines,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+
+    if (!mergedAdminNote) {
       const error = new Error('Ghi chú yêu cầu bổ sung không được để trống.');
       error.status = 400;
       throw error;
@@ -4397,6 +4579,47 @@ const authService = {
           );
           error.status = 400;
           throw error;
+        }
+
+        if (Object.keys(cleanSectionNotes).length > 0) {
+          const prevMeta =
+            openCase.metadata && typeof openCase.metadata === 'object'
+              ? openCase.metadata
+              : {};
+          await tx.onboarding_cases.update({
+            where: { id: openCase.id },
+            data: {
+              metadata: {
+                ...prevMeta,
+                revision_section_notes: cleanSectionNotes,
+                // NOP-AMEND-003 v3.1.6: SLA 72h & reset giải trình cho vòng mới độc lập
+                guest_section_replies: {},
+                guest_overall_reply: null,
+                revision_deadline_at: new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString(),
+                revision_history: (() => {
+                  const nowIso = new Date().toISOString();
+                  const prevHist = Array.isArray(prevMeta?.revision_history)
+                    ? prevMeta.revision_history
+                    : [];
+                  const nextRound = prevHist.length + 1;
+                  return [
+                    ...prevHist,
+                    {
+                      round: nextRound,
+                      created_at: nowIso,
+                      admin_reviewed_at: nowIso,
+                      admin_overall_note: String(adminNote || '').trim() || null,
+                      admin_section_notes: cleanSectionNotes || {},
+                      guest_submitted_at: null,
+                      guest_overall_reply: null,
+                      guest_section_replies: {},
+                    },
+                  ];
+                })(),
+                revision_overall_note: String(adminNote || '').trim() || null,
+              },
+            },
+          });
         }
 
         await onboardingService.updateCaseStatus({
@@ -4692,6 +4915,31 @@ const authService = {
           existingRapSeed: currentMeta.rap_seed || null,
         });
 
+        const nowIso = new Date().toISOString();
+        const incomingReplies =
+          payload.guest_section_replies && typeof payload.guest_section_replies === 'object'
+            ? payload.guest_section_replies
+            : {};
+        const cleanGuestReplies = {};
+        for (const [k, v] of Object.entries(incomingReplies)) {
+          const text = String(v || '').trim();
+          if (text) cleanGuestReplies[k] = text;
+        }
+        const cleanGuestOverall = String(payload.guest_overall_reply || '').trim() || null;
+
+        const prevHist = Array.isArray(currentMeta.revision_history)
+          ? [...currentMeta.revision_history]
+          : [];
+        if (prevHist.length > 0) {
+          const lastIdx = prevHist.length - 1;
+          prevHist[lastIdx] = {
+            ...prevHist[lastIdx],
+            guest_submitted_at: nowIso,
+            guest_overall_reply: cleanGuestOverall,
+            guest_section_replies: cleanGuestReplies,
+          };
+        }
+
         const updatedOpenCase = await tx.onboarding_cases.update({
           where: { id: caseId },
           data: {
@@ -4699,7 +4947,10 @@ const authService = {
               ...currentMeta,
               registration_profile: cleanProfile,
               rap_seed: updatedRapSeed,
-              revised_at: new Date().toISOString(),
+              guest_section_replies: cleanGuestReplies,
+              guest_overall_reply: cleanGuestOverall,
+              revision_history: prevHist,
+              revised_at: nowIso,
             },
             changed_by: user.id,
           },

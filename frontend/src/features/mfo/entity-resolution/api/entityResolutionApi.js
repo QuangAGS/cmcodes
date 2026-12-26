@@ -20,3 +20,6 @@ export const executeMerge = (payload) =>
 
 export const getWizardSummary = (params) =>
   apiClient.get('/entity-resolution/wizard-summary', { params }).then((r) => r.data);
+
+export const unmergeEntities = (payload) =>
+  apiClient.post('/entity-resolution/unmerge', payload).then((r) => r.data);

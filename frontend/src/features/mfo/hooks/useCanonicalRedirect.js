@@ -1,3 +1,4 @@
+import { enqueueMfoAlarm } from '../lib/mfoAlarmStore.js';
 /**
  * PATH       : features/mfo/hooks/useCanonicalRedirect.js
  * DATETIME   : 2026-11-26T08:20:00+07:00
@@ -39,7 +40,7 @@ export function useCanonicalRedirect(data, options = {}) {
       ? 'Hồ sơ này đã được gộp. Đang chuyển đến hồ sơ chuẩn...'
       : 'Hồ sơ này đã được gộp vào hồ sơ chuẩn.';
 
-    toast.info(message);
+    enqueueMfoAlarm(message, { kind: 'info', type: 'INFO' });
 
     if (autoNavigate) {
       navigate(`/members/${redirect.to}/profile`);

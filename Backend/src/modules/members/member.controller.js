@@ -1,7 +1,9 @@
 /**
- * DATETIME: 2026-11-11T12:35:00+07:00
+ * DATETIME: 2026-12-25T11:15:57+07:00
  * PATH: src/modules/members/member.controller.js
- * VERSION: 1.7.0-MULTIHOME-ROLE-ACTOR-V12
+ * VERSION: 1.8.0-SYSADMIN-TENANT-OVERRIDE
+ * CHANGELOGS:
+ * - 2026-12-25T11:15:57+07:00 (1.8.0-SYSADMIN-TENANT-OVERRIDE): Cho phép SYSTEM_ADMIN truyền req.query.tenant_id trong GET /api/members (các vai khác vẫn ép dùng tenant trong JWT).
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 2/7 Member Controller:
  *   + create: Truyền created_by_member_id từ req.user.activeMemberId (thay vì member_id không tồn tại trên JWT).
@@ -35,7 +37,12 @@ const memberController = {
 
   getAll: async (req, res) => {
     try {
-      const tenantId = req.user?.activeTenantId || req.user?.tenantId || req.user?.tenant_id;
+      const isSystemAdmin = String(req.user?.role || '').toUpperCase() === 'SYSTEM_ADMIN';
+      const queryTenantId = String(req.query?.tenant_id || '').trim();
+      const tenantId =
+        isSystemAdmin && queryTenantId
+          ? queryTenantId
+          : req.user?.activeTenantId || req.user?.tenantId || req.user?.tenant_id;
 
       const filters = {
         status: req.query?.status,
@@ -45,6 +52,7 @@ const memberController = {
         gender: req.query?.gender,
         is_alive: req.query?.is_alive,
         limit: req.query?.limit,
+        bypassTenantExtension: isSystemAdmin && Boolean(queryTenantId),
       };
 
       const result = await memberService.getAllMembers(tenantId, filters);
@@ -231,6 +239,31 @@ const memberController = {
       res.json({ status: 'success', message: 'Tính năng thống kê đang được phát triển.' });
     } catch (error) {
       res.status(500).json({ status: 'error', message: error.message });
+    }
+  },
+
+  /**
+   * POST /api/members/:memberId/unlink-user
+   * Gỡ liên kết tài khoản người dùng (EEU) khỏi hồ sơ thành viên.
+   */
+  unlinkUser: async (req, res, next) => {
+    try {
+      const tenantId = req.user?.tenant_id || req.user?.activeTenantId;
+      const memberId = req.params.memberId || req.params.id;
+      const adminUserId = req.user?.id || req.user?.userId;
+      const { reason } = req.body || {};
+
+      const data = await memberService.unlinkUserFromMember({
+        memberId,
+        tenantId,
+        adminUserId,
+        reason,
+        correlationId: req.headers['x-correlation-id'] || null,
+      });
+
+      return res.status(200).json({ status: 'success', data });
+    } catch (err) {
+      return next(err);
     }
   },
 };

@@ -1,8 +1,8 @@
 /**
  * =============================================================================
  * PATH        : frontend/src/features/membership/components/HeaderClanSwitcher.jsx
- * DATETIME    : 2026-11-23T17:35:00+07:00
- * VERSION     : 2.0.0-ISO29148-UAT-IMP9
+ * DATETIME    : 2026-12-25T19:19:31+07:00
+ * VERSION     : 1.5.0-FULL-TENANT-NAME-HEADER
  * DESCRIPTION : Bộ chuyển không gian dòng họ & vai trò làm việc trên Header:
  *               - [UAT-IMP9]:
  *                 1. Thanh Header tối giản: hiển thị "Đang vào: <tenants.name>"
@@ -19,6 +19,8 @@
  *                    màn hình tương ứng.
  * =============================================================================
  * CHANGELOGS:
+ * - 2026-12-25T19:19:31+07:00 (1.5.0-FULL-TENANT-NAME-HEADER): Bỏ truncate và max-w cố định ở dòng 'Đang vào: <tenants.name>' để hiển thị đầy đủ tên dòng họ trên mobile.
+ * - 2026-12-25T14:54:46+07:00 (1.4.0-ELDER-FIRST-FULL-LABEL): Xếp dọc 2 nút Thành viên / Quản trị (w-full) và bỏ truncate để hiển thị đầy đủ nhãn trên mobile.
  * - 2026-11-11T12:05:00+07:00 (v1.3.1): Khác họ gọi switchContext(id, path); cùng họ navigate.
  * - 2026-11-12T21:50:00+07:00 (v1.4.0): Thêm + Gia nhập dòng họ khác & + Lập dòng họ mới.
  * - 2026-11-20T06:55:00+07:00 (v1.5.0): Đồng bộ is_default / isDefault [FUNC-05, TC-FE-05].
@@ -262,7 +264,7 @@ export const HeaderClanSwitcher = () => {
       {/* PHẦN TRÊN HEADER: "Đang vào: <tenants.name>" + Nút "Thay đổi" */}
       <div className="flex items-center justify-end gap-2.5 min-w-0">
         <div className="min-w-0 text-right leading-tight">
-          <p className="truncate text-xs sm:text-sm font-normal text-slate-600 max-w-[155px] sm:max-w-[260px] md:max-w-[340px]">
+          <p className="whitespace-normal break-words text-xs sm:text-sm font-normal text-slate-600 leading-snug">
             <span>Đang vào: </span>
             <strong className="font-black text-slate-900">
               {currentClan?.clanName || 'Dòng họ'}
@@ -435,12 +437,12 @@ export const HeaderClanSwitcher = () => {
                       {/* Thân thẻ con: Các nút chọn tư cách làm việc */}
                       {isCardExpanded && (
                         <div className="border-t border-slate-200/80 p-3.5 pt-3 space-y-2">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="flex flex-col gap-2.5 w-full">
                             <button
                               type="button"
                               disabled={isSwitchingContext}
                               onClick={() => enterClanAs(clan, memberEntryPath)}
-                              className={`min-h-[48px] h-12 px-3.5 rounded-xl text-base font-bold inline-flex items-center justify-center gap-2 transition ${
+                              className={`min-h-[48px] w-full px-4 py-2.5 rounded-xl text-base font-bold inline-flex items-center justify-center gap-2 transition ${
                                 isActiveAsMember
                                   ? 'bg-indigo-600 text-white shadow-sm'
                                   : 'border border-slate-300 bg-white text-slate-900 hover:border-indigo-400 hover:bg-indigo-50'
@@ -451,7 +453,7 @@ export const HeaderClanSwitcher = () => {
                               ) : (
                                 <User size={18} className="shrink-0 text-slate-600" />
                               )}
-                              <span className="truncate">
+                              <span className="whitespace-normal text-center leading-snug">
                                 {linkStatus === 'CHO_DUYET' || linkStatus === 'TU_CHOI'
                                   ? 'Xem hồ sơ'
                                   : isActiveAsMember
@@ -465,7 +467,7 @@ export const HeaderClanSwitcher = () => {
                                 type="button"
                                 disabled={isSwitchingContext}
                                 onClick={() => enterClanAs(clan, '/admin')}
-                                className={`min-h-[48px] h-12 px-3.5 rounded-xl text-base font-bold inline-flex items-center justify-center gap-2 transition ${
+                                className={`min-h-[48px] w-full px-4 py-2.5 rounded-xl text-base font-bold inline-flex items-center justify-center gap-2 transition ${
                                   isActiveAsAdmin
                                     ? 'bg-indigo-600 text-white shadow-sm'
                                     : 'border border-indigo-200 bg-indigo-50 text-indigo-900 hover:bg-indigo-100'
@@ -476,7 +478,7 @@ export const HeaderClanSwitcher = () => {
                                 ) : (
                                   <ShieldCheck size={18} className="shrink-0 text-indigo-700" />
                                 )}
-                                <span className="truncate">
+                                <span className="whitespace-normal text-center leading-snug">
                                   {isActiveAsAdmin
                                     ? 'Đang ở Quản trị'
                                     : 'Vào Quản trị'}

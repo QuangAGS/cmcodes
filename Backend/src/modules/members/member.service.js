@@ -1,7 +1,9 @@
 /**
  * PATH: src/modules/members/member.service.js
- * DATETIME: 2026-11-11T15:00:00+07:00
- * VERSION: 1.12.0-MULTIHOME-STRICT-NESTED-RESOLVED
+ * DATETIME: 2026-12-25T11:15:57+07:00
+ * VERSION: 1.13.0-SYSADMIN-TENANT-OVERRIDE
+ * CHANGELOGS:
+ * - 2026-12-25T11:15:57+07:00 (1.13.0-SYSADMIN-TENANT-OVERRIDE): Hỗ trợ filters.bypassTenantExtension dùng basePrisma trong getAllMembers khi SYSTEM_ADMIN tra cứu theo tenant_id đích.
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 3/7 Member Service:
  *   + getMemberTreeData: Fail-closed nếu thiếu tenantId (tự nạp từ ALS store).
@@ -13,7 +15,7 @@
  * - Tích hợp Dual-write FTDI Bước 3: Đồng bộ quan hệ phụ mẫu vào bảng parentages.
  */
 
-const { prisma, tenantContext } = require('../../lib/prisma.js');
+const { prisma, basePrisma, tenantContext } = require('../../lib/prisma.js');
 const auditService = require('../../services/audit.service');
 const dataIntegrityService = require('../../services/dataIntegrity.service');
 const { syncMemberParentages, flushParentageAudit } = require('../genealogy/parentage.mapper.js');
@@ -283,7 +285,8 @@ const memberService = {
     if (!Number.isInteger(take) || take < 1) take = 20;
     if (take > 50) take = 50;
 
-    return prisma.members.findMany({
+    const db = filters.bypassTenantExtension && basePrisma ? basePrisma : prisma;
+    return db.members.findMany({
       where,
       orderBy: [{ full_name: 'asc' }],
       take,
@@ -376,6 +379,106 @@ const memberService = {
     }
 
     return memberService.getMemberById(existing.id, tenantId || existing.tenant_id);
+  },
+
+  /**
+   * Gỡ liên kết tài khoản người dùng (EEU) khỏi hồ sơ thành viên.
+   * - Yêu cầu reason >= 15 ký tự.
+   * - Chặn gỡ nếu là CLAN_ADMIN duy nhất của tenant (400 CANNOT_UNLINK_SOLE_ADMIN).
+   * - Bọc toàn bộ trong 1 DB Transaction.
+   */
+  unlinkUserFromMember: async ({ memberId, tenantId, adminUserId, reason, correlationId = null }) => {
+    const cleanReason = String(reason || '').trim();
+    if (cleanReason.length < 15) {
+      const err = new Error('Lý do gỡ liên kết tài khoản bắt buộc phải có ít nhất 15 ký tự.');
+      err.statusCode = 400;
+      err.code = 'REASON_TOO_SHORT';
+      throw err;
+    }
+
+    return await prisma.$transaction(async (tx) => {
+      const member = await tx.members.findFirst({
+        where: { id: memberId, tenant_id: tenantId, deleted_at: null },
+        select: { id: true, full_name: true, tenant_id: true },
+      });
+      if (!member) {
+        const err = new Error('Không tìm thấy thành viên.');
+        err.statusCode = 404;
+        err.code = 'MEMBER_NOT_FOUND';
+        throw err;
+      }
+
+      const activeLink = await tx.user_member_links.findFirst({
+        where: {
+          member_id: memberId,
+          tenant_id: tenantId,
+          status: 'DA_DUYET',
+          deleted_at: null,
+        },
+      });
+      if (!activeLink) {
+        const err = new Error('Thành viên này hiện chưa gắn tài khoản người dùng nào.');
+        err.statusCode = 400;
+        err.code = 'NO_USER_LINKED';
+        throw err;
+      }
+
+      // Chặn gỡ CLAN_ADMIN duy nhất của tenant
+      const linkRole = String(activeLink.role || '').toUpperCase();
+      if (linkRole === 'CLAN_ADMIN') {
+        const otherAdminCount = await tx.user_member_links.count({
+          where: {
+            tenant_id: tenantId,
+            role: 'CLAN_ADMIN',
+            status: 'DA_DUYET',
+            deleted_at: null,
+            NOT: { id: activeLink.id },
+          },
+        });
+        if (otherAdminCount === 0) {
+          const err = new Error('Không thể gỡ liên kết của Quản trị viên dòng họ (CLAN_ADMIN) duy nhất.');
+          err.statusCode = 400;
+          err.code = 'CANNOT_UNLINK_SOLE_ADMIN';
+          throw err;
+        }
+      }
+
+      const now = new Date();
+      const updatedLink = await tx.user_member_links.update({
+        where: { id: activeLink.id },
+        data: {
+          status: 'HUY',
+          deleted_at: now,
+          changed_by: adminUserId || null,
+        },
+      });
+
+      if (activeLink.is_default) {
+        await tx.users.updateMany({
+          where: { id: activeLink.user_id, member_id: memberId },
+          data: { member_id: null },
+        });
+      }
+
+      await auditService.logAction(
+        'UNLINK_USER',
+        'user_member_links',
+        activeLink.id,
+        activeLink,
+        updatedLink,
+        adminUserId || null,
+        cleanReason,
+        tenantId,
+        correlationId
+      );
+
+      return {
+        memberId,
+        unlinkedUserId: activeLink.user_id,
+        unlinkedAt: now.toISOString(),
+        notice: 'Tài khoản của bạn đã được gỡ khỏi hồ sơ thành viên. Vui lòng liên hệ Ban Quản trị.',
+      };
+    });
   },
 
   getMemberNames: async (tenantId, ids) => {

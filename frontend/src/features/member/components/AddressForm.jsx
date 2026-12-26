@@ -1,3 +1,4 @@
+import { confirmMfoAlarm } from '../../mfo/lib/mfoAlarmStore.js';
 /**
  * ============================================================================
  * PATH       : src/features/member/components/AddressForm.jsx
@@ -64,6 +65,30 @@ function Field({ label, hint, children }) {
   );
 }
 
+
+/** Tự động bóc tách lat, lng từ các dạng Link Google Maps phổ biến */
+function parseLatLngFromUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return null;
+  const patterns = [
+    /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /[?&]q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /[?&]ll=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (m) {
+      const lat = Number(m[1]);
+      const lng = Number(m[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        return { lat: String(Number(lat.toFixed(6))), lng: String(Number(lng.toFixed(6))) };
+      }
+    }
+  }
+  return null;
+}
+
 export default function AddressForm({
   value,
   onChange,
@@ -87,6 +112,71 @@ export default function AddressForm({
   const [openList, setOpenList] = useState(false);
   const [pickedId, setPickedId] = useState('');
   const [searchKind, setSearchKind] = useState(usageKind || '');
+  const [geoLoading, setGeoLoading] = useState(false);
+
+  // Tự động xác định lat/lng & Link bản đồ khi EU chọn/nhập địa chỉ (Elder-First)
+  useEffect(() => {
+    if (!showGeoFields) return undefined;
+    const parts = [
+      String(addr.line1 || '').trim(),
+      String(addr.line2 || '').trim(),
+      String(addr.sub_locality || '').trim(),
+      String(addr.locality || '').trim(),
+      String(addr.admin_area || '').trim(),
+      addr.country_code === 'VN' || !addr.country_code ? 'Vietnam' : String(addr.country_code),
+    ].filter(Boolean);
+
+    // Ít nhất cần Tỉnh/Thành phố (hoặc hơn) mới tự động tra bản đồ
+    if (!String(addr.admin_area || '').trim() || parts.length < 2) {
+      return undefined;
+    }
+
+    const queryText = parts.join(', ');
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setGeoLoading(true);
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+          queryText
+        )}`;
+        const res = await fetch(url, {
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) return;
+        const rows = await res.json();
+        const first = Array.isArray(rows) ? rows[0] : null;
+        if (!cancelled && first?.lat && first?.lon) {
+          const lat = String(Number(Number(first.lat).toFixed(6)));
+          const lng = String(Number(Number(first.lon).toFixed(6)));
+          const autoUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+            `${lat},${lng}`
+          )}`;
+          patch({
+            latitude: lat,
+            longitude: lng,
+            location_url: autoUrl,
+          });
+        }
+      } catch {
+        // Không làm gián đoạn thao tác nhập địa chỉ nếu mạng chậm
+      } finally {
+        if (!cancelled) setGeoLoading(false);
+      }
+    }, 900);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    showGeoFields,
+    addr.country_code,
+    addr.admin_area,
+    addr.locality,
+    addr.sub_locality,
+    addr.line1,
+    addr.line2,
+  ]);
 
   useEffect(() => {
     setSearchKind(usageKind || '');
@@ -311,12 +401,12 @@ export default function AddressForm({
                         type="checkbox"
                         className="mt-1 h-4 w-4"
                         checked={pickedId === row.id}
-                        onChange={() => {
+                        onChange={async () => {
                           if (pickedId === row.id) {
                             setPickedId('');
                             return;
                           }
-                          if (!window.confirm('Bạn chắc chắn dùng địa chỉ này?'))
+                          if (!await confirmMfoAlarm('Bạn chắc chắn dùng địa chỉ này?'))
                             return;
                           setPickedId(row.id);
                           pickExisting(row);
@@ -367,71 +457,130 @@ export default function AddressForm({
       </Field>
 
       {showGeoFields && (
-        <>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Vĩ độ (lat)" hint="-90 … 90">
-              <input
-                className={inputCls}
-                inputMode="decimal"
-                value={addr.latitude || ''}
-                onChange={(e) => patch({ latitude: e.target.value })}
-                placeholder="18.444"
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+          {geoLoading ? (
+            <p className="text-xs font-semibold text-indigo-700">
+              Đang tự động xác định vị trí trên bản đồ từ địa chỉ đã chọn…
+            </p>
+          ) : null}
+
+          <Field
+            label="Link bản đồ (dán link Google Maps)"
+            hint="Dán link từ Zalo / Google Maps, hệ thống sẽ tự lấy vị trí và hiện bản đồ xem trước."
+          >
+            <input
+              className={`${inputCls} bg-white`}
+              value={addr.location_url || ''}
+              onChange={(e) => {
+                const nextUrl = e.target.value;
+                const parsed = parseLatLngFromUrl(nextUrl);
+                if (parsed) {
+                  patch({
+                    location_url: nextUrl,
+                    latitude: parsed.lat,
+                    longitude: parsed.lng,
+                  });
+                } else {
+                  patch({ location_url: nextUrl });
+                }
+              }}
+              placeholder="https://maps.google.com/..."
+            />
+          </Field>
+
+          {Number.isFinite(Number(addr.latitude)) &&
+          Number.isFinite(Number(addr.longitude)) &&
+          String(addr.latitude || '').trim() !== '' &&
+          String(addr.longitude || '').trim() !== '' ? (
+            <div className="overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-sm">
+              <iframe
+                title="Xem trước bản đồ"
+                src={`https://maps.google.com/maps?q=${encodeURIComponent(
+                  `${addr.latitude},${addr.longitude}`
+                )}&z=15&output=embed`}
+                className="h-[220px] w-full border-0"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
               />
-            </Field>
-            <Field label="Kinh độ (lng)" hint="-180 … 180">
-              <input
-                className={inputCls}
-                inputMode="decimal"
-                value={addr.longitude || ''}
-                onChange={(e) => patch({ longitude: e.target.value })}
-                placeholder="105.374"
-              />
-            </Field>
-          </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-3.5 py-2.5 text-sm">
+                <span className="font-semibold text-slate-600">
+                  Vị trí: {addr.latitude}, {addr.longitude}
+                </span>
+                <a
+                  href={
+                    mapHref(addr) ||
+                    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      `${addr.latitude},${addr.longitude}`
+                    )}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-extrabold text-indigo-700 hover:underline"
+                >
+                  Mở chỉ đường →
+                </a>
+              </div>
+            </div>
+          ) : mapHref(addr) ? (
+            <a
+              className="inline-block text-sm font-black text-indigo-700 underline"
+              href={mapHref(addr)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Mở bản đồ
+            </a>
+          ) : (
+            <span className="block text-xs text-slate-500">
+              Chưa có link hoặc tọa độ.
+            </span>
+          )}
+
+          <details className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+            <summary className="cursor-pointer select-none text-sm font-bold text-slate-600">
+              Xem / sửa tọa độ số (nâng cao)
+            </summary>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Field label="Vĩ độ (lat)" hint="-90 … 90">
+                <input
+                  className={inputCls}
+                  inputMode="decimal"
+                  value={addr.latitude || ''}
+                  onChange={(e) => patch({ latitude: e.target.value })}
+                  placeholder="18.444"
+                />
+              </Field>
+              <Field label="Kinh độ (lng)" hint="-180 … 180">
+                <input
+                  className={inputCls}
+                  inputMode="decimal"
+                  value={addr.longitude || ''}
+                  onChange={(e) => patch({ longitude: e.target.value })}
+                  placeholder="105.374"
+                />
+              </Field>
+            </div>
+          </details>
+
           <button
             type="button"
-            className="rounded-2xl border border-indigo-200 bg-white py-3 text-sm font-black text-indigo-700"
+            className="min-h-[48px] w-full rounded-2xl border-2 border-indigo-200 bg-white px-4 py-3 text-base font-black text-indigo-700 shadow-sm hover:bg-indigo-50 transition cursor-pointer"
             onClick={() => {
               if (!navigator.geolocation) return;
               navigator.geolocation.getCurrentPosition(
                 (pos) =>
                   patch({
-                    latitude: String(pos.coords.latitude),
-                    longitude: String(pos.coords.longitude),
+                    latitude: String(Number(pos.coords.latitude.toFixed(6))),
+                    longitude: String(Number(pos.coords.longitude.toFixed(6))),
                   }),
                 () => {},
                 { enableHighAccuracy: true, timeout: 12000 }
               );
             }}
           >
-            Lấy vị trí máy
+            Lấy vị trí hiện tại
           </button>
-          <Field
-            label="Link bản đồ"
-            hint="Dán URL hoặc dùng tọa độ. Bấm để mở bản đồ."
-          >
-            <input
-              className={inputCls}
-              value={addr.location_url || ''}
-              onChange={(e) => patch({ location_url: e.target.value })}
-              placeholder="https://maps.google.com/..."
-            />
-            {mapHref(addr) ? (
-              <a
-                className="mt-2 inline-block text-sm font-black text-indigo-700 underline"
-                href={mapHref(addr)}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Mở bản đồ
-              </a>
-            ) : (
-              <span className="mt-2 block text-xs text-slate-500">
-                Chưa có link hoặc tọa độ.
-              </span>
-            )}
-          </Field>
-        </>
+        </div>
       )}
 
       <Field

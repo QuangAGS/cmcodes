@@ -9,6 +9,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { resolveFooterNav } from '../lib/resolveFooterNav.js';
@@ -28,6 +30,7 @@ function asPerson(n) {
 export default function OpGflPickPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const [params] = useSearchParams();
   const returnTo = params.get('returnTo') || '/op/mfo/plans/new';
   const seedId = params.get('seed') || '';
@@ -104,8 +107,8 @@ export default function OpGflPickPage() {
     '/op/members/search?preset=origin&returnTo=' + encodeURIComponent(returnTo);
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader tenant={tenant} subtitle="Chọn đời gốc trên cây họ" />
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader tenant={tenant} subtitle="Chọn đời gốc trên cây họ" />}
       <main className="flex flex-1 flex-col gap-4 px-4 py-4 pb-28">
         <p className="text-base font-medium text-slate-700">
           Cây mở từ hồ sơ đang đăng nhập chỉ để định hướng. Chạm đúng người làm gốc — không tự lấy bạn làm gốc.
@@ -179,7 +182,11 @@ export default function OpGflPickPage() {
           Quay lại việc đang làm
         </button>
       </main>
-      <AppFooterNav {...footerNav} />
+      {!inOpShell && (
+
+        <AppFooterNav {...footerNav} />
+
+      )}
     </div>
   );
 }

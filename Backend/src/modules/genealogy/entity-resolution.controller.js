@@ -17,6 +17,7 @@
 const {
   previewDuplicateEntityResolution,
   resolveDuplicateEntity,
+  unmergeDuplicateEntity,
 } = require('./entity-resolution.service.js');
 
 function isAdminAuthorized(req, tenantId) {
@@ -236,7 +237,23 @@ async function wizardSummaryHandler(req, res) {
   }
 }
 
+async function unmergeHandler(req, res, next) {
+  try {
+    const result = await unmergeDuplicateEntity({
+      tenantId: req.user?.tenant_id,
+      mergeLogId: req.body?.mergeLogId,
+      reason: req.body?.reason,
+      actorId: req.user?.id,
+    });
+    return res.status(200).json({ status: "success", data: result });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
+  unmergeHandler,
+
   isAdminAuthorized,
   previewMergeHandler,
   executeMergeHandler,

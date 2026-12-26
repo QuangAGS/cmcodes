@@ -36,6 +36,8 @@ function mapSamfMemberToSpf12(m = {}, isUnknown = false) {
     full_name: String(m.full_name || '').trim(),
     alias_name: String(m.alias || m.alias_name || '').trim() || null,
     gender: m.gender || 'NAM',
+    is_clan: m.is_clan !== undefined ? m.is_clan : null,
+    child_type: m.child_type || null,
     is_alive: m.is_alive !== false,
     birth_date_info: {
       day: m.birth_day ? Number(m.birth_day) : null,
@@ -90,6 +92,28 @@ export function useNopDraft() {
         ? 'ANC-1'
         : state.lineageAnchor.anchorLevel || 'ANC-0';
 
+    const getRoleSpf = (roleKey) => {
+      const entry = state.relativesByRole[roleKey];
+      if (!entry) return null;
+      return mapSamfMemberToSpf12(entry.member, entry.is_unknown);
+    };
+
+    const declaredAnchorRole = ['ANC-2', 'ANC-3', 'ANC-4'].includes(
+      effectiveAnchorLevel
+    )
+      ? effectiveAnchorLevel === 'ANC-3'
+        ? 'VO_CHONG'
+        : state.lineageAnchor.declaredAnchorRole || ''
+      : '';
+
+    const declaredAnchorSpf = declaredAnchorRole
+      ? getRoleSpf(declaredAnchorRole)
+      : null;
+
+    const resolvedAnchorMemberId = isSelfClaim
+      ? state.claimTarget.member?.id || null
+      : null;
+
     const relatives = NEUTRAL_RELATIVE_ITEMS.map((item) => {
       const entry = state.relativesByRole[item.role];
       return {
@@ -98,12 +122,6 @@ export function useNopDraft() {
         ...(entry?.member || {}),
       };
     });
-
-    const getRoleSpf = (roleKey) => {
-      const entry = state.relativesByRole[roleKey];
-      if (!entry) return null;
-      return mapSamfMemberToSpf12(entry.member, entry.is_unknown);
-    };
 
     const spouseEntry = getRoleSpf('VO_CHONG');
     const triageMetadata = {
@@ -125,9 +143,12 @@ export function useNopDraft() {
       context_code: derivedTriage.contextCode,
       anchor_type: effectiveAnchorLevel,
       target_tenant_id: state.triage.targetTenantId || null,
+      target_branch_id: state.triage.targetBranchId || null,
+      branch_name: state.triage.targetBranchName || state.spfMember?.branch_name || null,
       claimed_member_id: isSelfClaim
         ? state.claimTarget.member?.id || null
         : null,
+      target_anchor_member_id: resolvedAnchorMemberId,
       clan_setup_info: isClanSetup ? state.triage.clanSetupInfo : null,
       application_context: {
         ctx_code: derivedTriage.contextCode,
@@ -149,9 +170,16 @@ export function useNopDraft() {
         anchor_spec: {
           anchor_level: effectiveAnchorLevel,
           anchor_type: effectiveAnchorLevel,
-          anchor_member_id: isSelfClaim
-            ? state.claimTarget.member?.id || null
-            : null,
+          anchor_member_id: resolvedAnchorMemberId,
+          declared_anchor_role: declaredAnchorRole || null,
+          declared_anchor_member: declaredAnchorSpf,
+          anchor_resolution_status: ['ANC-2', 'ANC-3', 'ANC-4'].includes(
+            effectiveAnchorLevel
+          )
+            ? 'PENDING_ADMIN_VERIFY'
+            : effectiveAnchorLevel === 'ANC-0'
+              ? 'UNANCHORED_5L'
+              : 'SELF_OR_ROOT',
         },
       },
       governance_and_proofs: {
@@ -205,7 +233,20 @@ export function useNopDraft() {
     async ({ forceOverwrite = false } = {}) => {
       const profileDraft = buildSpafDraftPayload();
 
-      if (!state.draftToken) {
+      const canPersistToServer = Boolean(state.isAuthenticatedEeu || state.draftToken);
+      if (!canPersistToServer) {
+        return {
+          ok: false,
+          blockedUnverified: true,
+          error: {
+            title: 'Chưa mở khóa lưu bản nháp lên máy chủ',
+            message:
+              'Chức năng lưu bản nháp lên máy chủ sẽ mở sau khi Bác hoàn tất bước xác nhận bảo mật ở màn hình tiếp theo. Dữ liệu hiện tại đã được giữ tạm an toàn trên trình duyệt.',
+          },
+        };
+      }
+
+      if (!state.draftToken && state.isAuthenticatedEeu) {
         dispatch({
           type: 'DRAFT_SAVED',
           draftVersion: state.draftVersion + 1,

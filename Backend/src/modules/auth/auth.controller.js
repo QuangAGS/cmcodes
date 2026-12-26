@@ -697,23 +697,29 @@ const authController = {
 
   returnForRevision: async (req, res) => {
     try {
-      const { userId, caseId, adminNote } = req.body;
+      const { userId, caseId, adminNote, sectionNotes } = req.body;
       const actorId = req.user.userId;
       const role = req.user.roleInTenant || req.user.role;
       const actorTenantId = req.user.activeTenantId || req.user.tenantId;
       const correlationId = req.correlationId;
 
-      if (!userId || !adminNote) {
+      const hasSectionNotes =
+        sectionNotes &&
+        typeof sectionNotes === 'object' &&
+        Object.values(sectionNotes).some((v) => String(v || '').trim() !== '');
+
+      if (!userId || (!adminNote && !hasSectionNotes)) {
         return res.status(400).json({
           status: 'error',
-          message: 'Thiếu userId hoặc adminNote.',
+          message: 'Thiếu userId hoặc nội dung bút phê yêu cầu bổ sung.',
         });
       }
 
       const result = await authService.returnForRevision({
         userId,
         caseId: caseId || undefined,
-        adminNote,
+        adminNote: adminNote || '',
+        sectionNotes: hasSectionNotes ? sectionNotes : undefined,
         actorId,
         role,
         actorTenantId,

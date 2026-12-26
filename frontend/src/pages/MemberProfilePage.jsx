@@ -1,3 +1,4 @@
+import { confirmMfoAlarm, enqueueMfoAlarm } from '../features/mfo/lib/mfoAlarmStore.js';
 /**
  * PATH       : src/pages/MemberProfilePage.jsx
  * DATETIME   : 2026-09-07T11:25:00+07:00
@@ -9,12 +10,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import SocialChannelsEditor from '../features/member/components/SocialChannelsEditor.jsx';
 import apiClient from '../lib/apiClient.js';
 import { MediaPeek, downloadMediaSafe } from '../lib/MediaPeek.jsx';
 import { toastSpeak } from '../lib/toastSpeak.js';
 import { compressImageFile, isHeicLike, isRasterImage } from '../lib/compressImage.js';
 import { readAchOpenId, readBioTopic, readProfileSection, writeAchOpenId, writeBioTopic, writeProfileSection } from '../lib/profileSection.js';
 import TenantHeader from '../components/shell/TenantHeader.jsx';
+import { useOpShell } from '../features/op/context/OpShellContext.jsx';
+
 import AppFooterNav from '../components/shell/AppFooterNav.jsx';
 import { resolveTenant } from '../lib/resolveTenant.js';
 import { fetchTenantLogo, isHttpUrl } from '../lib/tenantLogo.js';
@@ -270,6 +274,7 @@ function initials(name) {
 export default function MemberProfilePage() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const inOpShell = useOpShell();
   const { id: routeMemberId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const memberQs = routeMemberId ? { member_id: routeMemberId } : {};
@@ -486,7 +491,28 @@ export default function MemberProfilePage() {
           death_note: m.death_note || '',
           phone_number: m.phone_number || '',
           email: m.email || '',
-          socialItems: parseSocialProfiles(social),
+          socialItems:
+            Array.isArray(social.channels) && social.channels.length > 0
+              ? social.channels.map((ch) => ({
+                  id: ch.id || `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  platform: ch.platform || 'ZALO',
+                  kind: ch.platform || 'ZALO',
+                  label: ch.label || '',
+                  value: ch.value || '',
+                  qr_media_id: ch.qr_media_id || '',
+                  qr_url: ch.qr_url || '',
+                  is_contact_public: ch.is_contact_public !== false,
+                }))
+              : parseSocialProfiles(social).map((it, i) => ({
+                  id: `ch_legacy_${i}_${it.kind || 'ZALO'}`,
+                  platform: it.kind || 'ZALO',
+                  kind: it.kind || 'ZALO',
+                  label: '',
+                  value: it.value || '',
+                  qr_media_id: it.media_id || '',
+                  qr_url: it.value_type === 'QR_MEDIA' ? (it.value || '') : '',
+                  is_contact_public: true,
+                })),
           childhood_summary: b.childhood_summary || '',
           education_history: b.education_history || '',
           career_history: b.career_history || '',
@@ -538,7 +564,7 @@ export default function MemberProfilePage() {
           }
         } catch (_) { /* logo header */ }
       } catch (e) {
-        toastSpeak('error', e.response?.data?.message || 'Không tải được hồ sơ.');
+        enqueueMfoAlarm(e.response?.data?.message || 'Không tải được hồ sơ.', { kind: 'error', type: 'ERROR' });
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -674,7 +700,18 @@ export default function MemberProfilePage() {
       return {
         phone_number: f.phone_number || null,
         email: f.email || null,
-        social_profiles: socialToPayload(f.socialItems),
+        social_profiles: {
+          ...socialToPayload(f.socialItems),
+          channels: (f.socialItems || []).map((ch) => ({
+            id: ch.id || `ch_${Date.now()}`,
+            platform: ch.platform || ch.kind || 'ZALO',
+            label: String(ch.label || '').trim(),
+            value: String(ch.value || '').trim(),
+            qr_media_id: ch.qr_media_id || null,
+            qr_url: ch.qr_url && !String(ch.qr_url).startsWith('blob:') ? ch.qr_url : null,
+            is_contact_public: ch.is_contact_public !== false,
+          })),
+        },
       };
     }
     if (sec === 'privacy') {
@@ -714,7 +751,7 @@ export default function MemberProfilePage() {
     ev.preventDefault();
     if (!canEdit || !dirty) return;
     if (section === 'death' && alive) {
-      toastSpeak('error', 'Ngày mất chỉ ghi khi thành viên đã được đánh dấu đã mất (quản trị).');
+      enqueueMfoAlarm('Ngày mất chỉ ghi khi thành viên đã được đánh dấu đã mất (quản trị).', { kind: 'error', type: 'ERROR' });
       return;
     }
     const nowY = new Date().getFullYear();
@@ -722,29 +759,29 @@ export default function MemberProfilePage() {
     const dy = form.death_year === '' || form.death_year == null ? null : Number(form.death_year);
     if (section === 'birth' && by != null) {
       if (!Number.isFinite(by) || by < 1000 || by > nowY + 1) {
-        toastSpeak('error', `Năm sinh phải từ 1000 đến ${nowY + 1}.`);
+        enqueueMfoAlarm(`Năm sinh phải từ 1000 đến ${nowY + 1}.`, { kind: 'error', type: 'ERROR' });
         return;
       }
     }
     if (section === 'death' && dy != null) {
       if (!Number.isFinite(dy) || dy < 1000 || dy > nowY) {
-        toastSpeak('error', `Năm mất phải từ 1000 đến ${nowY}.`);
+        enqueueMfoAlarm(`Năm mất phải từ 1000 đến ${nowY}.`, { kind: 'error', type: 'ERROR' });
         return;
       }
       if (by != null && Number.isFinite(by) && dy < by) {
-        toastSpeak('error', 'Năm mất không được trước năm sinh.');
+        enqueueMfoAlarm('Năm mất không được trước năm sinh.', { kind: 'error', type: 'ERROR' });
         return;
       }
     }
     const body = patchBodyForSection(section, form, alive, bioTopic);
     if (!body || !Object.keys(body).length) {
-      toastSpeak('error', 'Không có trường nào để lưu ở mục này.');
+      enqueueMfoAlarm('Không có trường nào để lưu ở mục này.', { kind: 'error', type: 'ERROR' });
       return;
     }
     setSaving(true);
     try {
       await api.patch(profilePath, body);
-      toastSpeak('ok', 'Đã lưu mục này.');
+      enqueueMfoAlarm('Đã lưu mục này.', { kind: 'success', type: 'SUCCESS' });
       if (section === 'contact') {
         try {
           const extra = await api.get(profilePath, { params: { section: 'contact' } });
@@ -760,16 +797,16 @@ export default function MemberProfilePage() {
         setSavedForm(form);
       }
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || 'Không lưu được hồ sơ.');
+      enqueueMfoAlarm(e.response?.data?.message || 'Không lưu được hồ sơ.', { kind: 'error', type: 'ERROR' });
     } finally {
       setSaving(false);
     }
   }
 
-  function goAddress(usage, mode) {
+  async function goAddress(usage, mode) {
     if (!canEdit) return;
-    if (mode === 'edit' && !window.confirm('Sửa địa chỉ đang có?')) return;
-    if (mode === 'create' && usage !== 'origin' && !window.confirm(usage === 'resting' ? 'Tạo nơi an nghỉ mới?' : 'Tạo nơi ở mới?')) return;
+    if (mode === 'edit' && !await confirmMfoAlarm('Sửa địa chỉ đang có?')) return;
+    if (mode === 'create' && usage !== 'origin' && !await confirmMfoAlarm(usage === 'resting' ? 'Tạo nơi an nghỉ mới?' : 'Tạo nơi ở mới?')) return;
     const q = new URLSearchParams({ usage, mode });
     if (routeMemberId) q.set('member_id', routeMemberId);
     navigate(`/me/profile/address?${q.toString()}`);
@@ -781,11 +818,11 @@ export default function MemberProfilePage() {
     ev.target.value = '';
     if (!file) return;
     if (!isRasterImage(file) && !isHeicLike(file)) {
-      toastSpeak('error', 'Chỉ nhận JPEG, PNG, WebP hoặc HEIC.');
+      enqueueMfoAlarm('Chỉ nhận JPEG, PNG, WebP hoặc HEIC.', { kind: 'error', type: 'ERROR' });
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      toastSpeak('error', 'Ảnh gốc không quá 8MB.');
+      enqueueMfoAlarm('Ảnh gốc không quá 8MB.', { kind: 'error', type: 'ERROR' });
       return;
     }
     try {
@@ -794,7 +831,7 @@ export default function MemberProfilePage() {
         : file;
       setCropFile(ready);
     } catch (e) {
-      toastSpeak('error', e.message || 'Không đọc được ảnh HEIC.');
+      enqueueMfoAlarm(e.message || 'Không đọc được ảnh HEIC.', { kind: 'error', type: 'ERROR' });
     }
   }
 
@@ -814,9 +851,9 @@ export default function MemberProfilePage() {
       const hint = res.data?.data?.avatar?.url || null;
       const src = await resolveAvatarSrc(meta.memberId, hint);
       setAvatarUrl(src || (isHttpUrl(hint) ? hint : URL.createObjectURL(blob)));
-      toastSpeak('ok', 'Đã cập nhật ảnh đại diện.');
+      enqueueMfoAlarm('Đã cập nhật ảnh đại diện.', { kind: 'success', type: 'SUCCESS' });
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || 'Không tải được ảnh.');
+      enqueueMfoAlarm(e.response?.data?.message || 'Không tải được ảnh.', { kind: 'error', type: 'ERROR' });
     } finally {
       setAvatarBusy(false);
     }
@@ -825,25 +862,25 @@ export default function MemberProfilePage() {
   async function onRemoveAvatar(ev) {
     ev.preventDefault();
     ev.stopPropagation();
-    if (!window.confirm('Xóa ảnh đại diện?')) return;
+    if (!await confirmMfoAlarm('Xóa ảnh đại diện?')) return;
     setAvatarBusy(true);
     try {
       await api.delete('/me/avatar');
       setAvatarUrl(null);
-      toastSpeak('ok', 'Đã xóa ảnh đại diện.');
+      enqueueMfoAlarm('Đã xóa ảnh đại diện.', { kind: 'success', type: 'SUCCESS' });
     } catch (e) {
-      toastSpeak('error', e.response?.data?.message || 'Không xóa được ảnh.');
+      enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được ảnh.', { kind: 'error', type: 'ERROR' });
     } finally {
       setAvatarBusy(false);
     }
   }
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[480px] flex-col bg-slate-50">
-      <TenantHeader
+    <div className="mx-auto flex w-full flex-col bg-slate-50">
+      {!inOpShell && <TenantHeader
         tenant={{ ...sessionTenant, logo_url: headerLogo || sessionTenant.logo_url }}
         subtitle="Hồ sơ dòng họ"
-      />
+      />}
 
       {loading ? (
         <div className="flex flex-1 items-center justify-center py-20">
@@ -925,7 +962,7 @@ export default function MemberProfilePage() {
           <label className="block">
             <span className="mb-1 block text-sm font-bold text-slate-700">Mục hồ sơ</span>
             <select className={inputCls} value={section} onChange={(e) => setSection(e.target.value)}>
-              <option value="">Chọn mục hồ sơ</option>
+              <option value="">Bấm để chọn</option>
               {SECTIONS.map((s) => (
                 <option key={s.key} value={s.key}>{s.label}</option>
               ))}
@@ -1009,181 +1046,13 @@ export default function MemberProfilePage() {
                 <Field label="Email hồ sơ">
                   <input className={inputCls} readOnly={!canEdit} type="email" value={form.email} onChange={(e) => setField('email', e.target.value)} />
                 </Field>
-                <div className="space-y-2">
-                  <p className="text-sm font-black text-slate-800">Mạng xã hội / kênh liên lạc</p>
-                  {socialUi.mode === 'list' && (form.socialItems || []).length > 0 ? (
-                    <>
-                      {(form.socialItems || []).map((row, idx) => (
-                        <div key={`${row.kind}-${idx}`} className="rounded-2xl border border-slate-200 bg-slate-50/80 px-3 py-3">
-                          <p className="text-sm font-black text-slate-800">{kindLabel(row.kind)}</p>
-                          <p className="text-sm text-slate-600">{row.value_type} · {row.value}</p>
-                          {row.value_type === 'QR_MEDIA' && socialHref(row) ? (
-                            <img src={socialHref(row)} alt="QR" className="mt-2 h-24 w-24 rounded-lg object-cover" />
-                          ) : null}
-                          {socialHref(row) ? (
-                            <a href={socialHref(row)} target="_blank" rel="noreferrer" className="mt-1 inline-block text-sm font-bold text-indigo-700">
-                              {row.value_type === 'PHONE' ? 'Gọi' : row.value_type === 'QR_MEDIA' ? 'Mở ảnh QR / danh thiếp' : 'Mở liên kết'}
-                            </a>
-                          ) : null}
-                          {canEdit ? (
-                            <div className="mt-2 flex gap-3">
-                              <button
-                                type="button"
-                                className="text-sm font-bold text-indigo-700"
-                                onClick={() => setSocialUi({ mode: 'form', idx })}
-                              >
-                                Sửa
-                              </button>
-                              <button
-                                type="button"
-                                className="text-sm font-bold text-rose-600"
-                                onClick={async () => {
-                                  if (!window.confirm('Xóa kênh này?')) return;
-                                  const next = form.socialItems.filter((_, i) => i !== idx);
-                                  setField('socialItems', next);
-                                  try {
-                                    await api.patch(profilePath, { social_profiles: socialToPayload(next) });
-                                    setSavedForm((prev) => ({ ...prev, socialItems: next }));
-                                    toastSpeak('ok', 'Đã xóa kênh.');
-                                  } catch (e) {
-                                    toastSpeak('error', e.response?.data?.message || 'Không xóa được kênh.');
-                                  }
-                                }}
-                              >
-                                Xóa
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
-                      ))}
-                      {canEdit ? (
-                        <button
-                          type="button"
-                          className="w-full rounded-2xl border border-indigo-200 py-3 text-sm font-black text-indigo-700"
-                          onClick={() => {
-                            setField('socialItems', [...(form.socialItems || []), emptySocialItem()]);
-                            setSocialUi({ mode: 'form', idx: (form.socialItems || []).length });
-                          }}
-                        >
-                          Thêm kênh
-                        </button>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      {(() => {
-                        const idx = socialUi.idx == null ? 0 : socialUi.idx;
-                        const row = (form.socialItems || [])[idx] || emptySocialItem();
-                        const items = form.socialItems && form.socialItems.length
-                          ? form.socialItems
-                          : [emptySocialItem()];
-                        if (!(form.socialItems || []).length) {
-                          /* keep one draft row in form */
-                        }
-                        return (
-                          <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3">
-                            <Field label="Kênh">
-                              <select
-                                className={inputCls}
-                                disabled={!canEdit}
-                                value={row.kind}
-                                onChange={(e) => {
-                                  const kind = e.target.value;
-                                  const value_type = kind === 'ZALO' ? 'PHONE' : kind === 'TELEGRAM' ? 'ID' : 'URL';
-                                  const next = [...items];
-                                  next[idx] = { kind, value_type, value: '' };
-                                  setField('socialItems', next);
-                                }}
-                              >
-                                {SOCIAL_KINDS.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
-                              </select>
-                            </Field>
-                            <Field label="Kiểu dữ liệu">
-                              <select
-                                className={inputCls}
-                                disabled={!canEdit}
-                                value={row.value_type}
-                                onChange={(e) => {
-                                  const next = [...items];
-                                  next[idx] = { ...row, value_type: e.target.value };
-                                  setField('socialItems', next);
-                                }}
-                              >
-                                {SOCIAL_VALUE_TYPES.map((k) => <option key={k.code} value={k.code}>{k.label}</option>)}
-                              </select>
-                            </Field>
-                            <Field label="Giá trị">
-                              <input
-                                className={inputCls}
-                                readOnly={!canEdit}
-                                value={row.value}
-                                onChange={(e) => {
-                                  const next = [...items];
-                                  next[idx] = { ...row, value: e.target.value };
-                                  setField('socialItems', next);
-                                }}
-                              />
-                            </Field>
-                            {socialHref(row) ? (
-                              <a href={socialHref(row)} target="_blank" rel="noreferrer" className="text-sm font-bold text-indigo-700">
-                                {row.value_type === 'PHONE' ? 'Gọi' : row.value_type === 'QR_MEDIA' ? 'Mở ảnh QR / danh thiếp' : 'Mở liên kết'}
-                              </a>
-                            ) : null}
-                            {row.value_type === 'QR_MEDIA' && canEdit ? (
-                              <Field label="Tải ảnh QR / danh thiếp">
-                                <input
-                                  type="file"
-                                  accept="image/jpeg,image/png,image/webp"
-                                  className="block w-full text-sm"
-                                  onChange={async (e) => {
-                                    const file = e.target.files && e.target.files[0];
-                                    e.target.value = '';
-                                    if (!file) return;
-                                    const fd = new FormData();
-                                    fd.append('file', file);
-                                    fd.append('caption', `${row.kind} QR`);
-                                    try {
-                                      const res = await api.post('/me/documents', fd);
-                                      const item = res.data?.data?.item || res.data?.data;
-                                      const url = item?.url || item?.read_url || '';
-                                      if (!url) {
-                                        toastSpeak('error', 'Không nhận được liên kết ảnh.');
-                                        return;
-                                      }
-                                      const next = [...items];
-                                      next[idx] = { ...row, value_type: 'QR_MEDIA', value: url, media_id: item?.id || null };
-                                      setField('socialItems', next);
-                                      toastSpeak('ok', 'Đã gắn ảnh QR / danh thiếp.');
-                                    } catch (err) {
-                                      toastSpeak('error', err.response?.data?.message || 'Không tải được ảnh.');
-                                    }
-                                  }}
-                                />
-                              </Field>
-                            ) : null}
-                            {row.value_type === 'QR_MEDIA' && socialHref(row) ? (
-                              <img src={socialHref(row)} alt="QR" className="h-28 w-28 rounded-lg object-cover" />
-                            ) : null}
-                            {(form.socialItems || []).length > 0 ? (
-                              <button
-                                type="button"
-                                className="text-sm font-bold text-slate-600"
-                                onClick={() => {
-                                  if (socialUi.idx != null && !(form.socialItems[socialUi.idx] || {}).value) {
-                                    setField('socialItems', form.socialItems.filter((_, i) => i !== socialUi.idx));
-                                  }
-                                  setSocialUi({ mode: 'list', idx: null });
-                                }}
-                              >
-                                Xem danh sách kênh
-                              </button>
-                            ) : null}
-                          </div>
-                        );
-                      })()}
-                    </>
-                  )}
-                </div>
+                <SocialChannelsEditor
+                  channels={form.socialItems || []}
+                  onChange={(next) => setField('socialItems', next)}
+                  memberId={meta.memberId || ''}
+                  tenantId={sessionTenant?.id || user?.tenantId || user?.tenant_id || ''}
+                  memberName={form.full_name || ''}
+                />
               </div>
             ) : null}
 
@@ -1234,7 +1103,7 @@ export default function MemberProfilePage() {
                                 onChange={async (e) => {
                                   const on = e.target.checked;
                                   if (on) {
-                                    if (!window.confirm('Dùng nơi phát tích dòng họ làm quê quán? Không sửa chỗ này trừ khi quản trị đổi phát tích.')) {
+                                    if (!await confirmMfoAlarm('Dùng nơi phát tích dòng họ làm quê quán? Không sửa chỗ này trừ khi quản trị đổi phát tích.')) {
                                       return;
                                     }
                                     try {
@@ -1242,14 +1111,14 @@ export default function MemberProfilePage() {
                                         origin_address: { address_id: tenantOrigin.id, reuse_place: true },
                                       });
                                       setUseClanOrigin(true);
-                                      toastSpeak('ok', 'Quê quán theo phát tích họ.');
+                                      enqueueMfoAlarm('Quê quán theo phát tích họ.', { kind: 'success', type: 'SUCCESS' });
                                       setForm((f) => ({ ...f, origin: { ...f.origin, ...tenantOrigin, address_id: tenantOrigin.id } }));
                                     } catch (err) {
-                                      toastSpeak('error', err.response?.data?.message || 'Không gắn được phát tích.');
+                                      enqueueMfoAlarm(err.response?.data?.message || 'Không gắn được phát tích.', { kind: 'error', type: 'ERROR' });
                                     }
                                   } else {
                                     setUseClanOrigin(false);
-                                    toastSpeak('ok', 'Có thể sửa quê quán riêng.');
+                                    enqueueMfoAlarm('Có thể sửa quê quán riêng.', { kind: 'success', type: 'SUCCESS' });
                                   }
                                 }}
                               />
@@ -1308,8 +1177,8 @@ export default function MemberProfilePage() {
                                   <button
                                     type="button"
                                     className="mt-1 block text-sm font-bold text-indigo-700"
-                                    onClick={() => {
-                                      if (!window.confirm('Sửa lần ở này (không đổi chỗ dùng chung)?')) return;
+                                    onClick={async () => {
+                                      if (!await confirmMfoAlarm('Sửa lần ở này (không đổi chỗ dùng chung)?')) return;
                                       const q = new URLSearchParams({ usage: row.kind === 'RESTING' ? 'resting' : 'current', mode: 'edit', residence_id: row.id });
                                       if (routeMemberId) q.set('member_id', routeMemberId);
                                       navigate(`/me/profile/address?${q.toString()}`);
@@ -1327,8 +1196,8 @@ export default function MemberProfilePage() {
                             <button
                               type="button"
                               className="mt-2 w-full rounded-2xl bg-indigo-600 py-3 text-sm font-black text-white"
-                              onClick={() => {
-                                if (!window.confirm('Thêm một lần ở trong lịch sử (không đổi nơi ở hiện tại / cuối)?')) return;
+                              onClick={async () => {
+                                if (!await confirmMfoAlarm('Thêm một lần ở trong lịch sử (không đổi nơi ở hiện tại / cuối)?')) return;
                                 const q = new URLSearchParams({ usage: 'current', mode: 'create', history: '1' });
                                 if (routeMemberId) q.set('member_id', routeMemberId);
                                 navigate(`/me/profile/address?${q.toString()}`);
@@ -1480,14 +1349,14 @@ export default function MemberProfilePage() {
                           navigate(`/me/profile/biography/${it.key}/file${routeMemberId ? `?member_id=${routeMemberId}` : ''}`);
                         } : undefined}
                         onRemove={canEdit ? async (p) => {
-                          if (!window.confirm('Xóa tư liệu này khỏi chủ đề?')) return;
+                          if (!await confirmMfoAlarm('Xóa tư liệu này khỏi chủ đề?')) return;
                           setBioFileBusy(true);
                           try {
                             const res = await api.delete(`/me/biography/${it.key}/files/${p.id}`);
                             setBioFiles(res.data?.data?.items || {});
-                            toastSpeak('ok', 'Đã xóa tư liệu.');
+                            enqueueMfoAlarm('Đã xóa tư liệu.', { kind: 'success', type: 'SUCCESS' });
                           } catch (e) {
-                            toastSpeak('error', e.response?.data?.message || 'Không xóa được tư liệu.');
+                            enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được tư liệu.', { kind: 'error', type: 'ERROR' });
                           } finally {
                             setBioFileBusy(false);
                           }
@@ -1546,14 +1415,14 @@ export default function MemberProfilePage() {
                               navigate(`/me/profile/biography/${it.key}/file${routeMemberId ? `?member_id=${routeMemberId}` : ''}`);
                             } : undefined}
                             onRemove={canEdit ? async (p) => {
-                              if (!window.confirm('Xóa tư liệu này khỏi chủ đề?')) return;
+                              if (!await confirmMfoAlarm('Xóa tư liệu này khỏi chủ đề?')) return;
                               setBioFileBusy(true);
                               try {
                                 const res = await api.delete(`/me/biography/${it.key}/files/${p.id}`);
                                 setBioFiles(res.data?.data?.items || {});
-                                toastSpeak('ok', 'Đã xóa tư liệu.');
+                                enqueueMfoAlarm('Đã xóa tư liệu.', { kind: 'success', type: 'SUCCESS' });
                               } catch (e) {
-                                toastSpeak('error', e.response?.data?.message || 'Không xóa được tư liệu.');
+                                enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được tư liệu.', { kind: 'error', type: 'ERROR' });
                               } finally {
                                 setBioFileBusy(false);
                               }
@@ -1596,21 +1465,21 @@ export default function MemberProfilePage() {
                   }
                 }}
                 onDelete={canEdit ? async (row) => {
-                  if (!window.confirm('Xóa thành tích này?')) return;
+                  if (!await confirmMfoAlarm('Xóa thành tích này?')) return;
                   try {
                     await api.delete(`/me/achievements/${row.id}`);
                     setAchievements((prev) => prev.filter((x) => x.id !== row.id));
                     if (achDraft.id === row.id) setAchDraft({ ...EMPTY_ACHIEVEMENT, category: row.category, sub_category: row.sub_category || '' });
-                    toastSpeak('ok', 'Đã xóa thành tích.');
+                    enqueueMfoAlarm('Đã xóa thành tích.', { kind: 'success', type: 'SUCCESS' });
                   } catch (e) {
-                    toastSpeak('error', e.response?.data?.message || 'Không xóa được.');
+                    enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được.', { kind: 'error', type: 'ERROR' });
                   }
                 } : undefined}
                 saving={savingAch}
                 proofBusy={proofBusyId === achDraft.id}
                 onAddProof={() => {
                   if (!achDraft.id) {
-                    toastSpeak('error', 'Lưu thành tựu trước khi thêm minh chứng.');
+                    enqueueMfoAlarm('Lưu thành tựu trước khi thêm minh chứng.', { kind: 'error', type: 'ERROR' });
                     return;
                   }
                   writeProfileSection('ach');
@@ -1619,16 +1488,16 @@ export default function MemberProfilePage() {
                 }}
                 onRemoveProof={async (proof) => {
                   if (!achDraft.id) return;
-                  if (!window.confirm('Xóa minh chứng này?')) return;
+                  if (!await confirmMfoAlarm('Xóa minh chứng này?')) return;
                   setProofBusyId(achDraft.id);
                   try {
                     const res = await api.delete(`/me/achievements/${achDraft.id}/proofs/${proof.id}`);
                     const proofs = res.data?.data?.proofs || [];
                     setAchDraft((prev) => ({ ...prev, proofs }));
                     setAchievements((prev) => prev.map((x) => (x.id === achDraft.id ? { ...x, proofs } : x)));
-                    toastSpeak('ok', 'Đã xóa minh chứng.');
+                    enqueueMfoAlarm('Đã xóa minh chứng.', { kind: 'success', type: 'SUCCESS' });
                   } catch (e) {
-                    toastSpeak('error', e.response?.data?.message || 'Không xóa được minh chứng.');
+                    enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được minh chứng.', { kind: 'error', type: 'ERROR' });
                   } finally {
                     setProofBusyId(null);
                   }
@@ -1636,17 +1505,17 @@ export default function MemberProfilePage() {
                 onCancel={() => setAchDraft({ ...EMPTY_ACHIEVEMENT })}
                 onSave={async (payload) => {
                   if (!payload.title || !payload.achieved_year) {
-                    toastSpeak('error', 'Cần tiêu đề và năm.');
+                    enqueueMfoAlarm('Cần tiêu đề và năm.', { kind: 'error', type: 'ERROR' });
                     return false;
                   }
                   setSavingAch(true);
                   try {
                     if (achDraft.id) {
                       await api.patch(`/me/achievements/${achDraft.id}`, payload);
-                      toastSpeak('ok', 'Đã lưu thành tích.');
+                      enqueueMfoAlarm('Đã lưu thành tích.', { kind: 'success', type: 'SUCCESS' });
                     } else {
                       await api.post('/me/achievements', payload);
-                      toastSpeak('ok', 'Đã thêm thành tích.');
+                      enqueueMfoAlarm('Đã thêm thành tích.', { kind: 'success', type: 'SUCCESS' });
                     }
                     const ach = await api.get('/me/achievements');
                     const items = ach.data?.data?.items || [];
@@ -1658,7 +1527,7 @@ export default function MemberProfilePage() {
                     });
                     return true;
                   } catch (e) {
-                    toastSpeak('error', e.response?.data?.message || 'Không lưu được thành tích.');
+                    enqueueMfoAlarm(e.response?.data?.message || 'Không lưu được thành tích.', { kind: 'error', type: 'ERROR' });
                     return false;
                   } finally {
                     setSavingAch(false);
@@ -1698,13 +1567,13 @@ export default function MemberProfilePage() {
                   setSection('ach');
                 } : undefined}
                 onDelete={canEdit ? async (row) => {
-                  if (!window.confirm('Xóa thành tích này?')) return;
+                  if (!await confirmMfoAlarm('Xóa thành tích này?')) return;
                   try {
                     await api.delete(`/me/achievements/${row.id}`);
                     setAchievements((prev) => prev.filter((x) => x.id !== row.id));
-                    toastSpeak('ok', 'Đã xóa thành tích.');
+                    enqueueMfoAlarm('Đã xóa thành tích.', { kind: 'success', type: 'SUCCESS' });
                   } catch (e) {
-                    toastSpeak('error', e.response?.data?.message || 'Không xóa được.');
+                    enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được.', { kind: 'error', type: 'ERROR' });
                   }
                 } : undefined}
                 proofBusyId={proofBusyId}
@@ -1714,15 +1583,15 @@ export default function MemberProfilePage() {
                   navigate(`/me/profile/achievement/${row.id}/proof${routeMemberId ? `?member_id=${routeMemberId}` : ''}`);
                 } : undefined}
                 onRemoveProof={canEdit ? async (row, proof) => {
-                  if (!window.confirm('Xóa minh chứng này?')) return;
+                  if (!await confirmMfoAlarm('Xóa minh chứng này?')) return;
                   setProofBusyId(row.id);
                   try {
                     const res = await api.delete(`/me/achievements/${row.id}/proofs/${proof.id}`);
                     const proofs = res.data?.data?.proofs || [];
                     setAchievements((prev) => prev.map((x) => (x.id === row.id ? { ...x, proofs } : x)));
-                    toastSpeak('ok', 'Đã xóa minh chứng.');
+                    enqueueMfoAlarm('Đã xóa minh chứng.', { kind: 'success', type: 'SUCCESS' });
                   } catch (e) {
-                    toastSpeak('error', e.response?.data?.message || 'Không xóa được minh chứng.');
+                    enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được minh chứng.', { kind: 'error', type: 'ERROR' });
                   } finally {
                     setProofBusyId(null);
                   }
@@ -1760,7 +1629,7 @@ export default function MemberProfilePage() {
                               try {
                                 await downloadMediaSafe(p);
                               } catch (e) {
-                                toastSpeak('error', e.response?.data?.message || 'Không tải được tệp.');
+                                enqueueMfoAlarm(e.response?.data?.message || 'Không tải được tệp.', { kind: 'error', type: 'ERROR' });
                               }
                             }}
                           >
@@ -1770,14 +1639,14 @@ export default function MemberProfilePage() {
                             type="button"
                             className="text-xs font-bold text-rose-600"
                             onClick={async () => {
-                              if (!window.confirm('Xóa tài liệu này khỏi hồ sơ và kho lưu trữ?')) return;
+                              if (!await confirmMfoAlarm('Xóa tài liệu này khỏi hồ sơ và kho lưu trữ?')) return;
                               try {
                                 const res = await api.delete(`/me/documents/${p.id}`);
                                 setDocs(res.data?.data?.items || []);
                                 setDocsUsed(res.data?.data?.used_bytes || 0);
-                                toastSpeak('ok', 'Đã xóa tài liệu.');
+                                enqueueMfoAlarm('Đã xóa tài liệu.', { kind: 'success', type: 'SUCCESS' });
                               } catch (e) {
-                                toastSpeak('error', e.response?.data?.message || 'Không xóa được.');
+                                enqueueMfoAlarm(e.response?.data?.message || 'Không xóa được.', { kind: 'error', type: 'ERROR' });
                               }
                             }}
                           >
@@ -1854,13 +1723,17 @@ export default function MemberProfilePage() {
       )}
 
       <div className="px-4 pb-6">
-        <AppFooterNav
+        {!inOpShell && (
+
+          <AppFooterNav
           {...footerNav}
           onLogout={() => {
             logout();
             navigate('/auth', { replace: true });
           }}
         />
+
+        )}
       </div>
 
       {cropFile ? (

@@ -1,22 +1,27 @@
 /**
  * ============================================================================
  * PATH       : src/features/nop-onboarding/components/PreNopTriageWizard.jsx
- * DATETIME   : 2026-12-14T15:50:00+07:00
- * VERSION    : 1.3.0-NOP-V3.1-SMOKEBUG1-FIX
+ * DATETIME   : 2026-12-14T22:15:00+07:00
+ * VERSION    : 1.4.0-NOP-V3.1.3-AMEND001
  * DESCRIPTION:
  * - Wizard Pre-NOP Triage chuẩn nguyên văn NOP-UXD-001 Prototype v2.2 &
- *   thang cỡ chữ Elder-First (>= 17px-24px cho mọi nhãn, nút bấm & nội dung).
+ *   bổ sung Bước nhận diện 3 nhánh đầu vào (a/b/c) theo NOP-AMEND-001 v3.1.3:
+ *   + Nhánh (a): EEU đã Login (HeaderSwitcher) -> miễn xác thực lại.
+ *   + Nhánh (b): Chưa Login nhưng muốn dùng chung tài khoản EEU -> mời quay
+ *     về trang Đăng nhập (/auth) rồi tiếp tục.
+ *   + Nhánh (c): Chưa Login & tạo tài khoản mới -> Phiên cục bộ + PR3-Gate.
  * ============================================================================
  * CHANGELOGS:
  * - 2026-12-14T12:05:00+07:00: Khởi tạo PreNopTriageWizard.jsx (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T15:30:00+07:00: Đồng bộ 100% nguyên văn Câu 0 -> Câu n theo Prototype v2.2 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T15:50:00+07:00: Nâng toàn bộ cỡ chữ lên chuẩn Elder-First >= 17px-24px (Smoke-Bug1 Fix) (Tuân thủ nghiêm ngặt QX Q1-Q4).
+ * - 2026-12-14T22:15:00+07:00: Tích hợp bước nhận diện 3 nhánh đầu vào (a/b/c) theo NOP-AMEND-001 v3.1.3 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
 
 import React, { useState } from 'react';
-import { ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft, X, LogIn, ShieldCheck } from 'lucide-react';
 import AudioHelpButton from '../../elder-doctrine/components/AudioHelpButton.jsx';
 import { useNopOnboarding } from '../store/nopOnboardingStore.js';
 import {
@@ -46,6 +51,9 @@ import {
   NOP_OPTION_CARD_IDLE_CLASS,
 } from '../constants/nopDesignTokens.js';
 
+const ACCOUNT_IDENTIFICATION_QUESTION =
+  'Trước khi bắt đầu, Bác muốn sử dụng tài khoản nào để tham gia dòng họ ạ?';
+
 export default function PreNopTriageWizard({
   onBack,
   onExit,
@@ -54,7 +62,9 @@ export default function PreNopTriageWizard({
   const { state, dispatch, derivedTriage } = useNopOnboarding();
   const { triage } = state;
 
-  const [step, setStep] = useState('Q0'); // 'Q0' | 'Q1' | 'Q2' | 'Q3' | 'QN'
+  const [step, setStep] = useState(
+    state.isAuthenticatedEeu ? 'Q0' : 'ACC'
+  ); // 'ACC' | 'Q0' | 'Q1' | 'Q2' | 'Q3' | 'QN'
 
   const canUseProxy =
     state.isAuthenticatedEeu && state.activeMemberLinksCount >= 1;
@@ -68,21 +78,25 @@ export default function PreNopTriageWizard({
       setStep('Q1');
     } else if (step === 'Q1') {
       setStep('Q0');
+    } else if (step === 'Q0' && !state.isAuthenticatedEeu) {
+      setStep('ACC');
     } else {
       onBack?.();
     }
   };
 
   const stepBadgeLabel =
-    step === 'Q0'
-      ? 'Câu mở đầu (0)'
-      : step === 'Q1'
-        ? 'Câu 1 / 4'
-        : step === 'Q2'
-          ? 'Câu 2 / 4'
-          : step === 'Q3'
-            ? 'Câu 3 / 4'
-            : 'Bước cam kết';
+    step === 'ACC'
+      ? 'Xác định tài khoản'
+      : step === 'Q0'
+        ? 'Câu mở đầu (0)'
+        : step === 'Q1'
+          ? 'Câu 1 / 4'
+          : step === 'Q2'
+            ? 'Câu 2 / 4'
+            : step === 'Q3'
+              ? 'Câu 3 / 4'
+              : 'Bước cam kết';
 
   const renderTopBar = () => (
     <div className="flex items-center justify-between gap-2 pb-3 border-b-2 border-slate-300">
@@ -148,6 +162,112 @@ export default function PreNopTriageWizard({
     <div className={NOP_SHELL_CONTAINER_CLASS}>
       {renderTopBar()}
 
+      {state.isAuthenticatedEeu && (
+        <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50 px-4 py-3 text-[17px] font-bold leading-relaxed text-emerald-950 flex items-start gap-2.5">
+          <ShieldCheck size={24} className="shrink-0 text-emerald-700 mt-0.5" />
+          <span>
+            Bác đã đăng nhập bằng tài khoản thành viên hiện tại: hệ thống sẽ giữ nguyên xác thực và <strong>miễn nhập lại mật khẩu hay OTP</strong> ở bước cuối.
+          </span>
+        </div>
+      )}
+
+      {/* BƯỚC NHẬN DIỆN 3 NHÁNH ĐẦU VÀO (CHỈ HIỆN KHI CHƯA ĐĂNG NHẬP) */}
+      {step === 'ACC' && (
+        <div className="space-y-4">
+          <div className="text-center space-y-3 py-1">
+            <h1 className="text-[22px] sm:text-[24px] font-extrabold leading-[1.3] text-slate-900">
+              {ACCOUNT_IDENTIFICATION_QUESTION}
+            </h1>
+            <div className="flex justify-center">
+              <AudioHelpButton
+                text={ACCOUNT_IDENTIFICATION_QUESTION}
+                label="Nghe hướng dẫn"
+                variant="soft"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'UPDATE_TRIAGE',
+                  patch: { accountChoice: 'NEW' },
+                })
+              }
+              className={`${NOP_OPTION_CARD_BASE_CLASS} ${
+                triage.accountChoice === 'NEW'
+                  ? NOP_OPTION_CARD_ACTIVE_CLASS
+                  : NOP_OPTION_CARD_IDLE_CLASS
+              }`}
+            >
+              {renderOptionLetter('a', triage.accountChoice === 'NEW')}
+              <span>
+                Tôi chưa có tài khoản (hoặc muốn tạo tài khoản và mật khẩu mới hoàn toàn)
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                dispatch({
+                  type: 'UPDATE_TRIAGE',
+                  patch: { accountChoice: 'REUSE_EEU' },
+                })
+              }
+              className={`${NOP_OPTION_CARD_BASE_CLASS} ${
+                triage.accountChoice === 'REUSE_EEU'
+                  ? NOP_OPTION_CARD_ACTIVE_CLASS
+                  : NOP_OPTION_CARD_IDLE_CLASS
+              }`}
+            >
+              {renderOptionLetter('b', triage.accountChoice === 'REUSE_EEU')}
+              <span>
+                Tôi đã có tài khoản thành viên tại một dòng họ trên hệ thống và muốn dùng chung tài khoản đó
+              </span>
+            </button>
+          </div>
+
+          {triage.accountChoice === 'REUSE_EEU' ? (
+            <div className="rounded-2xl border-2 border-[#D97706] bg-amber-50 p-5 space-y-3 text-[17px] leading-relaxed text-slate-900">
+              <div className="text-[18px] font-extrabold text-amber-950">
+                Mời Bác đăng nhập tài khoản thành viên hiện có trước khi tiếp tục
+              </div>
+              <p>
+                Để bảo vệ tài khoản hiện tại của Bác và tránh tạo trùng số điện thoại / email, mời Bác bấm nút bên dưới để quay về trang <strong>Đăng nhập</strong>. Sau khi đăng nhập xong, hệ thống sẽ đưa Bác quay lại làm tiếp và <strong>miễn xác thực lại ở bước cuối</strong>.
+              </p>
+              <button
+                type="button"
+                onClick={onExit}
+                className={NOP_PRIMARY_CTA_CLASS}
+              >
+                <span className="inline-flex items-center justify-center gap-2">
+                  <LogIn size={22} />
+                  <span>Quay về trang Đăng nhập (/auth)</span>
+                </span>
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-2xl border-2 border-slate-300 bg-white p-4 space-y-2.5">
+              <button
+                type="button"
+                disabled={triage.accountChoice !== 'NEW'}
+                onClick={() => setStep('Q0')}
+                className={NOP_PRIMARY_CTA_CLASS}
+              >
+                Tiếp tục
+              </button>
+              {!triage.accountChoice && (
+                <p className={NOP_LOCKED_REASON_CLASS}>
+                  Bác vui lòng chọn một phương án phía trên để tiếp tục.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* CÂU MỞ ĐẦU (0) */}
       {step === 'Q0' && (
         <div className="space-y-4">
@@ -197,7 +317,7 @@ export default function PreNopTriageWizard({
               onClick={() => setStep('Q1')}
               className={NOP_PRIMARY_CTA_CLASS}
             >
-              Tiếp tục sang Câu 1 →
+              Tiếp tục
             </button>
             {!triage.channelSource && (
               <p className={NOP_LOCKED_REASON_CLASS}>
@@ -269,7 +389,7 @@ export default function PreNopTriageWizard({
               onClick={() => setStep('Q2')}
               className={NOP_PRIMARY_CTA_CLASS}
             >
-              Tiếp tục sang Câu 2 →
+              Tiếp tục
             </button>
             {!triage.purpose && (
               <p className={NOP_LOCKED_REASON_CLASS}>
@@ -338,7 +458,7 @@ export default function PreNopTriageWizard({
               }}
               className={NOP_PRIMARY_CTA_CLASS}
             >
-              Tiếp tục →
+              Tiếp tục
             </button>
             {!triage.clanRelation && (
               <p className={NOP_LOCKED_REASON_CLASS}>
@@ -398,7 +518,7 @@ export default function PreNopTriageWizard({
               onClick={() => setStep('QN')}
               className={NOP_PRIMARY_CTA_CLASS}
             >
-              Tiếp tục sang bước cuối →
+              Tiếp tục
             </button>
             {!triage.treePresence && (
               <p className={NOP_LOCKED_REASON_CLASS}>
@@ -471,6 +591,35 @@ export default function PreNopTriageWizard({
               disabled={!triage.platformTermsConsented}
               onClick={() => {
                 if (!triage.platformTermsConsented) return;
+                const rel = triage.clanRelation;
+                const isInternalClan = rel === 'noi';
+                const currentGender = String(state.spfMember?.gender || 'NAM').toUpperCase();
+                const inferredChildType = isInternalClan
+                  ? 'CON_DE'
+                  : currentGender === 'NU'
+                    ? 'CON_DAU'
+                    : 'CON_RE';
+                dispatch({
+                  type: 'UPDATE_SPF_MEMBER',
+                  patch: {
+                    is_clan: isInternalClan,
+                    child_type: inferredChildType,
+                  },
+                });
+                const suggestedAnchor =
+                  triage.purpose === 'setup'
+                    ? 'ANC-ROOT'
+                    : triage.treePresence === 'on_tree'
+                      ? 'ANC-1'
+                      : rel === 'vo_chong'
+                        ? 'ANC-2'
+                        : rel === 'ngoai'
+                          ? 'ANC-4'
+                          : 'ANC-3';
+                dispatch({
+                  type: 'UPDATE_LINEAGE_ANCHOR',
+                  patch: { anchorLevel: suggestedAnchor },
+                });
                 dispatch({ type: 'SET_STAGE', stage: 'FTBD' });
                 onCompleteTriage?.(derivedTriage);
               }}

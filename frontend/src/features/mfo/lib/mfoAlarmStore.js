@@ -38,3 +38,35 @@ function remove(entry,notify){
 export function closeMfoAlarm(id){const entry=entries.find((item)=>item.id===id);if(entry)remove(entry,true);}
 /** <2026-10-13T19:41:00+07:00> Mục đích: Đánh dấu đọc một lần theo id; StrictMode/remount không phát lại cùng entry. */
 export function claimMfoAlarmSpeech(id){const entry=entries.find((item)=>item.id===id);if(!entry || entry.spoken)return false;entry.spoken=true;return true;}
+
+/** <2026-12-26> Hộp xác nhận chuẩn MfoAlarmOverlay (thay thế window.confirm). */
+export function confirmMfoAlarm(text, options = {}) {
+  const message = String(text ?? '').trim();
+  if (!message) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const entry = {
+      id: ++serial,
+      message,
+      kind: options.kind || 'WARN',
+      mode: 'confirm',
+      confirmLabel: options.confirmLabel || 'Đồng ý',
+      cancelLabel: options.cancelLabel || 'Hủy bỏ',
+      onResolve: (ok) => resolve(Boolean(ok)),
+      onClose: () => resolve(false),
+      spoken: false,
+    };
+    entries.push(entry);
+    emit();
+  });
+}
+
+/** Giải quyết entry confirm theo id. */
+export function resolveMfoAlarm(id, result) {
+  const entry = entries.find((item) => item.id === id);
+  if (!entry) return;
+  const index = entries.indexOf(entry);
+  if (index >= 0) entries.splice(index, 1);
+  emit();
+  if (entry.onResolve) entry.onResolve(Boolean(result));
+  else entry.onClose?.();
+}

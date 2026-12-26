@@ -36,6 +36,7 @@
 
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import SocialChannelsEditor from './SocialChannelsEditor.jsx';
 import {
   UserCheck,
   MapPin,
@@ -104,7 +105,7 @@ export function createEmptySamfMember(overrides = {}) {
     origin_address_obj: { ...EMPTY_ADDRESS },
     residence_address_kind: 'RESIDENCE',
     residence_address_obj: { ...EMPTY_ADDRESS },
-    social_links: [{ id: 'soc-1', type: 'Zalo', value: '' }],
+    social_links: [{ id: 'soc-1', type: '', value: '' }],
     note: '',
     ...overrides,
   };
@@ -117,7 +118,7 @@ export function normalizeSamfMember(raw, defaults = {}) {
     Array.isArray(raw.social_links) && raw.social_links.length > 0
       ? raw.social_links.map((item, idx) => ({
           id: item?.id || `soc-${idx + 1}`,
-          type: item?.type || 'Zalo',
+          type: item?.type || '',
           value: item?.value || '',
         }))
       : base.social_links;
@@ -253,6 +254,12 @@ export function buildSamfSummaryRows(member, options = {}) {
     rows.push({
       label: 'Mạng xã hội',
       value: socialText || 'Chưa nhập',
+    });
+
+    const noteText = String(m.note || '').trim();
+    rows.push({
+      label: 'Ghi chú nhận diện',
+      value: noteText || 'Chưa nhập',
     });
   }
 
@@ -555,7 +562,7 @@ export default function StandardMemberForm({
     const next = (draft.social_links || []).filter((_, i) => i !== idx);
     patchDraft({
       social_links:
-        next.length > 0 ? next : [{ id: 'soc-1', type: 'Zalo', value: '' }],
+        next.length > 0 ? next : [{ id: 'soc-1', type: '', value: '' }],
     });
   };
 
@@ -564,11 +571,47 @@ export default function StandardMemberForm({
       setValidationError('Vui lòng nhập Họ và tên khai sinh.');
       return;
     }
+    if (isRequired('is_alive') && typeof draft.is_alive !== 'boolean') {
+      setValidationError('Vui lòng chọn tình trạng Còn sống hoặc Đã mất.');
+      return;
+    }
+    if (isRequired('is_clan') && typeof draft.is_clan !== 'boolean') {
+      setValidationError('Vui lòng chọn Huyết thống (Nội tộc hoặc Ngoại tộc).');
+      return;
+    }
+    if (isRequired('child_type') && !String(draft.child_type || '').trim()) {
+      setValidationError('Vui lòng chọn Thân phận con.');
+      return;
+    }
+    if (isRequired('origin_address')) {
+      const originStr = formatSamfAddressLine(draft.origin_address_obj, draft.birth_place);
+      if (String(originStr || '').trim().length < 2) {
+        setValidationError('Vui lòng chọn đầy đủ Quê quán / Nguyên quán.');
+        return;
+      }
+    }
+    if (isRequired('note') && String(draft.note || '').trim().length < 2) {
+      setValidationError('Vui lòng nhập Ghi chú nhận diện (tối thiểu 2 ký tự) để Ban Quản trị đối chiếu.');
+      return;
+    }
     if (
       isRequired('birth_year') &&
       (draft.birth_year === '' || draft.birth_year == null)
     ) {
       setValidationError('Vui lòng nhập Năm sinh.');
+      return;
+    }
+    if (
+      draft.is_alive === false &&
+      draft.birth_year !== '' &&
+      draft.birth_year != null &&
+      draft.death_year !== '' &&
+      draft.death_year != null &&
+      Number(draft.death_year) < Number(draft.birth_year)
+    ) {
+      setValidationError(
+        `Năm mất (${draft.death_year}) không được nhỏ hơn Năm sinh (${draft.birth_year}).`
+      );
       return;
     }
     onConfirm?.({
@@ -850,7 +893,10 @@ export default function StandardMemberForm({
                 <div className="space-y-2 border-t border-slate-200 pt-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-base font-bold text-slate-800">
-                      Quê quán / Nguyên quán
+                      Quê quán / Nguyên quán{' '}
+                      {isRequired('origin_address') && (
+                        <span className="text-rose-600">*</span>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -907,75 +953,62 @@ export default function StandardMemberForm({
                 </div>
               )}
 
-              {/* Mạng xã hội liên hệ */}
+              {/* Mạng xã hội liên hệ — dùng chung SocialChannelsEditor (SSOT) */}
               {!isHidden('social_links') && (
                 <div className="space-y-2.5 border-t border-slate-200 pt-3">
-                  <label className={labelCls}>Mạng xã hội liên hệ</label>
-                  {(draft.social_links || []).map((item, idx) => (
-                    <div
-                      key={item.id || idx}
-                      className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 sm:border-0 sm:bg-transparent sm:p-0"
-                    >
-                      <div className="flex items-center gap-2">
-                        <select
-                          disabled={disabled}
-                          value={item.type || 'Zalo'}
-                          onChange={(e) =>
-                            handleSocialChange(idx, 'type', e.target.value)
-                          }
-                          className="min-h-[48px] h-12 flex-1 sm:w-[136px] sm:flex-none shrink-0 rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-900"
-                        >
-                          {SAMF_SOCIAL_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                        {(draft.social_links || []).length > 1 && (
-                          <button
-                            type="button"
-                            disabled={disabled}
-                            onClick={() => handleRemoveSocial(idx)}
-                            aria-label="Xóa mạng xã hội"
-                            className="sm:hidden min-h-[48px] h-12 w-12 shrink-0 inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700"
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        disabled={disabled}
-                        value={item.value || ''}
-                        onKeyDown={(e) => e.stopPropagation()}
-                        onChange={(e) =>
-                          handleSocialChange(idx, 'value', e.target.value)
-                        }
-                        placeholder={`Số hoặc tài khoản ${item.type || 'Zalo'}...`}
-                        className={`${inputCls} flex-1 min-w-0`}
-                      />
-                      {(draft.social_links || []).length > 1 && (
-                        <button
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => handleRemoveSocial(idx)}
-                          aria-label="Xóa mạng xã hội"
-                          className="hidden sm:inline-flex min-h-[48px] h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
+                  <SocialChannelsEditor
+                    channels={(draft.social_links || []).map((item, idx) => ({
+                      id: item?.id || `soc-${idx + 1}`,
+                      platform: String(item?.platform || item?.type || '').toUpperCase(),
+                      label: item?.label || '',
+                      value: item?.value || '',
+                      qr_media_id: item?.qr_media_id || '',
+                      qr_url: item?.qr_url || '',
+                      qr_decoded_url: item?.qr_decoded_url || '',
+                      is_contact_public: item?.is_contact_public !== false,
+                    }))}
+                    onChange={(nextChannels) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        social_links: (nextChannels || []).map((ch, idx) => ({
+                          id: ch.id || `soc-${idx + 1}`,
+                          type: ch.platform || '',
+                          platform: ch.platform || '',
+                          label: ch.label || '',
+                          value: ch.value || '',
+                          qr_media_id: ch.qr_media_id || '',
+                          qr_url: ch.qr_url || '',
+                          qr_decoded_url: ch.qr_decoded_url || '',
+                          is_contact_public: ch.is_contact_public !== false,
+                        })),
+                      }))
+                    }
+                    memberId={draft.id || draft.member_id || ''}
+                    tenantId={draft.tenant_id || ''}
+                    memberName={draft.full_name || ''}
+                    allowQrUpload={Boolean(draft.id || draft.member_id)}
+                  />
+                </div>
+              )}
+
+              {/* Ghi chú nhận diện (note) */}
+              {!isHidden('note') && (
+                <div className="space-y-1.5 border-t border-slate-200 pt-3">
+                  <label className={labelCls}>
+                    Ghi chú / Thông tin nhận diện thêm{' '}
+                    {isRequired('note') && (
+                      <span className="text-rose-600">*</span>
+                    )}
+                  </label>
+                  <textarea
+                    rows={3}
                     disabled={disabled}
-                    onClick={handleAddSocial}
-                    className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 px-4 text-base font-bold text-slate-800 hover:bg-slate-100"
-                  >
-                    <Plus size={18} />
-                    <span>Thêm mạng xã hội</span>
-                  </button>
+                    value={draft.note || ''}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    onChange={(e) => patchDraft({ note: e.target.value })}
+                    placeholder="Ghi rõ đời thứ mấy, chi/phái, tên bố/mẹ của người này, nghề nghiệp hoặc nơi an táng để Ban Quản trị đối chiếu..."
+                    className="w-full resize-y rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-semibold text-slate-900 focus:border-emerald-500 focus:outline-none"
+                  />
                 </div>
               )}
             </div>
