@@ -9,6 +9,9 @@
  * - Bảo toàn 100% ma trận chuyển dịch trạng thái, context guards, entry conditions và logic ghi sổ executeGate2DbMutation.
  *
  * CHANGE LOG:
+ * - 2026-12-27T00:30:00+00:00 | [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 - Gate 2 FE] Entry condition APPROVE:
+ *   UNANCHORED + mfo_flow_id đã lưu === 'UNANCHORED_5L' không bắt buộc resolvedAnchorMemberId. Fail-Closed cho các lô
+ *   UNANCHORED khác (kể cả lô cũ không có mfo_flow_id). QX Q1-Q4.
  * - 2026-11-02T08:30:00+07:00 | 3.2.0 | Tinh giản payload proposals.update, chuẩn hóa audit và gắn timing log APPROVED.
  * - 2026-10-30T17:55:00+07:00 | 3.1.0 | Tích hợp audit.create vào các sideEffects của MFO_RESULT trên bảng proposals.
  * - 2026-10-26T10:37:00+07:00 | 3.0.2 | Thêm: xoá hạn ngay trong ghi sổ. Bỏ: chỉ xoá ở bước sau. Giữ: trạng thái đã duyệt. Lý do: hạn còn sau khi ghi sổ.
@@ -22,6 +25,7 @@ const { SRPF_ACTIONS } = require('../../../shared/frameworks/srpf/constants/acti
 const { srpfError, SRPF_ERROR_CODES } = require('../../../shared/frameworks/srpf/errors/srpfCreateError');
 const { executeGate2DbMutation } = require('../mfo.gate2');
 const { evaluateConcretizationCompleteness } = require('../mfo.smp.js');
+const { readPersistedMfoFlowId } = require('../mfo.payload.js');
 
 const { recordSubmission, recordReview } = require('../mfo.history.js');
 
@@ -102,7 +106,11 @@ const mfoResultProcessDefinition = Object.freeze({
 
     if (action === SRPF_ACTIONS.APPROVE) {
       const lotMode = String(currentPayload.lot_mode || 'ANCHORED').toUpperCase();
-      if (lotMode === 'UNANCHORED') {
+      // [AMEND-MFO-2026-02 V1.2 - Gate 2 FE] Đọc mfo_flow_id đã lưu (không suy diễn). ANC-0 / UNANCHORED_5L
+      // không bắt buộc resolvedAnchorMemberId tại Cửa 2 (khớp mfo.service.approveResult và mfo.gate2).
+      const isUnanchored5LFlow =
+        lotMode === 'UNANCHORED' && readPersistedMfoFlowId(currentPayload) === 'UNANCHORED_5L';
+      if (lotMode === 'UNANCHORED' && !isUnanchored5LFlow) {
         const incoming = arguments[0]?.payload || {};
         const resolvedAnchorId = incoming.resolved_anchor_member_id || incoming.resolvedAnchorMemberId || null;
         const proposedAnchorId = currentPayload.proposed_anchor_member_id || null;

@@ -13,6 +13,9 @@
  *   + getFullMfoSet raw SQL gắn tenant_id tường minh. Không dùng include lồng.
  * - Bảo tồn 100% kiến trúc tương thích SRPF Engine và các thuật toán dựng cây 5L.
  * CHANGELOGS:
+ * - 2026-12-27T00:30:00+00:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 - Gate 2 FE] getDraftPayload
+ *   (detail mà AdminMfoPlanPage đọc) trả thêm lot_mode, mfo_flow_id đã lưu (readPersistedMfoFlowId, không suy diễn),
+ *   lot_title, source_citation, proposed_anchor_member_id, reused_existing_members. QX Q1-Q4: chỉ bổ sung trường đọc.
  * - 2026-12-26T23:45:00+07:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2] approvePlan (Cửa 1) & approveResult (Cửa 2): ANC-0 / UNANCHORED_5L (đọc mfo_flow_id đã lưu, không suy diễn) thiếu granted_generation -> GRANTED_GENERATION_REQUIRED (SSOT), bỏ mặc định = 1; Cửa 2 không bắt buộc resolvedAnchorMemberId cho UNANCHORED_5L; createPlan chuyển mfo_flow_id đã lưu vào payload lô, bỏ qua giá trị client gửi. Giữ nguyên logic cũ cho các lô khác (Tuân thủ QX Q1-Q4).
  * - 2026-12-26T17:10:40+00:00: [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 - Review] saveDraft (triển khai thực tế được controller gọi) đọc kèm payload->>'mfo_flow_id' và payload->>'source_onboarding_case_id' trong câu đọc hiện có và copy lại vào payloadToSave khi lưu lại bản nháp (Tuân thủ QX Q1-Q4).
  */
@@ -1514,6 +1517,15 @@ const mfoService = {
       result_ok: Boolean(payload.result_ok),
       granted_generation: payload.granted_generation ?? null,
       granted_branch_id: payload.granted_branch_id ?? null,
+
+      // [AMEND-MFO-2026-02 V1.2 - Gate 2 FE] Trả lot_mode và mfo_flow_id đã lưu bền vững (chỉ đọc,
+      // không suy diễn) để AdminMfoPlanPage nhận diện ANC-0 / UNANCHORED_5L tại Cửa 2.
+      lot_mode: payload.lot_mode ?? null,
+      mfo_flow_id: readPersistedMfoFlowId(payload),
+      lot_title: payload.lot_title ?? null,
+      source_citation: payload.source_citation ?? null,
+      proposed_anchor_member_id: payload.proposed_anchor_member_id ?? null,
+      reused_existing_members: Array.isArray(payload.reused_existing_members) ? payload.reused_existing_members : [],
     };
   },
 
