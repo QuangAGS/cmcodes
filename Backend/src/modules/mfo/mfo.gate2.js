@@ -405,6 +405,7 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
   // [AMEND-MFO-2026-02 V1.2] Gate 2 đọc lại mfo_flow_id đã lưu bền vững lúc handoff, KHÔNG suy diễn lại.
   const persistedMfoFlowId = readPersistedMfoFlowId(rootPayload);
   const isUnanchored5LFlow = lotMode === 'UNANCHORED' && persistedMfoFlowId === 'UNANCHORED_5L';
+  console.info('[GATE2_DEBUG]', { ticketId, lotMode, persistedMfoFlowId, isUnanchored5LFlow, payloadGen: rootPayload.granted_generation, reviewGen: reviewBody.granted_generation });
 
   let samePersonAttributeDiff = null;
   if (isUnanchored5LFlow) {
@@ -719,11 +720,18 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
   const t3 = Date.now();
   for (const child of children) {
     const smp = staging[child.id] || {};
-    const parentId = ownerIdOf(child.parent_node_id, memberMap);
-
+    let parentId = ownerIdOf(child.parent_node_id, memberMap);
+    if (isUnanchored5LFlow && (!parentId || !memberCache.has(parentId) || memberCache.get(parentId)?.generation == null)) {
+      const line0Id = memberMap.get('line-0') || memberMap.get('line0');
+      if (line0Id && memberCache.get(line0Id)?.generation != null) {
+        parentId = line0Id;
+      }
+    }
     if (!parentId) fail('Thiếu người đời trên để tính đời.', 422, 'MFO_GENERATION_REQUIRED');
     const parent = memberCache.get(parentId);
-    const generation = generationAfter(parent);
+    const generation = isUnanchored5LFlow && (!parent || parent.generation == null)
+      ? Number(rootPayload.granted_generation ?? reviewBody.granted_generation ?? reviewBody.generation ?? 1) + Number(child.depth || 1)
+      : generationAfter(parent);
 
     const link = String(child.link || '');
     const unionKey = link.startsWith('union:') ? link.split(':')[1] : null;

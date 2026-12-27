@@ -1515,6 +1515,8 @@ const mfoService = {
       plan_ok: Boolean(payload.plan_ok),
       result_submitted: Boolean(payload.result_submitted),
       result_ok: Boolean(payload.result_ok),
+      lot_mode: payload.lot_mode || 'ANCHORED',
+      mfo_flow_id: readPersistedMfoFlowId(payload),
       granted_generation: payload.granted_generation ?? null,
       granted_branch_id: payload.granted_branch_id ?? null,
 

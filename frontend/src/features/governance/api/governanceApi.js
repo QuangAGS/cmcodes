@@ -22,7 +22,7 @@ export async function getGovernanceContext() {
 }
 
 export async function getMfoSeedContext() {
-  const res = await apiClient.get('/mfo/seed-context');
+  const res = await apiClient.get('/mfo/plans/seed-context');
   return res.data?.data || res.data;
 }
 

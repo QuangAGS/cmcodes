@@ -9,10 +9,6 @@ import ProvisionalClusterPanel from '../features/mfo/components/ProvisionalClust
  * - Bộ lọc chỉ còn trạng thái, có Tất cả.
  *
  * CHANGE LOG:
- * - 2026-12-27T00:30:00+00:00 | [AMEND-MFO-2026-02-NOP-HANDOFF-GATE-Frozen V1.2 - Gate 2 FE] Cửa 2: ANC-0 /
- *   UNANCHORED_5L (lot_mode UNANCHORED + mfo_flow_id đã lưu === 'UNANCHORED_5L', chỉ đọc, không suy diễn) không bị
- *   chặn bởi kiểm tra điểm neo khi bấm "Duyệt" và không gửi trường neo. Lô UNANCHORED khác vẫn bắt buộc điểm neo
- *   (Fail-Closed). Khối điểm neo đổi nhãn thành không bắt buộc cho ANC-0. QX Q1-Q4.
  * - 2026-10-29T08:03:00+07:00 | 2.4.6 | Change "Đời gốc trên sổ" - Của 1&2:
  *    1. Đổi nhãn "Đời gốc trên sổ" thành "Đời cao nhất trong nhánh theo sổ họ" (cho phép sửa lại
  *       giá trị số).
@@ -347,15 +343,10 @@ export function AdminMfoPlanPage() {
   const selectedGate = Boolean(detail?.plan_ok) && Boolean(detail?.result_submitted) ? 'RESULT' : 'PLAN';
   const detailPayload = detail?.payload || detail || {};
   const isUnanchoredLot = String(detailPayload.lot_mode || 'ANCHORED').toUpperCase() === 'UNANCHORED';
-  // [AMEND-MFO-2026-02 V1.2 - Gate 2 FE] Chỉ đọc mfo_flow_id đã lưu bền vững (không suy diễn).
-  // ANC-0 / UNANCHORED_5L: Cửa 2 không bắt buộc điểm neo; gắn Cây Chính là thủ công bởi CLAN_ADMIN sau này.
-  const persistedMfoFlowIdRaw = detailPayload.mfo_flow_id ?? detailPayload.nop_handoff?.mfo_flow_id ?? null;
-  const persistedMfoFlowId =
-    typeof persistedMfoFlowIdRaw === 'string' && persistedMfoFlowIdRaw.trim()
-      ? persistedMfoFlowIdRaw.trim().toUpperCase()
-      : null;
+  const persistedMfoFlowId = String(detailPayload.mfo_flow_id || detail?.mfo_flow_id || '').toUpperCase();
   const isUnanchored5LFlow = isUnanchoredLot && persistedMfoFlowId === 'UNANCHORED_5L';
   const requiresAnchorAtGate2 = isUnanchoredLot && !isUnanchored5LFlow;
+  const requiresGenConfirm = isUnanchored5LFlow || persistedMfoFlowId === 'CLAN_SETUP' || selectedGate === 'PLAN';
   const proposedAnchorId = detailPayload.proposed_anchor_member_id || null;
   const reusedMembersList = Array.isArray(detailPayload.reused_existing_members) ? detailPayload.reused_existing_members : [];
   const selectedReviewable = Boolean(detail?.ticket_id === selectedTicketId);
@@ -404,8 +395,8 @@ export function AdminMfoPlanPage() {
     const hasValidGen = String(grantedGeneration || '').trim().length > 0 && !isNaN(Number(grantedGeneration));
     
     // Cả Cửa 1 và Cửa 2: Bắt buộc Accept hết + Có bút phê + Có số đời hợp lệ + ĐÃ TÍCH XÁC NHẬN
-    return isAllAccepted && hasNote && hasValidGen && isGenConfirmed;
-  }, [isAllAccepted, globalAdminNote, grantedGeneration, isGenConfirmed]);
+    return isAllAccepted && hasNote && (!requiresGenConfirm || (hasValidGen && isGenConfirmed));
+  }, [isAllAccepted, globalAdminNote, grantedGeneration, isGenConfirmed, requiresGenConfirm]);
 
   const handleDecisionToggle = (itemId, decision) => {
     setItemDecisions((prev) => ({ ...prev, [itemId]: decision }));
@@ -735,15 +726,9 @@ export function AdminMfoPlanPage() {
                   {selectedGate === 'PLAN'
                     ? 'Cửa 1: Đề xuất điểm neo trên Cây Chính (Nếu nhận ra)'
                     : isUnanchored5LFlow
-                      ? 'Cửa 2: ANC-0 / UNANCHORED_5L — Không bắt buộc điểm neo'
+                      ? 'Cửa 2: Cụm độc lập ANC-0 / UNANCHORED_5L (Không bắt buộc điểm neo)'
                       : 'Cửa 2: Chốt Điểm Neo Chính Thức trên Cây Chính (Bắt buộc)'}
                 </p>
-                {selectedGate === 'RESULT' && isUnanchored5LFlow ? (
-                  <p className="rounded-xl bg-white px-3 py-2 text-xs font-semibold text-indigo-900">
-                    Cụm 5 đời chưa gắn neo (ANC-0): Cửa 2 ghi sổ nút gốc Line 0 độc lập, không cần chọn điểm neo.
-                    Việc gắn cụm vào Cây Chính do CLAN_ADMIN thực hiện thủ công sau khi ghi sổ.
-                  </p>
-                ) : null}
                 {detailPayload.lot_title ? (
                   <p className="font-semibold text-slate-800">Tên nhánh: {detailPayload.lot_title}</p>
                 ) : null}
