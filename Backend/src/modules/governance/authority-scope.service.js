@@ -10,6 +10,7 @@
  * SSOT        : ARCH-SPEC-RBAC-REBAC-2026-V1.3 | FTDI-PRACTICAL-SPEC-1.0.5 |
  *               PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.3
  * CHANGELOGS  :
+ *   - [v1.0.7-S01-ALS] (2026-12-27): Bảo toàn ALS tenantContext bằng runWithTenantContext trước mỗi truy vấn STRICT_TENANT_MODELS (member_offices, branches, profile_edit_grants) trong resolveAuthorityContext phòng trường hợp Prisma N-API làm rơi ALS sau await GLOBAL_MODELS (Tuân thủ S0.1, Fail-Closed, QX Q1-Q4).
  *   - [v1.0.6-WAVE5-QX] (2026-12-05): So sánh valid_from <= endOfToday để nhận diện nhiệm kỳ bổ nhiệm ngay trong ngày (Tuân thủ Q1-Q4).
  *   - [v1.0.5-WAVE5-QX] (2026-12-05): Trả kèm multi_cluster_grant trong mode ANCHORED_SUBTREE khi MX sở hữu đồng thời SUBTREE_EXPAND và UNANCHORED_5L (Tuân thủ Q1-Q4).
  *   - [v1.0.1-WAVE5-L0] (2026-12-05): Khởi tạo tập trung tại src/modules/governance/.
@@ -18,6 +19,24 @@
  */
 
 const prisma = require('../../lib/prisma');
+const { tenantContext, runWithTenantContext } = prisma;
+
+function withActiveTenantContext(tenantId, userId, fn) {
+  if (!tenantId || typeof runWithTenantContext !== 'function') {
+    return fn();
+  }
+  const current = tenantContext && typeof tenantContext.getStore === 'function'
+    ? tenantContext.getStore()
+    : null;
+  const currentTid = current && (current.activeTenantId || current.tenantId);
+  if (currentTid && currentTid === tenantId) {
+    return fn();
+  }
+  return runWithTenantContext(
+    { tenantId, activeTenantId: tenantId, userId: userId || null, allowUnscoped: false },
+    fn
+  );
+}
 
 /**
  * Danh sách mã chức danh cấp Toàn họ (branch_id = NULL trong member_offices)
@@ -135,7 +154,7 @@ async function resolveAuthorityContext(tenantId, userId, tx = prisma) {
 
   // TẦNG 2: CHỨC DANH ĐƯƠNG NHIỆM (member_offices) + MỞ RỘNG CHI CON ĐỆ QUY
   const activeOffices = memberId
-    ? await tx.member_offices.findMany({
+    ? await withActiveTenantContext(tenantId, userId, () => tx.member_offices.findMany({
         where: {
           tenant_id: tenantId,
           member_id: memberId,
@@ -144,7 +163,7 @@ async function resolveAuthorityContext(tenantId, userId, tx = prisma) {
           valid_from: { lte: endOfToday },
           OR: [{ valid_to: null }, { valid_to: { gte: today } }],
         },
-      })
+      }))
     : [];
 
   const officeCodes = new Set(activeOffices.map((o) => o.office));
@@ -160,7 +179,7 @@ async function resolveAuthorityContext(tenantId, userId, tx = prisma) {
   let allBranches = [];
 
   if (isClanLeader || directLeaderBranchIds.length > 0) {
-    allBranches = await tx.branches.findMany({
+    allBranches = await withActiveTenantContext(tenantId, userId, () => tx.branches.findMany({
       where: { tenant_id: tenantId, deleted_at: null },
       select: {
         id: true,
@@ -168,7 +187,7 @@ async function resolveAuthorityContext(tenantId, userId, tx = prisma) {
         origin_member_id: true,
         max_generation_span: true,
       },
-    });
+    }));
 
     if (isClanLeader) {
       managedBranchIds = allBranches.map((b) => b.id);
@@ -179,7 +198,7 @@ async function resolveAuthorityContext(tenantId, userId, tx = prisma) {
 
   // TẦNG 3: ỦY QUYỀN ĐỘNG (profile_edit_grants) & NGUỒN SỬ LIỆU MX
   const now = new Date();
-  const activeGrants = await tx.profile_edit_grants.findMany({
+  const activeGrants = await withActiveTenantContext(tenantId, userId, () => tx.profile_edit_grants.findMany({
     where: {
       tenant_id: tenantId,
       status: 'HIEU_LUC',
@@ -205,7 +224,7 @@ async function resolveAuthorityContext(tenantId, userId, tx = prisma) {
       },
     },
     orderBy: { created_at: 'desc' },
-  });
+  }));
 
   // Lọc các grant còn quota sử dụng (quota === null nghĩa là không giới hạn)
   const usableGrants = activeGrants.filter(

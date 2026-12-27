@@ -140,3 +140,63 @@ test('không có JWT nhưng có x-tenant-slug giả: vẫn 401 (không mở đư
   assert.equal(r.status, 401);
   assert.equal(calls.length, 0);
 });
+
+test('resolveAuthorityContext bảo toàn ALS cho member_offices, branches, profile_edit_grants kể cả khi ALS bị rơi sau await GLOBAL_MODELS', async () => {
+  const { resolveAuthorityContext } = require('../modules/governance/authority-scope.service');
+  const seen = {};
+  const fakeTx = {
+    users: {
+      findFirst: async () => ({ id: USER, role: 'USER', status: 'DA_DUYET', member_id: 'mem-1' }),
+    },
+    user_member_links: {
+      findFirst: async () => ({ id: 'link-1', status: 'DA_DUYET', member_id: 'mem-1', metadata: {} }),
+    },
+    member_offices: {
+      findMany: async () => {
+        seen.member_offices = tenantContext.getStore() || null;
+        return [{ office: 'TRUONG_HO', branch_id: null }];
+      },
+    },
+    branches: {
+      findMany: async () => {
+        seen.branches = tenantContext.getStore() || null;
+        return [{ id: 'br-1', parent_id: null, origin_member_id: null, max_generation_span: 5 }];
+      },
+    },
+    profile_edit_grants: {
+      findMany: async () => {
+        seen.profile_edit_grants = tenantContext.getStore() || null;
+        return [];
+      },
+    },
+  };
+
+  // Gọi hoàn toàn ngoài ALS (mô phỏng Prisma N-API làm rơi ALS sau Promise.all)
+  assert.equal(tenantContext.getStore(), undefined);
+  const ctx = await resolveAuthorityContext(TENANT, USER, fakeTx);
+  assert.equal(ctx.isClanLeader, true);
+  for (const model of ['member_offices', 'branches', 'profile_edit_grants']) {
+    assert.ok(seen[model], `missing ALS on ${model}`);
+    assert.equal(seen[model].tenantId, TENANT);
+    assert.equal(seen[model].activeTenantId, TENANT);
+    assert.equal(seen[model].allowUnscoped, false);
+  }
+});
+
+test('resolveAuthorityContext không mở allowUnscoped hay bịa ALS khi tenantId null (Fail-Closed)', async () => {
+  const { resolveAuthorityContext } = require('../modules/governance/authority-scope.service');
+  let captured = 'NOT_CALLED';
+  const fakeTx = {
+    users: { findFirst: async () => ({ id: USER, role: 'USER', status: 'DA_DUYET', member_id: 'mem-1' }) },
+    user_member_links: { findFirst: async () => ({ id: 'link-1', status: 'DA_DUYET', member_id: 'mem-1', metadata: {} }) },
+    member_offices: {
+      findMany: async () => {
+        captured = tenantContext.getStore() || null;
+        return [];
+      },
+    },
+    profile_edit_grants: { findMany: async () => [] },
+  };
+  await resolveAuthorityContext(null, USER, fakeTx);
+  assert.equal(captured, null);
+});

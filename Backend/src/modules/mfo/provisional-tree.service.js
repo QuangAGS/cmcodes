@@ -11,6 +11,7 @@
  * SSOT        : PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.3 (Mục 4, 5.1, 5.2, 7) |
  *               PLAN-MFO-2026-UNIFIED-E2E-IMPL-V2.3-FINAL (Mục 3.2, Lát 2)
  * CHANGELOGS  :
+ *   - [v1.0.6-S01-ALS] (2026-12-27): Bọc các truy vấn đọc STRICT_TENANT_MODELS (listProvisionalTrees, getProvisionalTreeById, searchReferencesForCluster) trong runWithTenantContext để đảm bảo ALS luôn được bảo toàn sau mọi await (Tuân thủ S0.1, Fail-Closed, QX Q1-Q4).
  *   - [v1.0.5-WAVE5-QX] (2026-12-05): Tách bạch định mức cụm dự bị từ authCtx.multiClusterGrant (UNANCHORED_5L) độc lập với SUBTREE_EXPAND (Tuân thủ Q1-Q4).
  *   - [v1.0.3-WAVE5-QX] (2026-12-05): Chuyển sang prisma.withTransaction({ tenantId, actorId }) chuẩn src/lib/prisma.js (Tuân thủ Q1-Q4).
  *   - [v1.0.2-WAVE5-QX] (2026-12-05): Chuẩn hóa (prisma.raw || prisma).$transaction
@@ -21,6 +22,24 @@
 
 const crypto = require('crypto');
 const prisma = require('../../lib/prisma');
+const { tenantContext, runWithTenantContext } = prisma;
+
+function withActiveTenantContext(tenantId, userId, fn) {
+  if (!tenantId || typeof runWithTenantContext !== 'function') {
+    return fn();
+  }
+  const current = tenantContext && typeof tenantContext.getStore === 'function'
+    ? tenantContext.getStore()
+    : null;
+  const currentTid = current && (current.activeTenantId || current.tenantId);
+  if (currentTid && currentTid === tenantId) {
+    return fn();
+  }
+  return runWithTenantContext(
+    { tenantId, activeTenantId: tenantId, userId: userId || null, allowUnscoped: false },
+    fn
+  );
+}
 const { createError } = require('../../shared/errors/createError');
 const {
   resolveAuthorityContext,
@@ -183,7 +202,7 @@ async function listProvisionalTrees(tenantId, userId, filters = {}) {
     where.created_by_user_id = userId;
   }
 
-  return prisma.provisional_trees.findMany({
+  return withActiveTenantContext(tenantId, userId, () => prisma.provisional_trees.findMany({
     where,
     include: {
       createdByUser: { select: { id: true, name: true } },
@@ -194,11 +213,11 @@ async function listProvisionalTrees(tenantId, userId, filters = {}) {
       _count: { select: { nodes: true } },
     },
     orderBy: { created_at: 'desc' },
-  });
+  }));
 }
 
 async function getProvisionalTreeById(tenantId, userId, treeId) {
-  const tree = await prisma.provisional_trees.findFirst({
+  const tree = await withActiveTenantContext(tenantId, userId, () => prisma.provisional_trees.findFirst({
     where: { id: treeId, tenant_id: tenantId, deleted_at: null },
     include: {
       createdByUser: { select: { id: true, name: true } },
@@ -221,7 +240,7 @@ async function getProvisionalTreeById(tenantId, userId, treeId) {
         },
       },
     },
-  });
+  }));
 
   if (!tree) {
     throw createError('ERR_COMMON_NOT_FOUND', 'Không tìm thấy cụm phả hệ dự bị.');
@@ -377,7 +396,7 @@ async function searchReferencesForCluster(tenantId, userId, query = '', excludeT
 
   const memberScopeWhere = await buildMemberSearchScopeWhere(tenantId, userId);
 
-  const [mainMembers, provisionalNodes] = await Promise.all([
+  const [mainMembers, provisionalNodes] = await withActiveTenantContext(tenantId, userId, () => Promise.all([
     prisma.members.findMany({
       where: {
         ...memberScopeWhere,
@@ -420,7 +439,7 @@ async function searchReferencesForCluster(tenantId, userId, query = '', excludeT
       },
       take: 20,
     }),
-  ]);
+  ]));
 
   return {
     main_members: mainMembers,
