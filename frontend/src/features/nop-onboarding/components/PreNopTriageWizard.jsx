@@ -595,10 +595,8 @@ export default function PreNopTriageWizard({
                 const isInternalClan = rel === 'noi';
                 const currentGender = String(state.spfMember?.gender || 'NAM').toUpperCase();
                 const inferredChildType = isInternalClan
-                  ? 'CON_DE'
-                  : currentGender === 'NU'
-                    ? 'CON_DAU'
-                    : 'CON_RE';
+                  ? 'BIOLOGICAL'
+                  : null;
                 dispatch({
                   type: 'UPDATE_SPF_MEMBER',
                   patch: {

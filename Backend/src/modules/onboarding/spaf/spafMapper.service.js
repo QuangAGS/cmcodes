@@ -122,7 +122,7 @@ function normalizeSpafRelative(rel = {}) {
       rel.gender ||
       (safeRole === 'ME' || safeRole === 'BA' ? 'NU' : 'NAM'),
     is_clan: typeof rel.is_clan === 'boolean' ? rel.is_clan : null,
-    child_type: rel.child_type || 'CON_DE',
+    child_type: rel.child_type || 'BIOLOGICAL',
     birth_date: isUnknown
       ? { day: '', month: '', year: '', is_lunar: false, note: '' }
       : normalizeSamfDateStruct(rel, 'birth', false),
@@ -188,7 +188,7 @@ function toCanonicalSpaf(rawInput = {}, existingSpaf = null) {
         : typeof prevSpf.is_clan === 'boolean'
           ? prevSpf.is_clan
           : null,
-    child_type: src.child_type || prevSpf.child_type || 'CON_DE',
+    child_type: src.child_type || prevSpf.child_type || 'BIOLOGICAL',
     alias: String(src.alias ?? prevSpf.alias ?? '').trim(),
     origin_address: {
       kind: src.origin_address_kind || prevSpf.origin_address?.kind || 'ORIGIN',

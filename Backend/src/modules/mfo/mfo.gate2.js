@@ -73,17 +73,33 @@ function refuseIfOnBook(members, { fullName, fatherId, motherId }) {
 
 function mapChildTypeToParentageType(childType) {
   switch (childType) {
+    case 'ADOPTIVE':
     case 'CON_NUOI':
       return 'ADOPTIVE';
+    case 'FOSTER':
     case 'CON_DO_DAU':
       return 'FOSTER';
+    case 'STEPCHILD':
     case 'CON_RIENG':
       return 'STEPCHILD';
+    case 'OTHER':
     case 'KHAC':
       return 'OTHER';
+    case 'BIOLOGICAL':
     case 'CON_DE':
     default:
       return 'BIOLOGICAL';
+  }
+}
+
+function mapParentageTypeToLegacyChildType(val) {
+  switch (val) {
+    case 'ADOPTIVE': return 'CON_NUOI';
+    case 'FOSTER': return 'CON_DO_DAU';
+    case 'STEPCHILD': return 'CON_RIENG';
+    case 'OTHER': return 'KHAC';
+    case 'BIOLOGICAL': return 'CON_DE';
+    default: return val || 'CON_DE';
   }
 }
 
@@ -433,8 +449,16 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
         branch_id: rootPayload.granted_branch_id || null,
         status: 'CHINH_THUC',
         is_alive: line0Smp.is_alive !== false,
+        birth_day: line0Smp.birth_day || null,
+        birth_month: line0Smp.birth_month || null,
         birth_year: line0Smp.birth_year || null,
+        is_birth_lunar: Boolean(line0Smp.is_birth_lunar),
+        birth_note: line0Smp.birth_note || null,
+        death_day: line0Smp.death_day || null,
+        death_month: line0Smp.death_month || null,
         death_year: line0Smp.death_year || null,
+        is_death_lunar: Boolean(line0Smp.is_death_lunar),
+        death_note: line0Smp.death_note || null,
         father_id: null,
         mother_id: null,
         note: line0Smp.note || null,
@@ -543,8 +567,16 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
           branch_id: rootPayload.granted_branch_id || null,
           status: 'CHINH_THUC',
           is_alive: line0Smp.is_alive !== false,
+          birth_day: line0Smp.birth_day || null,
+          birth_month: line0Smp.birth_month || null,
           birth_year: line0Smp.birth_year || null,
+          is_birth_lunar: Boolean(line0Smp.is_birth_lunar),
+          birth_note: line0Smp.birth_note || null,
+          death_day: line0Smp.death_day || null,
+          death_month: line0Smp.death_month || null,
           death_year: line0Smp.death_year || null,
+          is_death_lunar: Boolean(line0Smp.is_death_lunar),
+          death_note: line0Smp.death_note || null,
           father_id: line0FatherId,
           mother_id: line0MotherId,
           note: line0Smp.note || null,
@@ -683,7 +715,17 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
         branch_id: smp.branch_id || null,
         status: 'CHINH_THUC',
         is_alive: smp.is_alive !== false,
+        birth_day: smp.birth_day || null,
+        birth_month: smp.birth_month || null,
         birth_year: smp.birth_year || smp.partner_birth_year || null,
+        is_birth_lunar: Boolean(smp.is_birth_lunar),
+        birth_note: smp.birth_note || null,
+        death_day: smp.death_day || null,
+        death_month: smp.death_month || null,
+        death_year: smp.death_year || null,
+        is_death_lunar: Boolean(smp.is_death_lunar),
+        death_note: smp.death_note || null,
+        note: smp.note || null,
         created_by: actorId || null,
         created_by_member_id: spouseCreatorMemberId,
         changed_by: actorId,
@@ -777,10 +819,17 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
         branch_id: smp.branch_id || null,
         status: 'CHINH_THUC',
         is_alive: smp.is_alive !== false,
-        child_type: childType,
+        child_type: mapParentageTypeToLegacyChildType(childType),
         birth_day: smp.birth_day || null,
         birth_month: smp.birth_month || null,
         birth_year: smp.birth_year || null,
+        is_birth_lunar: Boolean(smp.is_birth_lunar),
+        birth_note: smp.birth_note || null,
+        death_day: smp.death_day || null,
+        death_month: smp.death_month || null,
+        death_year: smp.death_year || null,
+        is_death_lunar: Boolean(smp.is_death_lunar),
+        death_note: smp.death_note || null,
         sibling_seq: child.sibling_seq != null ? Number(child.sibling_seq) : null,
         parent_union_id: unionId,
         father_id: fatherId,

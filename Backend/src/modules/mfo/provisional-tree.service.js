@@ -317,7 +317,7 @@ async function upsertProvisionalTreeNodes(tenantId, userId, treeId, nodesPayload
           parent_node_id: raw.parent_node_id || null,
           spouse_of_node_id: raw.spouse_of_node_id || null,
           spouse_order: raw.spouse_of_node_id ? (computedSpouseOrder || 1) : 1,
-          child_type: raw.child_type || 'CON_DE',
+          child_type: raw.child_type || 'BIOLOGICAL',
           hint_main_member_id: raw.hint_main_member_id || null,
           hint_provisional_node_id: raw.hint_provisional_node_id || null,
         },

@@ -1513,6 +1513,54 @@ const mfoService = {
       result_submitted: Boolean(payload.result_submitted),
       result_ok: Boolean(payload.result_ok),
       lot_mode: payload.lot_mode || 'ANCHORED',
+      lot_title: payload.lot_title || null,
+      source_citation: payload.source_citation || null,
+      proposed_anchor_member_id: payload.proposed_anchor_member_id || null,
+      source_onboarding_case_id: payload.source_onboarding_case_id || null,
+      nop_context: await (async () => {
+        const ctx = {
+          submitter_name: null,
+          applicant_name: null,
+          grandparents: null,
+          parents: null,
+          spouse: null,
+          clue_note: payload.note || null,
+        };
+        const caseId = payload.source_onboarding_case_id;
+        if (!caseId) return ctx;
+        try {
+          const obRow = await prisma.onboarding_cases.findFirst({
+            where: { id: String(caseId), deleted_at: null },
+            select: { id: true, metadata: true },
+          });
+          const meta = obRow?.metadata && typeof obRow.metadata === 'object' ? obRow.metadata : {};
+          const rapSeed = meta.rap_seed && typeof meta.rap_seed === 'object' ? meta.rap_seed : {};
+          const spCore = rapSeed.sp_core && typeof rapSeed.sp_core === 'object' ? rapSeed.sp_core : {};
+          const spExt = rapSeed.sp_extended && typeof rapSeed.sp_extended === 'object' ? rapSeed.sp_extended : {};
+          const spaf = meta.spaf && typeof meta.spaf === 'object' ? meta.spaf : {};
+          const d = { ...meta, ...spaf, ...rapSeed, ...spExt, ...spCore };
+
+          ctx.applicant_name =
+            d.applicant_name || d.full_name || spCore.full_name || null;
+          ctx.submitter_name =
+            d.submitter_name || d.proxy_name || d.declared_by_name || ctx.applicant_name;
+          ctx.grandparents =
+            [
+              d.paternal_grandfather_name || d.grandfather_name || spExt.grandfather_name,
+              d.paternal_grandmother_name || d.grandmother_name || spExt.grandmother_name,
+            ].filter(Boolean).join(' — ') || null;
+          ctx.parents =
+            [
+              d.father_name || spExt.father_name,
+              d.mother_name || spExt.mother_name,
+            ].filter(Boolean).join(' — ') || null;
+          ctx.spouse = d.spouse_name || spExt.spouse_name || null;
+          ctx.clue_note = d.clue_note || d.branch_note || d.note || rapSeed.source_citation || ctx.clue_note;
+        } catch (err) {
+          console.warn('[MFO_NOP_CONTEXT_READ_WARN]', err && err.message);
+        }
+        return ctx;
+      })(),
       mfo_flow_id: readPersistedMfoFlowId(payload),
       granted_generation: payload.granted_generation ?? null,
       granted_branch_id: payload.granted_branch_id ?? null,

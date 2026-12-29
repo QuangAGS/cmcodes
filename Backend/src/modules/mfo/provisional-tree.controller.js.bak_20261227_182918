@@ -1,0 +1,128 @@
+/**
+ * ============================================================================
+ * PATH        : gia-pha-backend/src/modules/mfo/provisional-tree.controller.js
+ * DATETIME    : 2026-12-05T21:45:00+07:00
+ * VERSION     : 1.0.0-WAVE5-L2
+ * DESCRIPTION : Controller REST API cho Kho Cụm Phả hệ Dự bị (/api/provisional-trees/*).
+ * SSOT        : PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.3 (Mục 7)
+ * CHANGELOGS  :
+ *   - [v1.0.0-WAVE5-L2] (2026-12-05): Khởi tạo mới trong Wave 5.2 (Lát 2).
+ * ============================================================================
+ */
+
+const asyncHandler = require('../../shared/errors/asyncHandler');
+const provisionalService = require('./provisional-tree.service');
+const provisionalGateService = require('./provisional-tree.gate.service');
+
+const postCreateTree = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const created = await provisionalService.createProvisionalTree(
+    req.tenantId,
+    userId,
+    req.body,
+    req.correlationId
+  );
+  return res.status(201).json({ ok: true, data: created });
+});
+
+const getListTrees = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const items = await provisionalService.listProvisionalTrees(
+    req.tenantId,
+    userId,
+    req.query || {}
+  );
+  return res.json({ ok: true, data: items });
+});
+
+const getSearchReferences = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const result = await provisionalService.searchReferencesForCluster(
+    req.tenantId,
+    userId,
+    req.query?.q || '',
+    req.query?.exclude_tree_id || null
+  );
+  return res.json({ ok: true, data: result });
+});
+
+const getTreeDetail = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const tree = await provisionalService.getProvisionalTreeById(
+    req.tenantId,
+    userId,
+    req.params.id
+  );
+  return res.json({ ok: true, data: tree });
+});
+
+const putTreeNodes = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const nodes = await provisionalService.upsertProvisionalTreeNodes(
+    req.tenantId,
+    userId,
+    req.params.id,
+    req.body?.nodes || []
+  );
+  return res.json({ ok: true, data: nodes });
+});
+
+const postSubmitGate1 = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const updated = await provisionalService.submitProvisionalTreeGate1(
+    req.tenantId,
+    userId,
+    req.params.id,
+    req.correlationId
+  );
+  return res.json({ ok: true, data: updated });
+});
+
+
+const postVerifyGate1 = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const updated = await provisionalGateService.verifyProvisionalTreeGate1(
+    req.tenantId,
+    userId,
+    req.params.id,
+    req.body || {},
+    req.correlationId
+  );
+  return res.json({ ok: true, data: updated });
+});
+
+const postAttachAnchor = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const updated = await provisionalGateService.attachAnchorToProvisionalTree(
+    req.tenantId,
+    userId,
+    req.params.id,
+    req.body || {},
+    req.correlationId
+  );
+  return res.json({ ok: true, data: updated });
+});
+
+const postGate2Commit = asyncHandler(async (req, res) => {
+  const userId = req.userId || req.user?.id;
+  const result = await provisionalGateService.commitProvisionalTreeGate2(
+    req.tenantId,
+    userId,
+    req.params.id,
+    req.body || {},
+    req.correlationId
+  );
+  return res.json({ ok: true, data: result });
+});
+
+module.exports = {
+  postVerifyGate1,
+  postAttachAnchor,
+  postGate2Commit,
+  postCreateTree,
+  getListTrees,
+  getSearchReferences,
+  getTreeDetail,
+  putTreeNodes,
+  postSubmitGate1,
+};

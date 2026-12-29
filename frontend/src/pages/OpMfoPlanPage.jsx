@@ -808,7 +808,7 @@ export function OpMfoPlanPage() {
 
   const handleNodeDragStop = useCallback(
     (event, draggedNode) => {
-      if (isReadOnly || profileModeRef.current) return;
+      if (isReadOnly) return;
       const depth = Number(draggedNode?.data?.depth ?? 0);
       const lockedY = depth * 310;
 
@@ -1651,7 +1651,7 @@ export function OpMfoPlanPage() {
     if (!isGate2) return nodes;
     return projectProfiles(nodes, profileStaging).map((node) => ({
       ...node,
-      draggable: false,
+      draggable: !isReadOnly && node.type !== 'emptyNode',
       data: {
         ...node.data,
         isReadOnly: node.type === 'emptyNode',
@@ -1961,10 +1961,10 @@ export function OpMfoPlanPage() {
             fitViewOptions={{ padding: 0.08, includeHiddenNodes: true }}
             minZoom={0.1}
             maxZoom={2.5}
-            nodesDraggable={!isGate2 && !isReadOnly}
+            nodesDraggable={!isReadOnly}
             nodesConnectable={false}
             elementsSelectable={isGate2 || !isReadOnly}
-            panOnDrag={!isGate2}
+            panOnDrag={true}
             noPanClassName="nopan"
             panOnScroll={true}
             zoomOnScroll={true}

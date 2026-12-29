@@ -386,7 +386,7 @@ class NopHandoffService {
               gender: spf.gender || 'NAM',
               is_alive: spf.is_alive !== false,
               is_clan: typeof spf.is_clan === 'boolean' ? spf.is_clan : true,
-              child_type: spf.child_type || 'CON_DE',
+              child_type: spf.child_type || 'BIOLOGICAL',
               generation: spaf.generation ?? null,
               birth_day: spf.birth_date?.day !== '' ? Number(spf.birth_date.day) : null,
               birth_month: spf.birth_date?.month !== '' ? Number(spf.birth_date.month) : null,

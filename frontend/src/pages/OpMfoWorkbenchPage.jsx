@@ -68,7 +68,7 @@ export default function OpMfoPlanTicketPage() {
   const [frameOpen, setFrameOpen] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
   const [picked, setPicked] = useState('');
-  const [form, setForm] = useState({ full_name: '', gender: '', is_alive: 'true', child_type: 'CON_DE', birth_year: '', note: '', is_anonymous: false });
+  const [form, setForm] = useState({ full_name: '', gender: '', is_alive: 'true', child_type: 'BIOLOGICAL', birth_year: '', note: '', is_anonymous: false });
 
   /** <2026-10-13T14:57:00+07:00> Mục đích: Giữ xử lý load; không đổi tên hoặc chức năng ngoài phạm vi lát 3. */
 async function load() {
@@ -130,7 +130,7 @@ async function load() {
       full_name: smp.full_name || '',
       gender: smp.gender || '',
       is_alive: smp.is_alive === false ? 'false' : 'true',
-      child_type: smp.child_type || 'CON_DE',
+      child_type: smp.child_type || 'BIOLOGICAL',
       birth_year: smp.birth_year || '',
       note: smp.note || '',
       is_anonymous: smp.is_anonymous === true,
@@ -243,9 +243,11 @@ async function submit() {
             </select>
             {selected.kind === 'child' ? (
               <select className="mt-2 w-full rounded-2xl border px-4 py-3" value={form.child_type} onChange={(e) => setForm((p) => ({ ...p, child_type: e.target.value }))}>
-                <option value="CON_DE">Con đẻ</option>
-                <option value="CON_NUOI">Con nuôi</option>
-                <option value="CON_RIENG">Con riêng</option>
+                <option value="BIOLOGICAL">Con đẻ</option>
+                <option value="ADOPTIVE">Con nuôi</option>
+                <option value="FOSTER">Con đỡ đầu</option>
+                <option value="STEPCHILD">Con riêng</option>
+                <option value="OTHER">Khác</option>
               </select>
             ) : null}
             <input className="mt-2 w-full rounded-2xl border px-4 py-3" placeholder="Năm sinh, không bắt buộc" value={form.birth_year} onChange={(e) => setForm((p) => ({ ...p, birth_year: e.target.value }))} />

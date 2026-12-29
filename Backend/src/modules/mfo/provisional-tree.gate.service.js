@@ -383,7 +383,7 @@ async function commitProvisionalTreeGate2(
           gender: node.gender,
           is_alive: node.is_alive,
           generation: computedGen,
-          child_type: node.child_type || 'CON_DE',
+          child_type: ({ BIOLOGICAL: 'CON_DE', ADOPTIVE: 'CON_NUOI', FOSTER: 'CON_DO_DAU', STEPCHILD: 'CON_RIENG', OTHER: 'KHAC' }[node.child_type] || node.child_type || 'CON_DE'),
           birth_year: node.birth_year,
           death_year: node.death_year,
           note: node.note,
@@ -440,9 +440,9 @@ async function commitProvisionalTreeGate2(
       if (!parentMemberId || !childMemberId || parentMemberId === childMemberId) continue;
 
       const relType =
-        lNode.child_type === 'CON_NUOI'
+        (lNode.child_type === 'CON_NUOI' || lNode.child_type === 'ADOPTIVE')
           ? 'ADOPTIVE'
-          : lNode.child_type === 'CON_RIENG'
+          : (lNode.child_type === 'CON_RIENG' || lNode.child_type === 'STEPCHILD')
           ? 'STEPCHILD'
           : 'BIOLOGICAL';
 

@@ -144,12 +144,333 @@ export function currentSummary(plan) {
  * <2026-10-14T15:35:00+07:00>
  * Purpose: Card mặc định thu; quy chuẩn từ ngữ toggler "Mở ra" / "Thu lại"; đóng khung in đậm "Ý kiến ban quản trị".
  */
+/**
+ * <2026-12-28T15:15:00+07:00>
+ * Purpose: Nhóm dữ liệu nháp theo cấu trúc gia đình cho từng đời (0..4) để hiển thị bảng 3 cột.
+ */
+export function buildFamilyGroupsByDepth(source) {
+  const payload = source && typeof source === 'object' ? source : {};
+  const delta = payload.canvas_delta || {};
+  const staging = payload.smp_staging_data || {};
+  const nodes = Array.isArray(payload.graph_snapshot?.nodes) ? payload.graph_snapshot.nodes : [];
+
+  const findNode = (id) => nodes.find((n) => n.id === id) || null;
+  const nodeName = (id) => {
+    const n = findNode(id);
+    return n?.data?.clanName || staging[id]?.full_name || '';
+  };
+
+  const spousesByOwner = {};
+  (delta.draft_spouses || []).forEach((row) => {
+    const ownerId = row.owner_node_id;
+    if (!ownerId) return;
+    if (!spousesByOwner[ownerId]) spousesByOwner[ownerId] = [];
+    const smp = staging[row.union_id];
+    const spouseName = smp?.full_name || row.partner_name || 'Chưa ghi hồ sơ';
+    spousesByOwner[ownerId].push({
+      id: row.union_id || row.id,
+      name: spouseName,
+      recorded: Boolean(smp?.full_name),
+    });
+  });
+
+  const depth0Lines = [];
+  (delta.draft_spouses || []).forEach((row) => {
+    const ownerNode = findNode(row.owner_node_id);
+    const ownerDepth = Number(ownerNode?.data?.depth ?? 0);
+    if (ownerDepth === 0) {
+      const owner = nodeName(row.owner_node_id) || 'Người gốc';
+      const smp = staging[row.union_id];
+      const spLabel = smp?.full_name ? `đã ghi (${smp.full_name})` : 'chưa ghi';
+      depth0Lines.push(`${owner}: hồ sơ hôn phối ${spLabel}.`);
+    }
+  });
+
+  const groupsByDepth = { 1: [], 2: [], 3: [], 4: [] };
+  (delta.draft_children || []).forEach((child, idx) => {
+    const d = Number(child.depth);
+    if (d < 1 || d > 4) return;
+    const parentId = child.parent_node_id || 'unknown';
+    const parentName = nodeName(parentId) || 'người đời trên';
+    let group = groupsByDepth[d].find((g) => g.parentId === parentId);
+    if (!group) {
+      group = { parentId, parentName, rows: [] };
+      groupsByDepth[d].push(group);
+    }
+    const smp = staging[child.id];
+    const seq = smp?.sibling_seq ?? smp?.child_order ?? child.sibling_seq ?? child.child_order ?? idx + 1;
+    const childName = smp?.full_name || child.label || 'Chưa ghi hồ sơ';
+    const childSpouses = spousesByOwner[child.id] || [];
+    group.rows.push({
+      id: child.id,
+      seq,
+      name: childName,
+      spouses: childSpouses,
+      spouseText: childSpouses.length ? childSpouses.map((sp) => sp.name).join(', ') : '—',
+    });
+  });
+
+  [1, 2, 3, 4].forEach((d) => {
+    groupsByDepth[d].forEach((g) => {
+      g.rows.sort((a, b) => Number(a.seq || 0) - Number(b.seq || 0));
+    });
+  });
+
+  return { depth0Lines, groupsByDepth };
+}
+
+/**
+ * <2026-12-28T15:15:00+07:00>
+ * Purpose: Hiển thị tóm tắt phả hệ theo cấu trúc gia đình (Đời 0 dạng dòng, Đời 1..4 dạng bảng 3 cột).
+ */
+const CHILD_TYPE_LABEL_VI = {
+  BIOLOGICAL: 'Con đẻ',
+  ADOPTIVE: 'Con nuôi',
+  FOSTER: 'Con đỡ đầu',
+  STEPCHILD: 'Con riêng',
+  OTHER: 'Khác',
+  CON_DE: 'Con đẻ',
+  CON_NUOI: 'Con nuôi',
+  CON_DO_DAU: 'Con đỡ đầu',
+  CON_RIENG: 'Con riêng',
+  KHAC: 'Khác',
+};
+
+const GENDER_LABEL_VI = {
+  NAM: 'Nam',
+  MALE: 'Nam',
+  NU: 'Nữ',
+  FEMALE: 'Nữ',
+  KHAC: 'Khác',
+  OTHER: 'Khác',
+};
+
+function formatDateVi(data, prefix) {
+  const day = data?.[`${prefix}_day`];
+  const month = data?.[`${prefix}_month`];
+  const year = data?.[`${prefix}_year`];
+  const isLunar = Boolean(data?.[`is_${prefix}_lunar`]);
+  if (!day && !month && !year) return 'Không có';
+  const dateStr = [day, month, year].filter(Boolean).join('/');
+  return isLunar ? `${dateStr} (Âm lịch)` : dateStr;
+}
+
+/**
+ * <2026-12-28T16:15:00+07:00>
+ * Purpose: Modal readonly hiển thị đầy đủ thông tin chi tiết 1 thành viên từ smp_staging_data.
+ */
+export function MfoMemberDetailModal({ member, onClose }) {
+  if (!member) return null;
+  const d = member.data || {};
+  const genderRaw = String(d.gender || '').toUpperCase();
+  const childTypeRaw = String(d.child_type || '').toUpperCase();
+
+  const rows = [
+    ['Loại', member.kind || 'Thành viên'],
+    ['Họ và tên', d.full_name || member.name || 'Khuyết danh'],
+    ['Tên gọi khác', d.alias_name || d.alias || '—'],
+    ['Giới tính', GENDER_LABEL_VI[genderRaw] || d.gender || 'Chưa rõ'],
+    ['Huyết thống', d.is_clan === true ? 'Nội tộc' : d.is_clan === false ? 'Ngoại tộc' : 'Chưa rõ'],
+    ...(member.kind === 'Con' || d.child_type
+      ? [['Quan hệ cha mẹ', CHILD_TYPE_LABEL_VI[childTypeRaw] || d.child_type || 'Chưa rõ']]
+      : []),
+    ...(d.sibling_seq != null || d.child_order != null
+      ? [['Thứ tự con', d.sibling_seq ?? d.child_order]]
+      : []),
+    ['Tình trạng', d.is_alive === false ? 'Đã mất' : d.is_alive === true ? 'Còn sống' : 'Chưa rõ'],
+    ['Ngày sinh', formatDateVi(d, 'birth')],
+    ...(d.is_alive === false ? [['Ngày mất', formatDateVi(d, 'death')]] : []),
+    ['Ghi chú', d.note || d.death_note || 'Không có'],
+  ];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+              Chi tiết kê khai ({member.kind || 'Thành viên'})
+            </p>
+            <h3 className="text-base font-black text-slate-900">
+              {d.full_name || member.name || 'Khuyết danh'}
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            onClick={onClose}
+          >
+            Đóng
+          </button>
+        </div>
+
+        <dl className="divide-y divide-slate-100 text-sm">
+          {rows.map(([label, val]) => (
+            <div key={label} className="grid grid-cols-[120px_1fr] gap-2 py-2">
+              <dt className="font-semibold text-slate-500">{label}</dt>
+              <dd className="font-medium text-slate-900 break-words">{String(val)}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <button
+          type="button"
+          className="min-h-11 w-full rounded-2xl bg-indigo-600 px-4 text-sm font-black text-white hover:bg-indigo-700"
+          onClick={onClose}
+        >
+          Đóng
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function MfoFamilySummaryView({ source, fallbackLines = [] }) {
+  const hasStructured =
+    source &&
+    (Array.isArray(source.canvas_delta?.draft_children) ||
+      Array.isArray(source.canvas_delta?.draft_spouses));
+
+  if (!hasStructured) {
+    return (
+      <div className="space-y-1">
+        {fallbackLines.map((line, idx) => (
+          <p key={idx} className="text-slate-800 font-medium">
+            {line}
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  const [detailMember, setDetailMember] = useState(null);
+  const staging = source?.smp_staging_data || {};
+  const { depth0Lines, groupsByDepth } = buildFamilyGroupsByDepth(source);
+
+  return (
+    <div className="space-y-3 text-sm text-slate-800">
+      <div>
+        <span className="font-bold text-slate-900">Đời 0: </span>
+        {depth0Lines.length ? (
+          <span>{depth0Lines.join(' ')}</span>
+        ) : (
+          <span className="text-slate-500">Không thêm gì.</span>
+        )}
+      </div>
+
+      {[1, 2, 3, 4].map((depth) => {
+        const groups = groupsByDepth[depth] || [];
+        if (!groups.length) {
+          return (
+            <p key={depth} className="text-slate-800">
+              <span className="font-bold text-slate-900">Đời {depth}: </span>
+              <span className="text-slate-500">Không thêm gì.</span>
+            </p>
+          );
+        }
+        return (
+          <div key={depth} className="space-y-2">
+            <p className="font-bold text-slate-900">Đời {depth}:</p>
+            {groups.map((group) => (
+              <div key={group.parentId} className="space-y-1">
+                <p className="text-xs font-semibold text-slate-700">
+                  Các con của {group.parentName}:
+                </p>
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                  <table className="min-w-full border-collapse text-left text-xs sm:text-sm">
+                    <thead className="bg-slate-50 text-slate-700">
+                      <tr>
+                        <th className="w-16 border-b border-slate-200 px-2.5 py-2 font-bold">Thứ tự</th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 font-bold">Nội tộc</th>
+                        <th className="border-b border-slate-200 px-2.5 py-2 font-bold">Vợ/Chồng</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.rows.map((row) => (
+                        <tr key={row.id} className="border-b border-slate-100 last:border-b-0">
+                          <td className="px-2.5 py-2 font-semibold text-slate-700">{row.seq}</td>
+                          <td className="px-2.5 py-2">
+                            <button
+                              type="button"
+                              className="text-left font-medium text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-900"
+                              onClick={() => setDetailMember({ kind: 'Con', name: row.name, data: staging[row.id] || {} })}
+                            >
+                              {row.name}
+                            </button>
+                          </td>
+                          <td className="px-2.5 py-2 text-slate-700">
+                            {row.spouses && row.spouses.length ? (
+                              <div className="flex flex-wrap gap-x-2 gap-y-1">
+                                {row.spouses.map((sp) => (
+                                  <button
+                                    key={sp.id || sp.name}
+                                    type="button"
+                                    className="text-left font-medium text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-900"
+                                    onClick={() => setDetailMember({ kind: 'Vợ hoặc chồng', name: sp.name, data: staging[sp.id] || {} })}
+                                  >
+                                    {sp.name}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      <MfoMemberDetailModal member={detailMember} onClose={() => setDetailMember(null)} />
+    </div>
+  );
+}
+
 export default function MfoHistoryChain({ plan, open, onToggle, onReload }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const [selected, setSelected] = useState('');
   const [preview, setPreview] = useState(null);
   const expanded = open ?? internalOpen;
-  const entries = historyEntries(plan);
+  const rawEntries = historyEntries(plan);
+  const nopPayload = sourceOf(plan);
+  const nopCtx = plan?.nop_context || nopPayload?.nop_context || null;
+  const nopCaseId = plan?.source_onboarding_case_id || nopPayload?.source_onboarding_case_id || null;
+  const nopLines = [
+    nopCtx?.submitter_name ? `Người khai: ${nopCtx.submitter_name}` : null,
+    nopCtx?.applicant_name ? `Người đăng ký: ${nopCtx.applicant_name}` : null,
+    nopCtx?.grandparents ? `Ông / Bà: ${nopCtx.grandparents}` : null,
+    nopCtx?.parents ? `Cha / Mẹ: ${nopCtx.parents}` : null,
+    nopCtx?.spouse ? `Vợ / Chồng (Đời 0): ${nopCtx.spouse}` : null,
+    nopCtx?.clue_note ? `Ghi chú manh mối: ${nopCtx.clue_note}` : null,
+  ].filter(Boolean);
+  const hasNop = Boolean(nopCaseId || nopLines.length);
+  const entries = hasNop
+    ? [
+        {
+          id: 'nop-origin',
+          title: 'NOP — Tờ khai gốc',
+          submitted_at: null,
+          admin_note: 'Đã chuyển tiếp sang MFO.',
+          review_scs: [],
+          snapshot: null,
+          nop_lines: nopLines.length ? nopLines : ['Hồ sơ được chuyển tiếp từ NOP.'],
+        },
+        ...rawEntries,
+      ]
+    : rawEntries;
   const identity = plan?.ticket_id || plan?.id || '';
 
   useEffect(() => {
@@ -218,14 +539,13 @@ export default function MfoHistoryChain({ plan, open, onToggle, onReload }) {
                   </p>
                 ) : null}
 
-                {/* Tóm tắt theo Đời */}
-                <div className="space-y-1">
-                  <AudioHelpButton text={historySummary(entry).join('. ')} label="Nghe" />
-                  {historySummary(entry).map((line, index) => (
-                    <p key={index} className="text-slate-800 font-medium">
-                      {line}
-                    </p>
-                  ))}
+                {/* Tóm tắt theo cấu trúc gia đình (Đời 0 dòng, Đời 1..4 bảng 3 cột) */}
+                <div className="space-y-2">
+                  <AudioHelpButton text={(entry.nop_lines || historySummary(entry)).join('. ')} label="Nghe" />
+                  <MfoFamilySummaryView
+                    source={entry.snapshot || null}
+                    fallbackLines={entry.nop_lines || historySummary(entry)}
+                  />
                 </div>
 
                 {/* <2026-10-14T15:35:00+07:00> PHÂN LẬP Ý KIẾN BAN QUẢN TRỊ: LOẠI BỎ FALLBACK 'Duyệt', HIỂN THỊ CHÍNH XÁC 'Chưa có ý kiến.' NẾU ĐANG CHỜ DUYỆT */}

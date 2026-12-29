@@ -29,8 +29,8 @@ export function getProfileItems(delta = {}) {
  */
 export function profileError(smp = {}, kind) {
   if (typeof smp.is_clan !== 'boolean') return 'MFO_CLAN_UNCONFIRMED';
-  if (!String(smp.full_name || '').trim() || !['NAM', 'NU'].includes(smp.gender) || typeof smp.is_alive !== 'boolean') return 'MFO_SMP_INVALID';
-  if (kind === 'child' && !['CON_DE', 'CON_RE', 'CON_DAU', 'CON_NUOI'].includes(smp.child_type)) return 'MFO_SMP_INCOMPLETE';
+  if (!String(smp.full_name || '').trim() || !['NAM', 'NU', 'KHAC'].includes(smp.gender) || typeof smp.is_alive !== 'boolean') return 'MFO_SMP_INVALID';
+  if (kind === 'child' && !['BIOLOGICAL', 'ADOPTIVE', 'FOSTER', 'STEPCHILD', 'OTHER', 'CON_DE', 'CON_NUOI', 'CON_DO_DAU', 'CON_RIENG', 'KHAC'].includes(smp.child_type)) return 'MFO_SMP_INCOMPLETE';
   for (const prefix of ['birth', 'death']) {
     for (const [part, max] of [['day', 31], ['month', 12], ['year', 3000]]) {
       const n = smp[`${prefix}_${part}`];
@@ -44,7 +44,7 @@ export function profileError(smp = {}, kind) {
  * Mục đích: Whitelist hồ sơ: không chuyển đời, cha, mẹ hoặc thứ tự con từ form lên BE.
  */
 export function cleanProfile(smp = {}, kind) {
-  const keys = ['full_name', 'gender', 'is_alive', 'is_clan', 'birth_day', 'birth_month', 'birth_year', 'death_day', 'death_month', 'death_year', 'is_birth_lunar', 'is_death_lunar', 'death_note', 'note', 'is_anonymous'];
+  const keys = ['full_name', 'gender', 'is_alive', 'is_clan', 'alias', 'birth_day', 'birth_month', 'birth_year', 'is_birth_lunar', 'birth_note', 'death_day', 'death_month', 'death_year', 'is_death_lunar', 'death_note', 'origin_address', 'residence_address', 'contact', 'note', 'is_anonymous'];
   if (kind === 'child') keys.push('child_type', 'sibling_seq', 'child_order'); // 🌟 Thêm child_order
   const out = Object.fromEntries(keys.filter(key => smp[key] !== undefined).map(key => [key, smp[key]]));
   out.full_name = String(out.full_name || '').trim();
@@ -89,4 +89,19 @@ export function projectProfiles(nodes, staging) {
 export function stagingDataOf(response) {
   const data = response?.data?.data ?? response?.data ?? response;
   return data?.smp_staging_data || data?.ticket?.payload?.smp_staging_data || null;
+}
+
+/**
+ * <2026-12-28T09:31:00+07:00>
+ * Mục đích: Adapter 2 chiều giữa spaf.spf (NOP) và cấu trúc phẳng ESAP (MFO Cửa 2).
+ */
+export function spfDateToFlat(prefix, dateObj) {
+  if (!dateObj || typeof dateObj !== 'object') return {};
+  return {
+    [`${prefix}_day`]: dateObj.day ?? '',
+    [`${prefix}_month`]: dateObj.month ?? '',
+    [`${prefix}_year`]: dateObj.year ?? '',
+    [`is_${prefix}_lunar`]: Boolean(dateObj.is_lunar),
+    [`${prefix}_note`]: dateObj.note ?? '',
+  };
 }

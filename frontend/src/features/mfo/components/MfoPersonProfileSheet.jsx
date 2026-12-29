@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, UserCheck, X } from 'lucide-react';
 import { searchMembers, unwrapMembers } from '../../member/api/memberSearchApi.js';
+import FlexibleLunarDateInput from '../../../shared/components/FlexibleLunarDateInput.jsx';
 
 export default function MfoPersonProfileSheet({
   item,
@@ -36,6 +37,7 @@ export default function MfoPersonProfileSheet({
 }) {
   const [duplicateCandidates, setDuplicateCandidates] = useState([]);
   const [searchingBook, setSearchingBook] = useState(false);
+  const [showEsapExtra, setShowEsapExtra] = useState(false);
   const searchTimerRef = useRef(null);
 
   const currentName = String(value?.full_name || '').trim();
@@ -83,7 +85,7 @@ export default function MfoPersonProfileSheet({
     onChange({
       ...value,
       full_name: member.full_name || member.name || value.full_name || '',
-      gender: ['NAM', 'NU'].includes(memberGender) ? memberGender : (value.gender || ''),
+      gender: ['NAM', 'NU', 'KHAC'].includes(memberGender) ? memberGender : (value.gender || ''),
       is_alive: typeof member.is_alive === 'boolean' ? member.is_alive : (value.is_alive ?? true),
       is_clan: typeof member.is_clan === 'boolean' ? member.is_clan : (value.is_clan ?? true),
       birth_year: member.birth_year ?? value.birth_year ?? '',
@@ -127,14 +129,20 @@ export default function MfoPersonProfileSheet({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/50 p-3"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-900/50 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="mfo-profile-title"
     >
-      <section className="max-h-[85dvh] w-full max-w-[480px] overflow-y-auto rounded-2xl bg-white p-4 shadow-xl">
+      <section className="max-h-[88dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-xl">
         <h2 id="mfo-profile-title" className="text-lg font-bold text-slate-900">
-          {item ? 'Hồ sơ người này' : 'Chọn hồ sơ người này'}
+          {!item
+            ? 'Bấm chọn người nào dưới đây để nhập tạo hồ sơ cho họ?'
+            : item.kind === 'child'
+              ? 'Hồ sơ của người con này'
+              : item.kind === 'spouse'
+                ? 'Hồ sơ của người Vợ/Chồng này'
+                : 'Hồ sơ người này'}
         </h2>
 
         {!item ? (
@@ -261,11 +269,12 @@ export default function MfoPersonProfileSheet({
                 <option value="">Bấm để chọn</option>
                 <option value="NAM">Nam</option>
                 <option value="NU">Nữ</option>
+                <option value="KHAC">Khác</option>
               </select>
             </label>
 
             {boolSelect('is_alive', 'Còn sống hay đã mất? (Bắt buộc)', 'Còn sống', 'Đã mất')}
-            {boolSelect('is_clan', 'Nội tộc hay ngoại tộc? (Bắt buộc)', 'Nội tộc', 'Ngoại tộc')}
+            {boolSelect('is_clan', 'Huyết thống (Bắt buộc)', 'Nội tộc', 'Ngoại tộc')}
 
             {item.kind === 'child' ? (
               <label className="flex items-center justify-between gap-3 text-sm font-semibold text-slate-800">
@@ -291,7 +300,7 @@ export default function MfoPersonProfileSheet({
 
             {item.kind === 'child' ? (
               <label className="block text-sm font-semibold text-slate-800">
-                Quan hệ con (Bắt buộc)
+                Thân phận con (Bắt buộc)
                 <select
                   className={field}
                   disabled={busy || readOnly}
@@ -299,33 +308,121 @@ export default function MfoPersonProfileSheet({
                   onChange={(e) => set('child_type', e.target.value)}
                 >
                   <option value="">Bấm để chọn</option>
-                  <option value="CON_DE">Con đẻ</option>
-                  <option value="CON_NUOI">Con nuôi</option>
-                  <option value="CON_RE">Con rể</option>
-                  <option value="CON_DAU">Con dâu</option>
+                  <option value="BIOLOGICAL">Con đẻ</option>
+                  <option value="ADOPTIVE">Con nuôi</option>
+                  <option value="FOSTER">Con đỡ đầu</option>
+                  <option value="STEPCHILD">Con riêng</option>
+                  <option value="OTHER">Khác</option>
                 </select>
               </label>
             ) : null}
 
-            <label className="block text-sm font-semibold text-slate-800">
-              Năm sinh
-              <input
-                inputMode="numeric"
-                className={field}
-                disabled={busy || readOnly}
-                value={value.birth_year || ''}
-                onChange={(e) => set('birth_year', e.target.value)}
-              />
-            </label>
+            {value.is_alive === true && !showEsapExtra ? (
+              <label className="block text-sm font-semibold text-slate-800">
+                Ghi chú sinh (Tùy chọn)
+                <input
+                  className={field}
+                  disabled={busy || readOnly}
+                  value={value.birth_note || ''}
+                  onChange={(e) => set('birth_note', e.target.value)}
+                  placeholder="Ví dụ: Sinh khoảng năm 1950, mùa thu..."
+                />
+              </label>
+            ) : null}
+
+            {value.is_alive === false && !showEsapExtra ? (
+              <label className="block text-sm font-semibold text-slate-800">
+                Ghi chú mất (Tùy chọn)
+                <input
+                  className={field}
+                  disabled={busy || readOnly}
+                  value={value.death_note || ''}
+                  onChange={(e) => set('death_note', e.target.value)}
+                  placeholder="Ví dụ: Mất ngày giỗ 15/7 ÂL..."
+                />
+              </label>
+            ) : null}
+
+            <button
+              type="button"
+              className="min-h-11 w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 text-sm font-semibold text-slate-700"
+              onClick={() => setShowEsapExtra((prev) => !prev)}
+            >
+              {showEsapExtra ? 'Ẩn thông tin mở rộng (Tên khác, ngày/tháng sinh mất)' : '+ Mở rộng (Tên khác, ngày/tháng sinh mất âm-dương lịch)'}
+            </button>
+
+            {showEsapExtra ? (
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <label className="block text-sm font-semibold text-slate-800">
+                  Tên tự / Tên hiệu / Tên thường gọi
+                  <input
+                    className={field}
+                    disabled={busy || readOnly}
+                    value={value.alias || ''}
+                    onChange={(e) => set('alias', e.target.value)}
+                  />
+                </label>
+
+                <FlexibleLunarDateInput
+                  label="Ngày sinh"
+                  day={value.birth_day ?? ''}
+                  month={value.birth_month ?? ''}
+                  year={value.birth_year ?? ''}
+                  isLunar={Boolean(value.is_birth_lunar)}
+                  note={value.birth_note ?? ''}
+                  yearPlaceholder="Năm sinh"
+                  unknownYearPrefix="Tuổi"
+                  knownYearPrefix="Tuổi"
+                  disabled={busy || readOnly}
+                  onChange={(next) =>
+                    onChange({
+                      ...value,
+                      birth_day: next.day,
+                      birth_month: next.month,
+                      birth_year: next.year,
+                      is_birth_lunar: next.isLunar,
+                      birth_note: next.note,
+                    })
+                  }
+                />
+
+                {value.is_alive === false ? (
+                  <FlexibleLunarDateInput
+                    label="Ngày mất / Ngày giỗ"
+                    tone="amber"
+                    day={value.death_day ?? ''}
+                    month={value.death_month ?? ''}
+                    year={value.death_year ?? ''}
+                    isLunar={Boolean(value.is_death_lunar)}
+                    note={value.death_note ?? ''}
+                    yearPlaceholder="Năm mất"
+                    unknownYearPrefix="Mất năm"
+                    knownYearPrefix="Mất năm"
+                    disabled={busy || readOnly}
+                    onChange={(next) =>
+                      onChange({
+                        ...value,
+                        death_day: next.day,
+                        death_month: next.month,
+                        death_year: next.year,
+                        is_death_lunar: next.isLunar,
+                        death_note: next.note,
+                      })
+                    }
+                  />
+                ) : null}
+              </div>
+            ) : null}
 
             <label className="block text-sm font-semibold text-slate-800">
-              Ghi chú
+              Ghi chú / Thông tin nhận diện thêm
               <textarea
                 rows={2}
                 className={field}
                 disabled={busy || readOnly}
                 value={value.note || ''}
                 onChange={(e) => set('note', e.target.value)}
+                placeholder="Ghi chú bất kỳ điều gì về thành viên này"
               />
             </label>
           </div>

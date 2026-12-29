@@ -14,8 +14,8 @@
 
 const { fail } = require('./mfo.payload.js');
 
-const GENDERS = new Set(['NAM', 'NU']);
-const CHILD_TYPES = new Set(['CON_DE', 'CON_RE', 'CON_DAU', 'CON_NUOI']);
+const GENDERS = new Set(['NAM', 'NU', 'KHAC']);
+const CHILD_TYPES = new Set(['BIOLOGICAL', 'ADOPTIVE', 'FOSTER', 'STEPCHILD', 'OTHER', 'CON_DE', 'CON_NUOI', 'CON_DO_DAU', 'CON_RIENG', 'KHAC']);
 // <2026-10-29T20:20:00+07:00> Mục đích: Bỏ child_order khỏi cấm. Lý do: thứ tự con do EU khai ở Cửa 2 để lưu sổ.
 const FORBIDDEN = ['generation', 'father_id', 'mother_id', 'parent_union_id', 'granted_generation'];
 function boolOf(value) {
@@ -54,7 +54,12 @@ function optionalDates(raw, out) {
   const deathLunar = boolOf(raw.is_death_lunar);
   if (birthLunar != null) out.is_birth_lunar = birthLunar;
   if (deathLunar != null) out.is_death_lunar = deathLunar;
+  if (textOf(raw.birth_note)) out.birth_note = textOf(raw.birth_note);
   if (textOf(raw.death_note)) out.death_note = textOf(raw.death_note);
+  if (textOf(raw.alias)) out.alias = textOf(raw.alias);
+  if (raw.origin_address !== undefined) out.origin_address = raw.origin_address;
+  if (raw.residence_address !== undefined) out.residence_address = raw.residence_address;
+  if (raw.contact !== undefined) out.contact = raw.contact;
   if (textOf(raw.note)) out.note = textOf(raw.note);
 }
 

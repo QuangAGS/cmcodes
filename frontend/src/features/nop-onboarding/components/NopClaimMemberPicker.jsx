@@ -274,9 +274,9 @@ export default function NopClaimMemberPicker({
                 const locked = Boolean(member.is_claimed);
                 const nonClanBadge =
                   member.is_clan === false
-                    ? member.child_type === 'CON_DAU'
+                    ? String(member.gender || '').toUpperCase() === 'NU' || member.child_type === 'CON_DAU'
                       ? 'Con dâu'
-                      : member.child_type === 'CON_RE'
+                      : String(member.gender || '').toUpperCase() === 'NAM' || member.child_type === 'CON_RE'
                         ? 'Con rể'
                         : 'Ngoại tộc'
                     : null;

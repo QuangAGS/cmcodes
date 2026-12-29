@@ -142,6 +142,9 @@ export function AdminMfoPlanPage() {
 
   const [openCard1Canvas, setOpenCard1Canvas] = useState(true);
   const [openCard2Summary, setOpenCard2Summary] = useState(true);
+  const [openStatusFilter, setOpenStatusFilter] = useState(true);
+  const [openAnchorCard, setOpenAnchorCard] = useState(true);
+  const [openProvisionalCard, setOpenProvisionalCard] = useState(false);
 
   const [nodes, setNodes] = useState([]);
   const [edges, setEdges] = useState([]);
@@ -582,50 +585,63 @@ export function AdminMfoPlanPage() {
 
         {/* TAB LOẠI HÀNG ĐỢI */}
         {/* <2026-10-16T09:30:00+07:00> Mục đích: Chỉ một danh sách trạng thái. Lý do: loại hồ sơ trùng với tên trạng thái. */}
-        <label className="text-sm font-bold text-slate-700">Trạng thái hồ sơ:
-          <select className="mt-1 min-h-12 w-full rounded-2xl border px-3" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setSelectedTicketId(''); }}>
-            <option value="">Bấm để chọn</option>
-            <option>Tất cả</option>
-            <option>Nhánh phả hệ đang soạn</option>
-            <option>Nhánh phả hệ chờ phê duyệt</option>
-            <option>Nhánh phả hệ cần sửa</option>
-            <option>Nhánh phả hệ đã duyệt</option>
-            <option>Nhánh phả hệ không được duyệt</option>
-            <option>Tờ khai đang soạn</option>
-            <option>Tờ khai chờ phê duyệt</option>
-            <option>Tờ khai cần sửa</option>
-            <option>Tờ khai không được duyệt</option>
-            <option>Đã ghi sổ</option>
-          </select>
-        </label>
-
-        {/* DROPDOWN DANH SÁCH CHỜ DUYỆT */}
-        <section className="rounded-3xl border border-slate-200 bg-white p-3.5 shadow-sm">
-          <label className="block text-xs font-extrabold uppercase text-slate-700 mb-2">
-            Chọn tờ trình trong hàng đợi:
-          </label>
-          {/* 2026-10-17T18:05:00+07:00 Muc dich: Lam moi chi hang doi. Ly do: F5 tai lai ca trang. */}
-          <div className="flex items-center gap-2">
-          <select
-            className="min-w-0 flex-1 rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-3 text-sm font-bold text-indigo-950 outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100"
-            disabled={busyAction !== null}
-            value={selectedTicketId}
-            onChange={handleSelectTicketChange}
+        <section className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <button
+            type="button"
+            className="flex w-full items-center justify-between p-3.5 bg-slate-50 hover:bg-slate-100/80 transition-all"
+            onClick={() => setOpenStatusFilter((prev) => !prev)}
           >
-            <option value="">Bấm để chọn</option>
-            {filteredQueue.map((t) => (
-              <option key={t.id || t.ticket_id} value={t.id || t.ticket_id}>
-                {formatTicketLabel(t)}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="min-h-12 shrink-0 rounded-2xl border border-slate-300 bg-white px-3 text-sm font-bold" onClick={() => void loadQueue()}>Làm mới</button>
-          </div>
+            <span className="text-xs font-black uppercase tracking-wider text-slate-800">
+              Trạng thái hồ sơ{statusFilter ? `: ${statusFilter}` : ''}
+            </span>
+            <span className="text-xs font-bold text-slate-700">{openStatusFilter ? 'Thu lại' : 'Mở ra'}</span>
+          </button>
+          {openStatusFilter && (
+            <div className="space-y-3 p-3.5 border-t border-slate-100">
+              <select className="min-h-12 w-full rounded-2xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setSelectedTicketId(''); }}>
+                <option value="">Bấm để chọn</option>
+                <option>Tất cả</option>
+                <option>Nhánh phả hệ đang soạn</option>
+                <option>Nhánh phả hệ chờ phê duyệt</option>
+                <option>Nhánh phả hệ cần sửa</option>
+                <option>Nhánh phả hệ đã duyệt</option>
+                <option>Nhánh phả hệ không được duyệt</option>
+                <option>Tờ khai đang soạn</option>
+                <option>Tờ khai chờ phê duyệt</option>
+                <option>Tờ khai cần sửa</option>
+                <option>Tờ khai không được duyệt</option>
+                <option>Đã ghi sổ</option>
+              </select>
 
-          {filteredQueue.length === 0 && (
-            <p className="mt-2 text-center text-xs font-semibold text-slate-400">
-              Không có hồ sơ nào ở trạng thái này.
-            </p>
+              <div className="pt-2 border-t border-slate-100">
+                <label className="block text-xs font-extrabold uppercase text-slate-700 mb-2">
+                  Chọn tờ trình trong hàng đợi:
+                </label>
+                {/* 2026-10-17T18:05:00+07:00 Muc dich: Lam moi chi hang doi. Ly do: F5 tai lai ca trang. */}
+                <div className="flex items-center gap-2">
+                  <select
+                    className="min-w-0 flex-1 rounded-2xl border-2 border-indigo-200 bg-indigo-50/50 p-3 text-sm font-bold text-indigo-950 outline-none focus:border-indigo-600 focus:ring-4 focus:ring-indigo-100"
+                    disabled={busyAction !== null}
+                    value={selectedTicketId}
+                    onChange={handleSelectTicketChange}
+                  >
+                    <option value="">Bấm để chọn</option>
+                    {filteredQueue.map((t) => (
+                      <option key={t.id || t.ticket_id} value={t.id || t.ticket_id}>
+                        {formatTicketLabel(t)}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="min-h-12 shrink-0 rounded-2xl border border-slate-300 bg-white px-3 text-sm font-bold" onClick={() => void loadQueue()}>Làm mới</button>
+                </div>
+
+                {filteredQueue.length === 0 && (
+                  <p className="mt-2 text-center text-xs font-semibold text-slate-400">
+                    Không có hồ sơ nào ở trạng thái này.
+                  </p>
+                )}
+              </div>
+            </div>
           )}
         </section>
 
@@ -721,25 +737,64 @@ export function AdminMfoPlanPage() {
 
             {/* [WP-U5L-03] Khối Đề xuất (Cửa 1) & Chốt Điểm Neo Chính Thức (Cửa 2) cho lô UNANCHORED */}
             {isUnanchoredLot && ['Nhánh phả hệ chờ phê duyệt', 'Tờ khai chờ phê duyệt'].includes(dossierLabel(detail)) && (
-              <section className="rounded-3xl border border-indigo-200 bg-indigo-50/70 p-3.5 shadow-sm space-y-2.5 text-sm">
-                <p className="text-xs font-black uppercase tracking-wider text-indigo-950">
-                  {selectedGate === 'PLAN'
-                    ? 'Cửa 1: Đề xuất điểm neo trên Cây Chính (Nếu nhận ra)'
-                    : isUnanchored5LFlow
-                      ? 'Cửa 2: Cụm độc lập ANC-0 / UNANCHORED_5L (Không bắt buộc điểm neo)'
-                      : 'Cửa 2: Chốt Điểm Neo Chính Thức trên Cây Chính (Bắt buộc)'}
-                </p>
-                {detailPayload.lot_title ? (
-                  <p className="font-semibold text-slate-800">Tên nhánh: {detailPayload.lot_title}</p>
-                ) : null}
-                {detailPayload.source_citation ? (
-                  <p className="text-xs text-slate-600">Nguồn sử liệu: {detailPayload.source_citation}</p>
-                ) : null}
-                {proposedAnchorId ? (
-                  <p className="rounded-xl bg-white px-3 py-2 text-xs font-bold text-indigo-900">
-                    Đề xuất từ Cửa 1: Thành viên ID #{proposedAnchorId}
-                  </p>
-                ) : null}
+              <section className="rounded-3xl border border-indigo-200 bg-indigo-50/70 shadow-sm overflow-hidden text-sm">
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between p-3.5 text-left hover:bg-indigo-100/60 transition-all"
+                  onClick={() => setOpenAnchorCard((prev) => !prev)}
+                >
+                  <span className="text-xs font-black uppercase tracking-wider text-indigo-950">
+                    {selectedGate === 'PLAN'
+                      ? 'Đề xuất điểm neo trên Cây Chính (Nếu nhận ra)'
+                      : isUnanchored5LFlow
+                        ? 'Cụm độc lập ANC-0 / UNANCHORED_5L (Không bắt buộc điểm neo)'
+                        : 'Chốt Điểm Neo Chính Thức trên Cây Chính (Bắt buộc)'}
+                  </span>
+                  <span className="shrink-0 ml-2 text-xs font-bold text-indigo-900">
+                    {openAnchorCard ? 'Thu lại' : 'Mở ra'}
+                  </span>
+                </button>
+                {openAnchorCard && (
+                <div className="space-y-2.5 border-t border-indigo-200/70 p-3.5">
+                {(() => {
+                  const nopCtx = detailPayload.nop_context || detailPayload.nop_summary || detail?.nop_context || {};
+                  const staging = detail?.smp_staging_data || detailPayload.smp_staging_data || {};
+                  const depth0Node = (nodes || []).find((n) => Number(n?.data?.depth) === 0 && n?.type !== 'emptyNode');
+                  const depth0Spouse = depth0Node
+                    ? (detailPayload.canvas_delta?.draft_spouses || []).find((sp) => sp.owner_node_id === depth0Node.id)
+                    : null;
+                  const fallbackSpouse = depth0Spouse
+                    ? (staging[depth0Spouse.union_id]?.full_name || depth0Spouse.full_name || '')
+                    : '';
+
+                  const rows = [
+                    ['Người khai', nopCtx.submitter_name || 'Chưa có dữ liệu'],
+                    ['Người đăng ký', [nopCtx.applicant_name, detailPayload.lot_title, detailPayload.source_citation].filter(Boolean).join(' • ') || 'Chưa có dữ liệu'],
+                    ['Ông / Bà', nopCtx.grandparents || 'Chưa có dữ liệu'],
+                    ['Cha / Mẹ', nopCtx.parents || 'Chưa có dữ liệu'],
+                    ['Vợ / Chồng (Đời 0)', nopCtx.spouse || fallbackSpouse || 'Chưa có dữ liệu'],
+                    ['Ghi chú manh mối', nopCtx.clue_note || detailPayload.note || 'Chưa có dữ liệu'],
+                    ['Đề xuất điểm neo ban đầu', proposedAnchorId ? `Thành viên ID #${proposedAnchorId}` : 'Chưa có đề xuất'],
+                  ];
+
+                  return (
+                    <div className="rounded-2xl border border-indigo-200 bg-white/95 p-3 text-xs text-slate-700">
+                      <p className="mb-2 font-black uppercase tracking-wide text-indigo-900">
+                        Thông tin tra cứu từ NOP (Đời 0)
+                      </p>
+                      <dl className="divide-y divide-slate-100">
+                        {rows.map(([label, value]) => (
+                          <div key={label} className="grid grid-cols-[140px_1fr] gap-2 py-1.5">
+                            <dt className="font-bold text-slate-600">{label}</dt>
+                            <dd className={value.startsWith('Chưa có') ? 'italic text-slate-400' : 'font-medium text-slate-900'}>
+                              {value}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <label className="block text-xs font-bold text-slate-800">
@@ -814,7 +869,7 @@ export function AdminMfoPlanPage() {
 
                     {proposedAnchorId && selectedAnchorMember && String(proposedAnchorId) !== String(selectedAnchorMember.id) && (
                       <label className="block text-xs font-bold text-rose-900">
-                        Giải trình chọn điểm neo khác đề xuất Cửa 1 (Bắt buộc tối thiểu 15 ký tự)
+                        Giải trình chọn điểm neo khác đề xuất ban đầu (Bắt buộc tối thiểu 15 ký tự)
                         <textarea
                           rows={2}
                           className="mt-1 w-full rounded-xl border border-rose-300 bg-white p-2 text-sm"
@@ -825,6 +880,8 @@ export function AdminMfoPlanPage() {
                       </label>
                     )}
                   </>
+                )}
+                </div>
                 )}
               </section>
             )}
@@ -940,7 +997,25 @@ export function AdminMfoPlanPage() {
       <MfoAlarmOverlay open={Boolean(alarm)} message={alarm} onClose={() => setAlarm('')} />
       <AppFooterNav {...footerNav} homeTo="/admin" homeLabel="Trung tâm quản trị" />
     
-      <ProvisionalClusterPanel isAdminView={true} />
+      <section className="mx-3 mb-6 rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <button
+          type="button"
+          className="flex w-full items-center justify-between p-3.5 bg-slate-50 hover:bg-slate-100/80 transition-all text-left"
+          onClick={() => setOpenProvisionalCard((prev) => !prev)}
+        >
+          <span className="text-xs font-black uppercase tracking-wider text-slate-700">
+            Kho Cụm Phả Hệ Dự Bị (UN_EP / Multi-Cluster Provisional Trees)
+          </span>
+          <span className="shrink-0 ml-2 text-xs font-bold text-slate-700">
+            {openProvisionalCard ? 'Thu lại' : 'Mở ra'}
+          </span>
+        </button>
+        {openProvisionalCard && (
+          <div className="border-t border-slate-100 p-2">
+            <ProvisionalClusterPanel isAdminView={true} />
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -46,7 +46,7 @@ import {
   opMfoStatusBadgeClass,
 } from '../lib/normalizePlanRow.js';
 import { diffDraftAgainstInit } from '../lib/mfoDiffEngine.js';
-import MfoHistoryChain, { stageName, historySteps, stepSummary, currentSummary } from './MfoHistoryChain.jsx';
+import MfoHistoryChain, { stageName, historySteps, stepSummary, currentSummary, MfoFamilySummaryView } from './MfoHistoryChain.jsx';
 import { toMfoUserMessage } from '../constants/mfoUserErrors.js';
 import AudioHelpButton from '../../elder-doctrine/components/AudioHelpButton.jsx';
 
@@ -412,9 +412,10 @@ export function MyMfoPlans({ onSelectPlan, onPlanDeleted }) {
                   {openNow ? (
                     <div className="space-y-2 border-t border-slate-100 px-3.5 py-3 bg-white">
                       <p><span className="font-bold text-slate-900">Trạng thái: </span>{stageName(viewPlan)}</p>
-                      {currentSummary(viewPlan).map((line, idx) => (
-                        <p key={idx} className="text-slate-800 font-medium">{line}</p>
-                      ))}
+                      <MfoFamilySummaryView
+                        source={viewPlan?.payload || payloadData}
+                        fallbackLines={currentSummary(viewPlan)}
+                      />
 
                       {/* --- BÚT PHÊ CỬA 1: HIỂN THỊ KHI NHÁNH PHẢ HỆ CẦN SỬA --- */}
                       {!payloadData.plan_ok && isNeedsRevision && (currentPlan?.admin_note || payloadData?.admin_note || payloadData?.revision_request) ? (
@@ -469,18 +470,18 @@ export function MyMfoPlans({ onSelectPlan, onPlanDeleted }) {
                     </button>
                   )}
 
-                  {isApproved && payloadData?.plan_ok && !payloadData?.result_ok ? (
+                  {(isApproved || isNeedsRevision) && payloadData?.plan_ok && !payloadData?.result_ok ? (
                     <button
                       type="button"
                       className="min-h-[48px] flex items-center justify-center gap-1.5 rounded-2xl bg-indigo-700 px-3 text-xs font-black text-white shadow-sm hover:bg-indigo-800"
                       onClick={() => navigate(`/op/mfo/plans/new?draft=${selectedTicketId}&gate=2`)}
                     >
-                      <span>Khai báo</span>
+                      <span>{isNeedsRevision ? 'Sửa tờ khai' : 'Khai báo'}</span>
                     </button>
                   ) : null}
 
-                  {/* <2026-10-16T07:08:00+07:00> Mục đích: Nhánh còn soạn hoặc cần sửa phải vào lại được cây. Lý do: điều kiện cũ ẩn nút khi plan_ok đúng, dù trạng thái vẫn là DRAFT. */}
-                  {!isRejected && !isApproved && !payloadData?.result_ok && (
+                  {/* <2026-12-28T16:36:00+07:00> Mục đích: Khi tờ khai Cửa 2 cần sửa (plan_ok === true && NEEDS_REVISION), ẩn nút quay về Cửa 1. */}
+                  {!isRejected && !isApproved && !payloadData?.result_ok && !(payloadData?.plan_ok && isNeedsRevision) && (
                     <button
                       type="button"
                       disabled={isPending || busy}

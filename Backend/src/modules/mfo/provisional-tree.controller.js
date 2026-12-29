@@ -16,8 +16,9 @@ const provisionalGateService = require('./provisional-tree.gate.service');
 
 const postCreateTree = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const created = await provisionalService.createProvisionalTree(
-    req.tenantId,
+    tenantId,
     userId,
     req.body,
     req.correlationId
@@ -27,8 +28,9 @@ const postCreateTree = asyncHandler(async (req, res) => {
 
 const getListTrees = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const items = await provisionalService.listProvisionalTrees(
-    req.tenantId,
+    tenantId,
     userId,
     req.query || {}
   );
@@ -37,8 +39,9 @@ const getListTrees = asyncHandler(async (req, res) => {
 
 const getSearchReferences = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const result = await provisionalService.searchReferencesForCluster(
-    req.tenantId,
+    tenantId,
     userId,
     req.query?.q || '',
     req.query?.exclude_tree_id || null
@@ -48,8 +51,9 @@ const getSearchReferences = asyncHandler(async (req, res) => {
 
 const getTreeDetail = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const tree = await provisionalService.getProvisionalTreeById(
-    req.tenantId,
+    tenantId,
     userId,
     req.params.id
   );
@@ -58,8 +62,9 @@ const getTreeDetail = asyncHandler(async (req, res) => {
 
 const putTreeNodes = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const nodes = await provisionalService.upsertProvisionalTreeNodes(
-    req.tenantId,
+    tenantId,
     userId,
     req.params.id,
     req.body?.nodes || []
@@ -69,8 +74,9 @@ const putTreeNodes = asyncHandler(async (req, res) => {
 
 const postSubmitGate1 = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const updated = await provisionalService.submitProvisionalTreeGate1(
-    req.tenantId,
+    tenantId,
     userId,
     req.params.id,
     req.correlationId
@@ -81,8 +87,9 @@ const postSubmitGate1 = asyncHandler(async (req, res) => {
 
 const postVerifyGate1 = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const updated = await provisionalGateService.verifyProvisionalTreeGate1(
-    req.tenantId,
+    tenantId,
     userId,
     req.params.id,
     req.body || {},
@@ -93,8 +100,9 @@ const postVerifyGate1 = asyncHandler(async (req, res) => {
 
 const postAttachAnchor = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const updated = await provisionalGateService.attachAnchorToProvisionalTree(
-    req.tenantId,
+    tenantId,
     userId,
     req.params.id,
     req.body || {},
@@ -105,8 +113,9 @@ const postAttachAnchor = asyncHandler(async (req, res) => {
 
 const postGate2Commit = asyncHandler(async (req, res) => {
   const userId = req.userId || req.user?.id;
+  const tenantId = req.tenantId || req.user?.tenantId || req.user?.tenant_id;
   const result = await provisionalGateService.commitProvisionalTreeGate2(
-    req.tenantId,
+    tenantId,
     userId,
     req.params.id,
     req.body || {},
