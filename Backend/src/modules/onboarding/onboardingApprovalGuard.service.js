@@ -17,6 +17,7 @@
  *   + Cung cấp helper throwIfReferrerDeceased() cho tầng Controller ném HTTP 400.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-10): Chuyển thông báo REFERRER_DECEASED từ tx.notifications.create sang silentEmit (Communication Orchestrator) sau commit via setImmediate (Tuân thủ QX Q1-Q4).
  * - 2026-11-19T09:43:00+07:00 (v1.0.0-AMEND-RP-OP-2026-03-SPRINT2):
  *   + Khởi tạo OnboardingApprovalGuardService bảo vệ luồng phê duyệt hồ sơ.
  * ============================================================================
@@ -27,6 +28,7 @@
 
 const { AppError } = require('../../shared/errors');
 const { onboardingLockService } = require('./onboardingLock.service');
+const { silentEmit } = require('../notifications/services/silentNotificationEmit.service');
 
 class OnboardingApprovalGuardService {
   /**
@@ -98,26 +100,30 @@ class OnboardingApprovalGuardService {
       },
     });
 
-    // 3. Ghi thông báo Transactional Outbox gửi Applicant [NFR-01]
-    await tx.notifications.create({
-      data: {
-        user_id: caseData.user_id,
+    // 3. Phát thông báo qua Communication Orchestrator (sau commit, không làm đứt giao dịch) [CODE-GAP-10]
+    const notifPayload = {
+      userId: caseData.user_id,
+      correlationId: caseData.correlation_id,
+      title: 'Yêu cầu bổ sung người bảo lãnh hồ sơ gia nhập',
+      content: revisionMessage,
+      level: 'WARNING',
+      reliability: 'HIGH',
+      executeImmediately: false,
+      metadata: {
+        case_id: caseData.id,
         tenant_id: caseData.tenant_id || null,
-        correlation_id: caseData.correlation_id,
-        type: 'ONBOARDING',
-        event_type: 'ONBOARDING_REVISION_REQUESTED',
-        title: 'Yêu cầu bổ sung người bảo lãnh hồ sơ gia nhập',
-        content: revisionMessage,
-        level: 'WARNING',
-        status: 'PENDING',
-        reliability: 'HIGH',
+        revision_reason: 'REFERRER',
+        referrer_member_id: caseData.referrer_member_id,
+        target_name: referrer?.full_name || caseData.referrer_member_id || null,
         changed_by: actorId || null,
-        metadata: {
-          case_id: caseData.id,
-          revision_reason: 'REFERRER',
-          referrer_member_id: caseData.referrer_member_id,
-        },
+        source: 'onboardingApprovalGuard.verifyReferrerOrRequestRevision',
       },
+    };
+    setImmediate(() => {
+      silentEmit('ONBOARDING_REVISION_REQUESTED', notifPayload, {
+        source: 'onboardingApprovalGuard.verifyReferrerOrRequestRevision',
+        caseId: caseData.id,
+      });
     });
 
     // 4. Trả về object thất bại để transaction được COMMIT

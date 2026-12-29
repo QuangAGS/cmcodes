@@ -7,6 +7,7 @@
  *   + Gắn assertActiveLink vào các thao tác trình, duyệt, trả sửa, bác bỏ Cửa 1 & Cửa 2.
  *   + Bảo vệ toàn vẹn tiến trình phả đồ MFO không bị thao túng bởi phiên bị thu hồi quyền.
  * CHANGE LOGS:
+ * - [v3.6.0-PHASE1-CODE-GAP-07] (2026-12-29): Gắn heavyWriteTenantGuard sau verifyToken cho các endpoint Heavy-Write Cửa 1, Cửa 2 và ủy quyền UNANCHORED (QX Q1-Q4).
  * - [CHANGE-LOG-2026-02 V1.0] Lát 2/7:
  *   + Thêm middleware assertActiveLink vào các endpoint cần thiết.
  */
@@ -24,6 +25,7 @@ const {
   checkRole,
   assertActiveLink,
 } = require('../../middlewares/auth.middleware');
+const { heavyWriteTenantGuard } = require('../../middlewares/heavyWriteTenantGuard.middleware');
 
 const READ = ['USER', 'VIEWER', 'CLAN_ADMIN', 'SYSTEM_ADMIN'];
 const WRITE = ['USER', 'CLAN_ADMIN', 'SYSTEM_ADMIN'];
@@ -58,6 +60,7 @@ router.post(
   '/plans',
   verifyToken,
   checkRole(WRITE),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.createPlan
 );
@@ -66,6 +69,7 @@ router.post(
   '/plans/:id/approve',
   verifyToken,
   checkRole(GATE1_REVIEWERS),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.approvePlan
 );
@@ -74,6 +78,7 @@ router.post(
   '/plans/:id/return',
   verifyToken,
   checkRole(ADMIN),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.returnPlanForRevision
 );
@@ -82,6 +87,7 @@ router.post(
   '/plans/:id/reject',
   verifyToken,
   checkRole(ADMIN),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.rejectPlan
 );
@@ -93,6 +99,7 @@ router.post(
   '/plans/:id/result',
   verifyToken,
   checkRole(WRITE),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.submitResult
 );
@@ -101,6 +108,7 @@ router.post(
   '/plans/:id/result/approve',
   verifyToken,
   checkRole(ADMIN),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.approveResult
 );
@@ -109,6 +117,7 @@ router.post(
   '/plans/:id/result/reject',
   verifyToken,
   checkRole(ADMIN),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.terminateResult
 );
@@ -117,6 +126,7 @@ router.post(
   '/plans/:id/result/return',
   verifyToken,
   checkRole(ADMIN),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.rejectResult
 );
@@ -125,6 +135,7 @@ router.post(
   '/plans/:id/result/return-to-gate1',
   verifyToken,
   checkRole(ADMIN),
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Heavy-write
   mfoController.returnToGate1
 );
@@ -143,6 +154,7 @@ router.post(
   '/grants/unanchored',
   verifyToken,
   checkRole(ADMIN),
+  heavyWriteTenantGuard,
   assertActiveLink,
   mfoController.setUnanchoredGrant
 );

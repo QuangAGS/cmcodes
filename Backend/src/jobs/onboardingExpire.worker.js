@@ -14,6 +14,7 @@
  *   + Atomic TX: status EXPIRED + notification PENDING + BPL ONBOARDING_CASE_EXPIRE.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-10): Chuyển thông báo AUTO_EXPIRE_30D từ tx.notifications.create sang silentEmit (Communication Orchestrator) sau khi basePrisma.$transaction commit (Tuân thủ QX Q1-Q4).
  * - 1.3.0-UAT-IMP10-11-DRAFT-72H (2026-12-10): Áp dụng TTL 72 giờ (3 ngày) riêng cho trạng thái DRAFT (REGISTER_DRAFT) để chống Bot làm phình dữ liệu, giữ nguyên 30 ngày cho các trạng thái còn lại (Tuân thủ QX Q1-Q4).
  * - 1.0.0-W5 (2026-07-27): policy Q1 confirmed.
  * - 1.1.0-AMEND-RP-OP-2026-03-SPRINT4 (2026-11-19):
@@ -35,6 +36,7 @@
 const crypto = require('crypto');
 const { basePrisma } = require('../lib/prisma.js');
 const { writeBpl } = require('../services/bpl.service');
+const { silentEmit } = require('../modules/notifications/services/silentNotificationEmit.service');
 const { buildJobActorContext } = require('../shared/utils/actorContext');
 const { BPL_ACTIONS } = require('../shared/constants/bplActions');
 const { mergeOnboardingMetadata } = require('../types/metadata');
@@ -140,7 +142,7 @@ async function expireOne(caseRow, options = {}) {
     });
   }
 
-  return basePrisma.$transaction(async (tx) => {
+  const txResult = await basePrisma.$transaction(async (tx) => {
 
     const updated = await tx.onboarding_cases.updateMany({
       where: {
@@ -165,25 +167,7 @@ async function expireOne(caseRow, options = {}) {
       return { id: caseRow.id, ok: false, reason: 'ALREADY_CHANGED' };
     }
 
-    await tx.notifications.create({
-      data: {
-        user_id: caseRow.user_id,
-        tenant_id: caseRow.tenant_id || null,
-        title: 'Hồ sơ onboarding đã hết hạn',
-        content:
-          'Hồ sơ đăng ký/gia nhập của bác đã hết thời hạn xử lý và được hệ thống đánh dấu hết hạn. Vui lòng tạo hồ sơ mới nếu vẫn có nhu cầu.',
-        status: 'PENDING',
-        event_type: 'ONBOARDING_CANCELLED',
-        correlation_id: correlationId,
-        level: 'WARNING',
-        reliability: 'HIGH',
-        metadata: {
-          case_id: caseRow.id,
-          previous_status: caseRow.status,
-          reason: 'AUTO_EXPIRE_30D',
-        },
-      },
-    });
+    // [CODE-GAP-10] Thông báo phát qua Communication Orchestrator sau khi transaction commit
 
     const actorContext = buildJobActorContext({
       jobName: 'onboardingExpire',
@@ -218,6 +202,33 @@ async function expireOne(caseRow, options = {}) {
     );
     return { id: caseRow.id, ok: true, correlationId };
   });
+
+  if (txResult && txResult.ok && caseRow.user_id) {
+    await silentEmit(
+      'ONBOARDING_CANCELLED',
+      {
+        userId: caseRow.user_id,
+        correlationId: txResult.correlationId,
+        title: 'Hồ sơ onboarding đã hết hạn',
+        content:
+          'Hồ sơ đăng ký/gia nhập của bác đã hết thời hạn xử lý và được hệ thống đánh dấu hết hạn. Vui lòng tạo hồ sơ mới nếu vẫn có nhu cầu.',
+        level: 'WARNING',
+        reliability: 'HIGH',
+        executeImmediately: false,
+        metadata: {
+          case_id: caseRow.id,
+          tenant_id: caseRow.tenant_id || null,
+          previous_status: caseRow.status,
+          reason: 'AUTO_EXPIRE_30D',
+          target_name: `Onboarding case #${caseRow.id}`,
+          source: 'onboardingExpire.worker',
+        },
+      },
+      { source: 'onboardingExpire.worker', caseId: caseRow.id }
+    );
+  }
+
+  return txResult;
 }
 
 async function runOnce(options = {}) {

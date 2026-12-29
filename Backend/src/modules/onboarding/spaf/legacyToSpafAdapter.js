@@ -11,6 +11,7 @@
  *   khóa metadata hiện hữu.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-04): Gỡ 2 fallback âm thầm sang 'ANC-0' tại inferLegacyContextAndAnchor; chỉ trả về anchor_type khi dữ liệu gốc khai báo tường minh, còn lại trả null theo Fail-Closed (Tuân thủ QX Q1-Q4).
  * - 2026-12-14T11:10:00+07:00: Khởi tạo legacyToSpafAdapter.js bảo toàn 100% dữ liệu gốc & In-Flight (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
@@ -47,7 +48,7 @@ function inferLegacyContextAndAnchor(caseRecord, meta = {}) {
   if (caseRecord.is_proxy === true) {
     return {
       context_code: 'CTX-03',
-      anchor_type: caseRecord.primary_member_id ? 'ANC-1' : 'ANC-0',
+      anchor_type: caseRecord.primary_member_id ? 'ANC-1' : (rp.anchor_level || meta.anchor_level || null),
     };
   }
   if (
@@ -61,7 +62,7 @@ function inferLegacyContextAndAnchor(caseRecord, meta = {}) {
   if (caseRecord.primary_member_id || rp.anchor_member_id || rp.father_id || rp.mother_id) {
     return { context_code: 'CTX-01', anchor_type: 'ANC-1' };
   }
-  return { context_code: 'CTX-04', anchor_type: 'ANC-0' };
+  return { context_code: 'CTX-04', anchor_type: rp.anchor_level || meta.anchor_level || null };
 }
 
 /**

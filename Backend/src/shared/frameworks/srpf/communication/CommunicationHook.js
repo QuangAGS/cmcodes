@@ -10,6 +10,8 @@
  * - After TX commit only
  * - Failure must NOT break business success
  * - No correlationId → no emit
+ * CHANGELOGS:
+ * - [v0.8.0-PHASE1-CODE-GAP-10] (2026-12-29): Tách sự kiện MFO_PLAN_RETURN_FOR_REVISION & MFO_RESULT_RETURN_FOR_REVISION khỏi *_REJECTED (ánh xạ sang ONBOARDING_REVISION_REQUESTED kèm nội dung trả sửa riêng theo SRPF_EVENT_TEXT), bỏ khóa trùng srpf_event trong metadata, giữ nguyên snapshot target_name (QX Q1-Q4).
  */
 
 'use strict';
@@ -32,11 +34,11 @@ const SRPF_EVENT_TO_NOTIFICATION_EVENT = Object.freeze({
   MFO_PLAN_SUBMIT: 'MFO_PLAN_SUBMITTED',
   MFO_PLAN_APPROVE: 'MFO_PLAN_APPROVED',
   MFO_PLAN_REJECT: 'MFO_PLAN_REJECTED',
-  MFO_PLAN_RETURN_FOR_REVISION: 'MFO_PLAN_REJECTED',
+  MFO_PLAN_RETURN_FOR_REVISION: 'ONBOARDING_REVISION_REQUESTED',
   MFO_RESULT_SUBMIT: 'MFO_RESULT_SUBMITTED',
   MFO_RESULT_APPROVE: 'MFO_RESULT_APPROVED',
   MFO_RESULT_REJECT: 'MFO_RESULT_REJECTED',
-  MFO_RESULT_RETURN_FOR_REVISION: 'MFO_RESULT_REJECTED',
+  MFO_RESULT_RETURN_FOR_REVISION: 'ONBOARDING_REVISION_REQUESTED',
 });
 
 /** Default Vietnamese copy (orchestrator catalog may still apply by enum name) */
@@ -84,6 +86,18 @@ const NOTIFICATION_EVENT_TEXT = Object.freeze({
   MFO_RESULT_REJECTED: {
     title: 'Tờ khai chưa được nghiệm thu',
     content: 'Tờ khai nghiệm thu chưa được duyệt.',
+  },
+});
+
+/** Nội dung riêng theo mã sự kiện SRPF (ưu tiên trước NOTIFICATION_EVENT_TEXT) */
+const SRPF_EVENT_TEXT = Object.freeze({
+  MFO_PLAN_RETURN_FOR_REVISION: {
+    title: 'Yêu cầu bổ sung Khung 5L (Cửa 1)',
+    content: 'Ban quản trị yêu cầu bác bổ sung/chỉnh sửa Khung 5L theo bút phê từng mục rồi nộp lại.',
+  },
+  MFO_RESULT_RETURN_FOR_REVISION: {
+    title: 'Yêu cầu bổ sung Tờ khai nghiệm thu (Cửa 2)',
+    content: 'Ban quản trị yêu cầu bác chỉnh sửa Tờ khai nghiệm thu theo bút phê từng mục rồi nộp lại.',
   },
 });
 
@@ -165,7 +179,7 @@ async function emit({ event, correlationId, instance, actorContext }) {
     return null;
   }
 
-  const text = NOTIFICATION_EVENT_TEXT[notificationEvent] || {};
+  const text = SRPF_EVENT_TEXT[event] || NOTIFICATION_EVENT_TEXT[notificationEvent] || {};
   const userId = resolveUserId(instance, actorContext);
   const base = {
     correlationId,
@@ -176,7 +190,6 @@ async function emit({ event, correlationId, instance, actorContext }) {
       source: 'SRPF',
       srpf_event: event,
       target_name: instance?.target_name || instance?.payload?.lot_title || null,
-      srpf_event: event,
       notification_event: notificationEvent,
       instance_id: instance && instance.id,
       process_storage: instance && instance._storage,

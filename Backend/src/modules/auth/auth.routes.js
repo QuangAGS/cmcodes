@@ -8,6 +8,8 @@
  *   + Gắn assertActiveLink bảo vệ các thao tác duyệt tài khoản:
  *     /process-approval, /return-for-revision, /reopen-rejected-user.
  *   + Ngăn chặn hành vi dùng token cũ đã bị thu hồi quyền gửi request phê duyệt.
+ * CHANGELOGS:
+ * - [v21.13.0-PHASE1-CODE-GAP-07] (2026-12-29): Gắn heavyWriteTenantGuard cho các route phê duyệt/trả sửa/mở lại tài khoản (/process-approval, /return-for-revision, /reopen-rejected-user) (QX Q1-Q4).
  * ============================================================================
  */
 
@@ -34,6 +36,7 @@ const {
   checkIdentityRateLimiter,
 } = require('../../middlewares/rateLimit.middleware');
 const { tenantGate } = require('../../middlewares/tenantGate.middleware');
+const { heavyWriteTenantGuard } = require('../../middlewares/heavyWriteTenantGuard.middleware');
 
 // ==================== PUBLIC ROUTES ====================
 router.get('/check-identity', checkIdentityRateLimiter, authController.checkIdentity);
@@ -172,6 +175,7 @@ router.post(
   verifyToken,
   checkRole('CLAN_ADMIN', 'SYSTEM_ADMIN'),
   requireActiveTenant,
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Chốt chặn Heavy-write Guard
   restrictSuspiciousActivity({
     maxThreshold: 50,
@@ -187,6 +191,7 @@ router.post(
   verifyToken,
   checkRole('CLAN_ADMIN', 'SYSTEM_ADMIN'),
   requireActiveTenant,
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Chốt chặn Heavy-write Guard
   restrictSuspiciousActivity({
     maxThreshold: 50,
@@ -202,6 +207,7 @@ router.post(
   verifyToken,
   checkRole('CLAN_ADMIN', 'SYSTEM_ADMIN'),
   requireActiveTenant,
+  heavyWriteTenantGuard,
   assertActiveLink, // <-- Chốt chặn Heavy-write Guard
   restrictSuspiciousActivity({
     maxThreshold: 50,

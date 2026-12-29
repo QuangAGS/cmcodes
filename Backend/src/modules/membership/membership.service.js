@@ -14,6 +14,7 @@
  * - [AMEND-RP-OP-2026-02 V1.5.0 Lát 3] Service xử lý trọn vẹn luồng Multi-Home C1 & C1-S.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-10): Chuyển thông báo duyệt/từ chối Multi-Home từ basePrisma.notifications.create sang silentEmit (Communication Orchestrator) sau commit (Tuân thủ QX Q1-Q4).
  * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-02 / G-02): approveMultiHomeCase khai báo tham số anchorResolutionStatus / approvedAnchorMemberId (sửa ReferenceError bị nuốt); DOWNGRADED_TO_ANC0 đồng bộ rap_seed / registration_profile về ANC-0 (anchor_level + anchor_type) để seed cũ không ghi đè spaf đã hạ cấp; lỗi handoff được ném lại để rollback transaction (Tuân thủ QX Q1-Q4).
  * - 2026-11-23 (1.7.0): UAT Bug 12 founder prefill & shared addresses.
  * - 2026-12-01 (1.8.0): Triển khai Lát 1 (RAP Seed SSOT, Deduplication >= 75 gate, Pre-checked Grant).
@@ -65,6 +66,7 @@ const { onboardingStateMachineService } = require('../onboarding/onboardingState
 const { onboardingLockService } = require('../onboarding/onboardingLock.service');
 const { membershipLinkService } = require('./membershipLink.service');
 const { onboardingApprovalGuardService } = require('../onboarding/onboardingApprovalGuard.service');
+const { silentEmit } = require('../notifications/services/silentNotificationEmit.service');
 const { onboardingProactiveDefenseService } = require('../onboarding/onboardingProactiveDefense.service');
 const {
   onboardingConsentAndRulesService,
@@ -1516,36 +1518,29 @@ const membershipService = {
           ? `Bạn đã được liên kết với ${result.clanName}. Hãy dùng bộ chuyển dòng họ trên thanh tiêu đề để truy cập. Lời nhắn: ${finalReason}`
           : `Hồ sơ tại ${result.clanName} bị từ chối. Lý do: ${finalReason}`;
 
-      const notifPayload = notificationBuilder.build({
-        user_id: result.userId,
-        tenant_id: result.tenantId,
-        correlation_id: C,
-        event_type: eventType,
-        title,
-        content,
-        level: 'INFO',
-        reliability: 'LOW',
-        status: 'PENDING',
-        context: {
-          target_id: result.userId,
-          target_name: result.clanName,
-          attempt_no: 1,
+      await silentEmit(
+        eventType,
+        {
+          userId: result.userId,
+          correlationId: C,
+          title,
+          content,
+          level: 'INFO',
+          reliability: 'LOW',
+          executeImmediately: false,
+          metadata: {
+            approved_role: result.role,
+            approver_note: finalReason,
+            tenant_id: result.tenantId,
+            member_id: result.linkedMemberId || null,
+            target_id: result.userId,
+            target_name: result.clanName,
+            changed_by: actorId,
+            source: 'membership.service.approveMultiHomeCase',
+          },
         },
-        payload: {
-          approved_role: result.role,
-          approver_note: finalReason,
-          tenant_id: result.tenantId,
-          member_id: result.linkedMemberId || null,
-        },
-      });
-
-      await basePrisma.notifications.create({
-        data: {
-          ...notifPayload,
-          tenant_id: result.tenantId,
-          changed_by: actorId,
-        },
-      });
+        { source: 'membership.service.approveMultiHomeCase', caseId: result.caseId }
+      );
     } catch (notifErr) {
       console.error('[MULTIHOME_APPROVAL][NOTIF]', notifErr.message || notifErr);
     }

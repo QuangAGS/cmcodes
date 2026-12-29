@@ -3,6 +3,8 @@
  * PATH        : frontend/src/context/AuthContext.jsx
  * DATETIME    : 2026-11-13T11:20:00+07:00
  * VERSION     : 2.2.0-MULTIHOME-AMEND02-V15-LAT5
+ * CHANGELOGS  :
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-07): Đồng bộ setTabActiveTenantId / clearTabActiveTenantId theo vòng đời phiên của từng tab (init, loadUser, login, switchContext, logout) để X-Active-Tenant-Id phản ánh đúng ngữ cảnh dòng họ tab đang hiển thị (QX Q1-Q4).
  * DESCRIPTION : Quản lý phiên làm việc và ngữ cảnh dòng họ (Multi-Home Session).
  *               - Giữ switchContext(targetTenantId, redirectUrl).
  *               - Seed availableClans từ login payload.
@@ -28,7 +30,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import apiClient from '../lib/apiClient';
+import apiClient, { setTabActiveTenantId, clearTabActiveTenantId } from '../lib/apiClient';
 import { membershipApi } from '../features/membership/api/membershipApi';
 
 const AuthContext = createContext(null);
@@ -47,6 +49,7 @@ function clearSession() {
   localStorage.removeItem('auth_token');
   localStorage.removeItem('token');
   localStorage.removeItem('active_context');
+  clearTabActiveTenantId();
   localStorage.removeItem('tenantId');
   delete apiClient.defaults.headers.common.Authorization;
 }
@@ -58,7 +61,11 @@ export const AuthProvider = ({ children }) => {
   const [activeContext, setActiveContext] = useState(() => {
     try {
       const saved = localStorage.getItem('active_context');
-      return saved ? JSON.parse(saved) : null;
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (parsed?.activeTenantId) {
+        setTabActiveTenantId(parsed.activeTenantId);
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -164,6 +171,7 @@ export const AuthProvider = ({ children }) => {
       };
 
       setActiveContext(newContext);
+      setTabActiveTenantId(newContext.activeTenantId);
       localStorage.setItem('active_context', JSON.stringify(newContext));
 
       if (Array.isArray(userObj.availableClans) && userObj.availableClans.length > 0) {
@@ -240,6 +248,7 @@ export const AuthProvider = ({ children }) => {
 
     setUser(userObj);
     setActiveContext(newContext);
+    setTabActiveTenantId(newContext.activeTenantId);
     setAvailableClans(clans);
     localStorage.setItem('active_context', JSON.stringify(newContext));
 
@@ -274,6 +283,7 @@ export const AuthProvider = ({ children }) => {
       };
 
       setActiveContext(updatedContext);
+      setTabActiveTenantId(updatedContext.activeTenantId);
       localStorage.setItem('active_context', JSON.stringify(updatedContext));
 
       if (redirectUrl) {

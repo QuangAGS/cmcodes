@@ -13,6 +13,7 @@
  * - Bảo toàn 100% ma trận chuyển dịch trạng thái, context guards, entry conditions và submission_history.
  *
  * CHANGE LOG:
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-12 & CODE-GAP-15): Ghi BPL tường minh qua mfoWriteBpl trong nhánh CLAN_SETUP auto-pass Cửa 1 và mở quyền START_REVIEW cho ELDER/BRANCH_HEAD/TRUONG_* (Tuân thủ QX Q1-Q4).
  * - 2026-11-02 (3.3.1): WP-U5L review fix plan def.
  * - 2026-12-01 (3.4.0): Auto-Pass Gate 1 cho CLAN_SETUP kèm Early Cycle Check & depth <= 5 (Lát 2).
  */
@@ -20,6 +21,7 @@
 'use strict';
 
 const { audit } = require('../../../lib/prisma.js');
+const { mfoWriteBpl } = require('../mfo.ledger.js');
 const { expiresAtFor } = require('../mfo.ttl.js');
 const { SRPF_STATES } = require('../../../shared/frameworks/srpf/constants/states');
 const { SRPF_ACTIONS } = require('../../../shared/frameworks/srpf/constants/actions');
@@ -111,7 +113,7 @@ const mfoPlanProcessDefinition = Object.freeze({
   contextGuards: {
     [SRPF_ACTIONS.SAVE_DRAFT]: ['MWL', 'FOUNDER', 'USER', 'CLAN_ADMIN', 'SYSTEM_ADMIN'],
     [SRPF_ACTIONS.SUBMIT]: ['MWL', 'FOUNDER', 'USER', 'CLAN_ADMIN', 'SYSTEM_ADMIN'],
-    [SRPF_ACTIONS.START_REVIEW]: ['CLAN_ADMIN', 'SYSTEM_ADMIN'],
+    [SRPF_ACTIONS.START_REVIEW]: ['CLAN_ADMIN', 'SYSTEM_ADMIN', 'ELDER', 'BRANCH_HEAD', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI'],
     [SRPF_ACTIONS.RETURN_FOR_REVISION]: ['CLAN_ADMIN', 'SYSTEM_ADMIN', 'ELDER', 'BRANCH_HEAD', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI'],
     [SRPF_ACTIONS.APPROVE]: ['CLAN_ADMIN', 'SYSTEM_ADMIN', 'ELDER', 'BRANCH_HEAD', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI'],
     [SRPF_ACTIONS.REJECT]: ['CLAN_ADMIN', 'SYSTEM_ADMIN', 'ELDER', 'BRANCH_HEAD', 'TRUONG_HO', 'TRUONG_TOC', 'TRUONG_NGANH', 'TRUONG_CHI'],
@@ -260,6 +262,29 @@ const mfoPlanProcessDefinition = Object.freeze({
             changeReason: `Trình khung CLAN_SETUP & Auto-Pass Cửa 1 sang Cửa 2 cho hồ sơ #${instance.id}`,
           });
         }
+
+        // [CODE-GAP-12] Ghi Business Process Ledger tường minh trong transaction cho nhánh CLAN_SETUP auto-pass Cửa 1
+        await mfoWriteBpl(tx, {
+          processType: 'MFO_PLAN_APPROVE',
+          user: actorWithPayload,
+          ticket: {
+            ...instance,
+            status: 'UNDER_REVIEW',
+          },
+          payload: {
+            action: 'AUTO_PASS_CLAN_SETUP',
+            gate1_mode: 'AUTO_PASS_CLAN_SETUP',
+            lot_mode: 'CLAN_SETUP',
+            granted_generation: autoPassPayload.granted_generation,
+            from_status: instance.status,
+            to_status: 'UNDER_REVIEW',
+            target_member_id:
+              autoPassPayload.origin_member_id ||
+              autoPassPayload.target_member_id ||
+              instance.target_id ||
+              null,
+          },
+        });
         return;
       }
 

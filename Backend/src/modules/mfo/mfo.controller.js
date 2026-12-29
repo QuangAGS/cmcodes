@@ -6,6 +6,7 @@
  * - Lát 3. Đưa payload service đã dựng sang SRPF, không chỉ vài trường lẻ.
  * - Bổ sung updatePlan phục vụ ghi đè trực tiếp Tờ trình/Nháp theo ticketId.
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-11): Bỏ mặc định âm thầm granted_generation = 1 trong approvePlan; giữ Fail-Closed 422 khi thiếu đời tuyệt đối gia tộc (Tuân thủ QX Q1-Q4).
  * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-06): getSeedContext, setUnanchoredGrant, getMyUnanchoredGrantStatus ưu tiên JWT activeTenantId (req.user.activeTenantId || req.tenantId); tenant_id từ query/body client không được ghi đè tenant trong JWT (Tuân thủ QX Q1-Q4).
  */
 
@@ -200,7 +201,7 @@ const mfoController = {
         instanceId: ticketId,
         action: SRPF_ACTIONS.APPROVE,
         payload: {
-          granted_generation: body.granted_generation || body.generation || 1,
+          granted_generation: body.granted_generation ?? body.generation ?? null,
           granted_branch_id: body.granted_branch_id || null,
           proposed_anchor_member_id: body.proposed_anchor_member_id || body.proposedAnchorMemberId || null,
           review_scs: body.review_scs || null,
@@ -224,7 +225,7 @@ const mfoController = {
           status: finalStatus,
           plan_ok: true,
           adaptive_auto_advanced: autoAdvanced,
-          granted_generation: body.granted_generation || body.generation || 1,
+          granted_generation: srpfResult.instance?.payload?.granted_generation ?? (body.granted_generation ?? body.generation ?? null),
           updated_at: new Date().toISOString(),
         },
       });

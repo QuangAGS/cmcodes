@@ -5,6 +5,7 @@
  * DESCRIPTION: Chuẩn hóa axios instance cho Gia Phả Số.
  *              Bổ sung gắn canonical redirect interceptor (FE-03).
  * CHANG LOGS:
+ *             - 2026-12-29 (Phase 1 patch, CODE-GAP-07): Lấy X-Active-Tenant-Id từ tab-scoped state (in-memory + sessionStorage) thay vì giải mã lại JWT trong localStorage để phát hiện đúng lệch ngữ cảnh dòng họ khi tab khác switch tenant (QX Q1-Q4).
  *             - FE-03: gắn interceptor canonical redirect.
  * QX: Tuân thủ chặt chẽ Q1–Q4.
  */
@@ -14,6 +15,44 @@ import { PHASE2_ERROR_MAP } from '../features/onboarding/constants/phase2ErrorMa
 import { attachCanonicalRedirectInterceptor } from './canonicalRedirectInterceptor';
 
 const API_REQUEST_TIMEOUT = 30000;
+const TAB_ACTIVE_TENANT_STORAGE_KEY = 'tab_active_tenant_id';
+let tabActiveTenantId = null;
+
+export function setTabActiveTenantId(tenantId) {
+  const normalized = tenantId ? String(tenantId).trim() : null;
+  tabActiveTenantId = normalized;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (normalized) {
+        sessionStorage.setItem(TAB_ACTIVE_TENANT_STORAGE_KEY, normalized);
+      } else {
+        sessionStorage.removeItem(TAB_ACTIVE_TENANT_STORAGE_KEY);
+      }
+    }
+  } catch (_) {
+    // Ignore storage access errors in restricted environments
+  }
+}
+
+export function getTabActiveTenantId() {
+  if (tabActiveTenantId) return tabActiveTenantId;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const fromSession = sessionStorage.getItem(TAB_ACTIVE_TENANT_STORAGE_KEY);
+      if (fromSession) {
+        tabActiveTenantId = fromSession;
+        return fromSession;
+      }
+    }
+  } catch (_) {
+    // Ignore
+  }
+  return null;
+}
+
+export function clearTabActiveTenantId() {
+  setTabActiveTenantId(null);
+}
 
 const apiClient = axios.create({
   baseURL:
@@ -52,20 +91,12 @@ apiClient.interceptors.request.use(
 
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
-        // [PHASE-1 W1.1 / CODE-GAP-07] Đính X-Active-Tenant-Id cho mọi mutation Multi-Home
+        // [PHASE-1 W1.1 / CODE-GAP-07] Đính X-Active-Tenant-Id từ tab-scoped state (KHÔNG giải mã lại JWT trong localStorage)
         const method = String(config.method || '').toUpperCase();
         if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-          try {
-            const payloadB64 = token.split('.')[1];
-            if (payloadB64) {
-              const decoded = JSON.parse(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')));
-              const activeTid = decoded.activeTenantId || decoded.tenantId || decoded.tenant_id || null;
-              if (activeTid) {
-                config.headers['X-Active-Tenant-Id'] = String(activeTid);
-              }
-            }
-          } catch (_) {
-            // Bỏ qua nếu token không đúng định dạng JWT
+          const activeTid = getTabActiveTenantId();
+          if (activeTid) {
+            config.headers['X-Active-Tenant-Id'] = String(activeTid);
           }
         }
       }

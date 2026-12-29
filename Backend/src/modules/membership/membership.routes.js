@@ -15,6 +15,7 @@
  *   + POST /api/membership/cases/:caseId/return-revision
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (v1.4.0-PHASE1-CODE-GAP-07): Gắn heavyWriteTenantGuard cho các thao tác phê duyệt/trả sửa/nộp lại Multi-Home (/cases/:caseId/approve, /return-revision, /revision, /reopen) (QX Q1-Q4).
  * - 2026-11-13T09:45:00+07:00 (v1.0.0-MULTIHOME-AMEND02-V15-LAT3): Khởi tạo routes C1 & C1-S.
  * - 2026-11-13T10:30:00+07:00 (v1.1.0-MULTIHOME-AMEND02-V15-LAT3): Thêm route approve & return-revision.
  * - 2026-11-14T11:15:00+07:00 (v1.2.0-MULTIHOME-UAT-BUG4-PROACTIVE-CHECK): Thêm GET /eligibility.
@@ -30,6 +31,7 @@ const router = express.Router();
 const membershipController = require('./membership.controller');
 const membershipService = require('./membership.service');
 const { verifyToken, checkRole } = require('../../middlewares/auth.middleware');
+const { heavyWriteTenantGuard } = require('../../middlewares/heavyWriteTenantGuard.middleware');
 const { asyncHandler } = require('../../shared/errors');
 const {
   onboardingWriteRateLimiter,
@@ -75,6 +77,7 @@ router.post(
   '/cases/:caseId/revision',
   onboardingWriteRateLimiter,
   verifyToken,
+  heavyWriteTenantGuard,
   asyncHandler(membershipController.submitRevision)
 );
 
@@ -82,6 +85,7 @@ router.post(
   '/cases/:caseId/reopen',
   onboardingWriteRateLimiter,
   verifyToken,
+  heavyWriteTenantGuard,
   asyncHandler(membershipController.reopenCase)
 );
 
@@ -90,6 +94,7 @@ router.post(
   onboardingAdminRateLimiter,
   verifyToken,
   checkRole(...ADMIN_ROLES),
+  heavyWriteTenantGuard,
   asyncHandler(membershipController.approveCase)
 );
 
@@ -98,6 +103,7 @@ router.post(
   onboardingAdminRateLimiter,
   verifyToken,
   checkRole(...ADMIN_ROLES),
+  heavyWriteTenantGuard,
   asyncHandler(membershipController.returnForRevision)
 );
 

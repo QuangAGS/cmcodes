@@ -13,6 +13,7 @@
  * - [AMEND-RP-OP-2026-02 V1.5.0] Lát 0 + Lát 3 Multi-Home SSOT.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 1 patch, CODE-GAP-10): Chuyển thông báo duyệt/từ chối trong processUserApproval từ basePrisma.notifications.create sang notificationOrchestrator.emit sau commit (Tuân thủ QX Q1-Q4).
  * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-02 / G-02): processUserApproval đồng bộ rap_seed / registration_profile về ANC-0 (anchor_level + anchor_type) khi DOWNGRADED_TO_ANC0 để seed cũ không ghi đè spaf đã hạ cấp; lỗi handoff được ném lại để rollback transaction (Tuân thủ QX Q1-Q4).
  * - 2026-12-12 (20.16.4-UAT-IMP13-SAMF-EXTENDED-HYDRATION): Đồng bộ và bảo toàn 100% trường mở rộng SAMF (alias_name, birth_place_obj, origin_address_obj, current_residence_obj, residence_address_obj, sp_extended) trong normalizeIncomingRegistrationProfile và loginUser (ACCOUNT_CHO_DUYET / NEEDS_REVISION) (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-11 (20.16.3-UAT-BUG12-SAVE-ENTER-LOG): Bổ sung log [DRAFT-AUDIT-BE][SAVE-ENTER] ngay đầu hàm saveRegistrationDraftByToken để xác nhận request PUT từ Frontend (Tuân thủ nghiêm ngặt QX Q1-Q4).
@@ -4018,31 +4019,21 @@ const authService = {
         };
       }
 
-      const notificationPayload = notificationBuilder.build({
-        user_id: resultUser.id,
-        // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
-        tenant_id: resultUser.tenant_id,
-        correlation_id: C,
-        event_type: eventType,
+      await notificationOrchestrator.emit(eventType, {
+        userId: resultUser.id,
+        correlationId: C,
         title,
         content,
         level: 'INFO',
         reliability: 'LOW',
-        status: 'PENDING',
-        context: {
+        executeImmediately: false,
+        metadata: {
+          ...schemaPayload,
           target_id: resultUser.id,
           target_name: resultUser.name || 'Thành viên',
           attempt_no: currentAttemptNo,
-        },
-        payload: schemaPayload,
-      });
-
-      await basePrisma.notifications.create({
-        data: {
-          ...notificationPayload,
-          // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
-          tenant_id: resultUser.tenant_id,
           changed_by: actorId,
+          source: 'auth.service.processUserApproval',
         },
       });
     } catch (commError) {

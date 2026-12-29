@@ -3,6 +3,7 @@
  * DATETIME   : 2026-11-19T14:00:00+07:00
  * VERSION    : 1.10.0-AMEND-RP-OP-2026-03-SPRINT3
  * CHANGELOGS:
+ * - 2026-12-29 (v1.11.0-PHASE1-CODE-GAP-07): Gắn heavyWriteTenantGuard bảo vệ các thao tác ghi trọng yếu trên thành viên (QX Q1-Q4).
  * - 2026-11-19T14:00:00+07:00 (v1.10.0-AMEND-RP-OP-2026-03-SPRINT3):
  *   + Gắn createInAppSearchGuard (Redis Lua + Graceful Degradation sang BoundedLRUCache)
  *     cho các endpoint tìm kiếm thành viên nội bộ (/names và / có query tìm kiếm) [NFR-02].
@@ -24,6 +25,7 @@ const {
   checkRole,
   assertActiveLink,
 } = require('../../middlewares/auth.middleware');
+const { heavyWriteTenantGuard } = require('../../middlewares/heavyWriteTenantGuard.middleware');
 const { createInAppSearchGuard } = require('../../services/logicRateLimiter.service');
 const { canonicalMemberRedirectMiddleware } = require('../../middlewares/canonical-member-redirect.middleware');
 
@@ -64,6 +66,7 @@ router.get('/:id', verifyToken, canonicalMemberRedirectMiddleware({ paramNames: 
 router.patch(
   '/:id/profile',
   verifyToken,
+  heavyWriteTenantGuard,
   assertActiveLink,
   memberController.patchProfile
 );
@@ -72,6 +75,7 @@ router.patch(
   '/:id/vital',
   verifyToken,
   checkRole(ADMIN_AND_STEWARD_ROLES),
+  heavyWriteTenantGuard,
   assertActiveLink,
   memberController.patchVital
 );
@@ -80,6 +84,7 @@ router.post(
   '/',
   verifyToken,
   checkRole(['CLAN_ADMIN', 'SYSTEM_ADMIN']),
+  heavyWriteTenantGuard,
   assertActiveLink,
   memberController.create
 );
@@ -88,6 +93,7 @@ router.put(
   '/:id',
   verifyToken,
   checkRole(['USER', 'CLAN_ADMIN', 'VIEWER']),
+  heavyWriteTenantGuard,
   assertActiveLink,
   memberController.update
 );
@@ -96,6 +102,7 @@ router.delete(
   '/:id',
   verifyToken,
   checkRole(['CLAN_ADMIN']),
+  heavyWriteTenantGuard,
   assertActiveLink,
   memberController.delete
 );
@@ -104,6 +111,7 @@ router.post(
   '/:memberId/unlink-user',
   verifyToken,
   checkRole(['CLAN_ADMIN', 'SYSTEM_ADMIN']),
+  heavyWriteTenantGuard,
   assertActiveLink,
   memberController.unlinkUser
 );
