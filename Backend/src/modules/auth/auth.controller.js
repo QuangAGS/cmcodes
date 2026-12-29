@@ -15,6 +15,7 @@
  * - [23.3.1-OP1a] Register: truyền correlationId vào extraData (CED / notifications).
  * - [23.3.0-W4] Turnstile theo TURNSTILE_REQUIRED; Q1 honeypot, Assert Order login.
  * CHANGELOGS :
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-02 / G-02): processApproval trích xuất anchorResolutionStatus / approvedAnchorMemberId (hỗ trợ snake_case) từ req.body và truyền xuống authService.processUserApproval để nhánh DOWNGRADED_TO_ANC0 được kích hoạt (Tuân thủ QX Q1-Q4).
  * - 2026-12-10 (23.12.0-UAT-IMP10-11-REGISTER-DRAFT-CTRL): Bổ sung registerDraft, getRegisterDraft, saveRegisterDraft tái sử dụng đầy đủ lá chắn Anti-Bot (IP Block, Honeypot, Turnstile) (Tuân thủ QX Q1-Q4).
  * - 2026-11-22 (23.10.0): UAT Bug 10 Status.
  * - 2026-12-01 (23.11.0): Hỗ trợ Deduplication 422 & Pre-checked Grant tại processApproval.
@@ -633,6 +634,10 @@ const authController = {
         grantUnanchored,
         grantMaxOpenLots,
         grantDurationDays,
+        anchorResolutionStatus,
+        anchor_resolution_status,
+        approvedAnchorMemberId,
+        approved_anchor_member_id,
       } = req.body;
       const actorId = req.user.userId;
       const role = req.user.roleInTenant || req.user.role;
@@ -662,6 +667,9 @@ const authController = {
           grantUnanchored !== undefined ? Boolean(grantUnanchored) : undefined,
         grantMaxOpenLots: grantMaxOpenLots ?? undefined,
         grantDurationDays: grantDurationDays ?? undefined,
+        // [CODE-GAP-02 / G-02] Chuyển tiếp quyết định điểm neo của Admin (camelCase hoặc snake_case).
+        anchorResolutionStatus: anchorResolutionStatus ?? anchor_resolution_status ?? undefined,
+        approvedAnchorMemberId: approvedAnchorMemberId ?? approved_anchor_member_id ?? undefined,
         isFinalRejection:
           isFinalRejection === true ||
           isFinalRejection === 'true' ||

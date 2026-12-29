@@ -14,6 +14,7 @@
  *   + governance_and_proofs (referrer, security_answers, rules_consent).
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-01 / G-01): declared_anchor_role theo Baseline Hybrid G-01: ANC-2 = SPOUSE_ANCHOR -> VO_CHONG; ANC-3 = PARENT_ANCHOR -> CHA/ME; ANC-4 -> ONG/BA (đồng bộ FtbdAccordionBoard) (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T12:05:00+07:00: Khởi tạo useNopDraft.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T17:25:00+07:00: Xuất applicant & lineage_and_family chuẩn SPAF v2.0-NOP (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T17:45:00+07:00: Đồng bộ dữ liệu CTX-02 (target_member_id, security_answers), CTX-01/03/04 (ANC-0..4, referrer) và CTX-05 (clanSetupInfo) (Tuân thủ nghiêm ngặt QX Q1-Q4).
@@ -98,13 +99,21 @@ export function useNopDraft() {
       return mapSamfMemberToSpf12(entry.member, entry.is_unknown);
     };
 
-    const declaredAnchorRole = ['ANC-2', 'ANC-3', 'ANC-4'].includes(
+    // [G-01] ANC-2 = SPOUSE_ANCHOR (VO_CHONG); ANC-3 = PARENT_ANCHOR (CHA/ME); ANC-4 = ONG/BA.
+    const currentDeclaredAnchorRole = state.lineageAnchor.declaredAnchorRole || '';
+    const declaredAnchorRole = !['ANC-2', 'ANC-3', 'ANC-4'].includes(
       effectiveAnchorLevel
     )
-      ? effectiveAnchorLevel === 'ANC-3'
+      ? ''
+      : effectiveAnchorLevel === 'ANC-2'
         ? 'VO_CHONG'
-        : state.lineageAnchor.declaredAnchorRole || ''
-      : '';
+        : effectiveAnchorLevel === 'ANC-3'
+          ? ['CHA', 'ME'].includes(currentDeclaredAnchorRole)
+            ? currentDeclaredAnchorRole
+            : ''
+          : ['ONG', 'BA'].includes(currentDeclaredAnchorRole)
+            ? currentDeclaredAnchorRole
+            : '';
 
     const declaredAnchorSpf = declaredAnchorRole
       ? getRoleSpf(declaredAnchorRole)

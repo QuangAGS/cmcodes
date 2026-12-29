@@ -9,6 +9,7 @@
  * - Hỗ trợ đầy đủ 6 ngữ cảnh CTX-01..06 & 5 cấp điểm neo ANC-0..4 / ANC-ROOT.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-01 / G-01): Đồng bộ ANCHOR_LEVEL_OPTIONS theo Baseline Hybrid G-01: ANC-2 = SPOUSE_ANCHOR (Nối qua Vợ hoặc Chồng), ANC-3 = PARENT_ANCHOR (Nối dưới Cha hoặc Mẹ) (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T12:05:00+07:00: Khởi tạo nopTerminology.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T15:30:00+07:00: Cập nhật nguyên văn Câu 0 -> Câu n (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T17:45:00+07:00: Bổ sung đầy đủ mapping CTX-01..06 và ANCHOR_LEVEL_OPTIONS (ANC-0..4) (Tuân thủ nghiêm ngặt QX Q1-Q4).
@@ -118,13 +119,13 @@ export const PRE_NOP_QN_TERMS_SUMMARY = Object.freeze([
 export const ANCHOR_LEVEL_OPTIONS = Object.freeze([
   {
     code: 'ANC-2',
-    label: 'Nối dưới Cha hoặc Mẹ đã có trên cây gia phả',
-    description: 'Đã biết Cha hoặc Mẹ có tên trong sổ họ.',
+    label: 'Nối qua Vợ hoặc Chồng đã có trên cây gia phả',
+    description: 'Dành cho Con dâu / Con rể nối vào họ nhà Chồng hoặc nhà Vợ.',
   },
   {
     code: 'ANC-3',
-    label: 'Nối qua Vợ hoặc Chồng đã có trên cây gia phả',
-    description: 'Dành cho Con dâu / Con rể nối vào họ nhà Chồng hoặc nhà Vợ.',
+    label: 'Nối dưới Cha hoặc Mẹ đã có trên cây gia phả',
+    description: 'Đã biết Cha hoặc Mẹ có tên trong sổ họ.',
   },
   {
     code: 'ANC-4',

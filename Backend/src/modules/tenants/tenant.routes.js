@@ -7,6 +7,8 @@
  * - PATCH /:id/settings — SYSTEM_ADMIN sửa tenant bất kỳ.
  * - Đặt /me trước /:id để không bị nuốt param.
  * - Q1: giữ CRUD + activate.
+ * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-06): actorFromReq ưu tiên req.user.activeTenantId trước tenantId/tenant_id legacy (Tuân thủ QX Q1-Q4).
  */
 
 'use strict';
@@ -30,7 +32,7 @@ function actorFromReq(req) {
   return {
     id: req.user.userId || req.user.id,
     role: req.user.role,
-    tenantId: req.user.tenantId || req.user.tenant_id,
+    tenantId: req.user.activeTenantId || req.user.tenantId || req.user.tenant_id,
     status: req.user.status,
   };
 }

@@ -7,6 +7,7 @@
  * - Kiểm tra quyền Admin tenant / SYSTEM_ADMIN (hỗ trợ roleInTenant), validate input (chặn self-merge 422),
  *   trả về preview / wizard-summary (cảnh báo mềm offset + potential_conflicts) hoặc thực thi merge.
  * CHANGE LOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-06): wizardSummaryHandler ưu tiên JWT activeTenantId thay cho tenant_id từ query/body client; unmergeHandler ưu tiên activeTenantId thay cho req.user.tenant_id legacy (Tuân thủ QX Q1-Q4).
  * - [CHANGE-LOG-2026-02 V1.0] Lát 2/7:
  *   + Thêm controller cho Wizard Entity Resolution (WP-06).
  *   + Hỗ trợ kiểm tra quyền Admin tenant / SYSTEM_ADMIN, validate input, trả về preview / wizard-summary hoặc thực thi merge.
@@ -173,15 +174,16 @@ async function executeMergeHandler(req, res) {
 
 async function wizardSummaryHandler(req, res) {
   try {
+    // [CODE-GAP-06] Ưu tiên tenant từ JWT (activeTenantId); query/body client chỉ dùng khi JWT không có tenant.
     const tenantId =
+      req.user?.activeTenantId ||
+      req.tenantId ||
+      req.user?.tenantId ||
+      req.user?.tenant_id ||
       req.query?.tenant_id ||
       req.query?.tenantId ||
       req.body?.tenant_id ||
-      req.body?.tenantId ||
-      req.tenantId ||
-      req.user?.activeTenantId ||
-      req.user?.tenantId ||
-      req.user?.tenant_id;
+      req.body?.tenantId;
     const sourceMemberId =
       req.query?.source_member_id ||
       req.query?.sourceMemberId ||
@@ -240,7 +242,7 @@ async function wizardSummaryHandler(req, res) {
 async function unmergeHandler(req, res, next) {
   try {
     const result = await unmergeDuplicateEntity({
-      tenantId: req.user?.tenant_id,
+      tenantId: req.user?.activeTenantId || req.tenantId || req.user?.tenantId || req.user?.tenant_id,
       mergeLogId: req.body?.mergeLogId,
       reason: req.body?.reason,
       actorId: req.user?.id,

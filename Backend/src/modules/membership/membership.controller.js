@@ -12,6 +12,7 @@
  *     `grantDurationDays` và trả về `details` khi chặn HTTP 422 (DEDUP_CONFIRMATION_REQUIRED).
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-02 / G-02): approveCase trích xuất anchorResolutionStatus / approvedAnchorMemberId (hỗ trợ snake_case) từ req.body và truyền xuống membershipService.approveMultiHomeCase (Tuân thủ QX Q1-Q4).
  * - 2026-11-19 (1.3.0): Sprint 2 throwIfReferrerDeceased.
  * - 2026-12-01 (1.4.0): Hỗ trợ Deduplication 422 & Pre-checked Grant tại approveCase.
  * ============================================================================
@@ -173,6 +174,10 @@ const membershipController = {
         grantUnanchored,
         grantMaxOpenLots,
         grantDurationDays,
+        anchorResolutionStatus,
+        anchor_resolution_status,
+        approvedAnchorMemberId,
+        approved_anchor_member_id,
       } = req.body || {};
 
       const result = await membershipService.approveMultiHomeCase({
@@ -190,6 +195,9 @@ const membershipController = {
           grantUnanchored !== undefined ? Boolean(grantUnanchored) : undefined,
         grantMaxOpenLots: grantMaxOpenLots ?? null,
         grantDurationDays: grantDurationDays ?? null,
+        // [CODE-GAP-02 / G-02] Chuyển tiếp quyết định điểm neo của Admin (camelCase hoặc snake_case).
+        anchorResolutionStatus: anchorResolutionStatus ?? anchor_resolution_status ?? undefined,
+        approvedAnchorMemberId: approvedAnchorMemberId ?? approved_anchor_member_id ?? undefined,
         correlationId: req.correlationId,
       });
 

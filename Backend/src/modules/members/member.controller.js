@@ -3,6 +3,7 @@
  * PATH: src/modules/members/member.controller.js
  * VERSION: 1.8.0-SYSADMIN-TENANT-OVERRIDE
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-06): unlinkUser ưu tiên req.user.activeTenantId trước tenant_id legacy (Tuân thủ QX Q1-Q4).
  * - 2026-12-25T11:15:57+07:00 (1.8.0-SYSADMIN-TENANT-OVERRIDE): Cho phép SYSTEM_ADMIN truyền req.query.tenant_id trong GET /api/members (các vai khác vẫn ép dùng tenant trong JWT).
  * DESCRIPTION:
  * - [AMEND-RP-OP-2026-02 V1.2] Lát 2/7 Member Controller:
@@ -248,7 +249,7 @@ const memberController = {
    */
   unlinkUser: async (req, res, next) => {
     try {
-      const tenantId = req.user?.tenant_id || req.user?.activeTenantId;
+      const tenantId = req.user?.activeTenantId || req.user?.tenantId || req.user?.tenant_id;
       const memberId = req.params.memberId || req.params.id;
       const adminUserId = req.user?.id || req.user?.userId;
       const { reason } = req.body || {};

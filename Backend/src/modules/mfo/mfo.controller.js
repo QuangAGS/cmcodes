@@ -5,6 +5,8 @@
  * DESCRIPTION:
  * - Lát 3. Đưa payload service đã dựng sang SRPF, không chỉ vài trường lẻ.
  * - Bổ sung updatePlan phục vụ ghi đè trực tiếp Tờ trình/Nháp theo ticketId.
+ * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-06): getSeedContext, setUnanchoredGrant, getMyUnanchoredGrantStatus ưu tiên JWT activeTenantId (req.user.activeTenantId || req.tenantId); tenant_id từ query/body client không được ghi đè tenant trong JWT (Tuân thủ QX Q1-Q4).
  */
 
 'use strict';
@@ -51,12 +53,14 @@ const mfoController = {
    */
   getSeedContext: async (req, res) => {
     try {
+      // [CODE-GAP-06] Ưu tiên tenant từ JWT (activeTenantId); query client chỉ dùng khi JWT không có tenant.
       const tenantId =
-        req.query?.tenant_id ||
-        req.query?.tenantId ||
         req.user?.activeTenantId ||
+        req.tenantId ||
         req.user?.tenantId ||
-        req.user?.tenant_id;
+        req.user?.tenant_id ||
+        req.query?.tenant_id ||
+        req.query?.tenantId;
       const userId = req.user?.userId || req.user?.id;
       const data = await mfoSeedService.getSeedContext({
         tenantId,
@@ -590,12 +594,14 @@ const mfoController = {
   setUnanchoredGrant: async (req, res) => {
     try {
       const body = req.body || {};
+      // [CODE-GAP-06] Ưu tiên tenant từ JWT (activeTenantId); body client chỉ dùng khi JWT không có tenant.
       const tenantId =
-        body.tenant_id ||
-        body.tenantId ||
         req.user?.activeTenantId ||
+        req.tenantId ||
         req.user?.tenantId ||
-        req.user?.tenant_id;
+        req.user?.tenant_id ||
+        body.tenant_id ||
+        body.tenantId;
       const targetUserId = body.target_user_id || body.targetUserId;
       const data = await mfoGrantService.setUnanchoredGrant({
         actor: req.user,
@@ -619,12 +625,14 @@ const mfoController = {
    */
   getMyUnanchoredGrantStatus: async (req, res) => {
     try {
+      // [CODE-GAP-06] Ưu tiên tenant từ JWT (activeTenantId); query client chỉ dùng khi JWT không có tenant.
       const tenantId =
-        req.query?.tenant_id ||
-        req.query?.tenantId ||
         req.user?.activeTenantId ||
+        req.tenantId ||
         req.user?.tenantId ||
-        req.user?.tenant_id;
+        req.user?.tenant_id ||
+        req.query?.tenant_id ||
+        req.query?.tenantId;
       const userId = req.user?.userId || req.user?.id;
       const data = await mfoGrantService.getUnanchoredGrantStatus({
         tenantId,

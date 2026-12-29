@@ -5,12 +5,13 @@
  * VERSION    : 1.0.0-NOP-V3.1-ANC234
  * DESCRIPTION:
  * - Thành phần Tìm & Chọn đích danh người thân đã có trên cây gia phả làm điểm
- *   neo (ANC-2 Cha/Mẹ, ANC-3 Vợ/Chồng, ANC-4 Ông/Bà) trong Mục III của FTBD.
+ *   neo (ANC-2 Vợ/Chồng, ANC-3 Cha/Mẹ, ANC-4 Ông/Bà) trong Mục III của FTBD.
  * - Tái sử dụng endpoint GET /api/public/tenants/:tenantId/members/claim-search?q=
  *   (cho phép chọn cả thành viên đã có tài khoản is_claimed === true vì mục đích
  *   là neo quan hệ phả hệ, không phải nhận trùng tài khoản).
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-01 / G-01): Đồng bộ ANCHOR_SEARCH_COPY theo Baseline Hybrid G-01: ANC-2 = SPOUSE_ANCHOR (Vợ/Chồng), ANC-3 = PARENT_ANCHOR (Cha/Mẹ) (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-16T15:30:00+07:00: Khởi tạo NopAnchorMemberPicker.jsx cho ANC-2/3/4 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
@@ -45,18 +46,18 @@ function ensureTurnstileSdkLoaded() {
 
 const ANCHOR_SEARCH_COPY = {
   'ANC-2': {
-    title: 'Tìm & chọn Cha hoặc Mẹ đã có tên trên cây gia phả',
-    placeholder: 'Gõ họ và tên Cha hoặc Mẹ (ít nhất 2 ký tự)...',
-    helper:
-      'Chọn đúng người Cha hoặc Mẹ đang có trên sổ họ để hệ thống ghim sẵn vị trí nối con ruột/con nuôi vào cây.',
-    badge: 'Điểm neo Cha / Mẹ trên cây',
-  },
-  'ANC-3': {
     title: 'Tìm & chọn Vợ hoặc Chồng đã có tên trên cây gia phả',
     placeholder: 'Gõ họ và tên Vợ hoặc Chồng (ít nhất 2 ký tự)...',
     helper:
       'Chọn đúng người Vợ hoặc Chồng đang có trong dòng họ để hệ thống ghim sẵn quan hệ hôn nhân.',
     badge: 'Điểm neo Vợ / Chồng trên cây',
+  },
+  'ANC-3': {
+    title: 'Tìm & chọn Cha hoặc Mẹ đã có tên trên cây gia phả',
+    placeholder: 'Gõ họ và tên Cha hoặc Mẹ (ít nhất 2 ký tự)...',
+    helper:
+      'Chọn đúng người Cha hoặc Mẹ đang có trên sổ họ để hệ thống ghim sẵn vị trí nối con ruột/con nuôi vào cây.',
+    badge: 'Điểm neo Cha / Mẹ trên cây',
   },
   'ANC-4': {
     title: 'Tìm & chọn Ông hoặc Bà đời trên đã có tên trên cây gia phả',

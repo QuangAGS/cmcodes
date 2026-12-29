@@ -13,6 +13,7 @@
  * - [AMEND-RP-OP-2026-02 V1.5.0] Lát 0 + Lát 3 Multi-Home SSOT.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-02 / G-02): processUserApproval đồng bộ rap_seed / registration_profile về ANC-0 (anchor_level + anchor_type) khi DOWNGRADED_TO_ANC0 để seed cũ không ghi đè spaf đã hạ cấp; lỗi handoff được ném lại để rollback transaction (Tuân thủ QX Q1-Q4).
  * - 2026-12-12 (20.16.4-UAT-IMP13-SAMF-EXTENDED-HYDRATION): Đồng bộ và bảo toàn 100% trường mở rộng SAMF (alias_name, birth_place_obj, origin_address_obj, current_residence_obj, residence_address_obj, sp_extended) trong normalizeIncomingRegistrationProfile và loginUser (ACCOUNT_CHO_DUYET / NEEDS_REVISION) (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-11 (20.16.3-UAT-BUG12-SAVE-ENTER-LOG): Bổ sung log [DRAFT-AUDIT-BE][SAVE-ENTER] ngay đầu hàm saveRegistrationDraftByToken để xác nhận request PUT từ Frontend (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-11 (20.16.2-UAT-BUG12-DRAFT-AUDIT-LOGS): Bổ sung log kiểm soát cấu trúc các trường mở rộng (alias_name, birth_place, current_residence, sp_extended) khi lưu và đọc bản nháp (Tuân thủ nghiêm ngặt QX Q1-Q4).
@@ -26,6 +27,36 @@
  */
 
 'use strict';
+
+// [CODE-GAP-02 / G-02] Hạ cấp điểm neo về ANC-0: ghi đè cả anchor_level và anchor_type (kể cả anchor_spec lồng).
+function downgradeSpafAnchorsToAnc0(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const next = { ...obj, anchor_level: 'ANC-0', anchor_type: 'ANC-0' };
+  if (obj.anchor_spec && typeof obj.anchor_spec === 'object') {
+    next.anchor_spec = {
+      ...obj.anchor_spec,
+      anchor_level: 'ANC-0',
+      anchor_type: 'ANC-0',
+      anchor_resolution_status: 'DOWNGRADED_TO_ANC0',
+    };
+  }
+  if (obj.lineage_and_family && typeof obj.lineage_and_family === 'object') {
+    next.lineage_and_family = downgradeSpafAnchorsToAnc0(obj.lineage_and_family);
+  }
+  return next;
+}
+
+function downgradeRapSeedToAnc0(seed) {
+  const base = seed && typeof seed === 'object' ? seed : {};
+  const next = downgradeSpafAnchorsToAnc0(base);
+  if (base.mfo_bootstrap_seed && typeof base.mfo_bootstrap_seed === 'object') {
+    next.mfo_bootstrap_seed = {
+      ...downgradeSpafAnchorsToAnc0(base.mfo_bootstrap_seed),
+      mfo_flow_id: 'UNANCHORED_5L',
+    };
+  }
+  return next;
+}
 
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -3655,10 +3686,26 @@ const authService = {
                   },
                 }
               : rawSpaf;
-            const resolvedMfoFlow = resolveMfoFlowFromNop(caseMeta?.rap_seed || null, nextSpaf);
+            // [CODE-GAP-02 / G-02] Khi hạ cấp ANC-0, rap_seed (được resolveMfoFlowFromNop ưu tiên trước spaf)
+            // phải được đồng bộ ANC-0 để anchor cũ trong seed không ghi đè quyết định hạ cấp.
+            const seedForResolve = isDowngradedToAnc0
+              ? downgradeRapSeedToAnc0(caseMeta?.rap_seed)
+              : caseMeta?.rap_seed || null;
+            const resolvedMfoFlow = resolveMfoFlowFromNop(seedForResolve, nextSpaf);
             const nextMeta = {
               ...(caseMeta || {}),
               ...(isDowngradedToAnc0 ? { spaf: nextSpaf } : {}),
+              ...(isDowngradedToAnc0 && caseMeta?.rap_seed && typeof caseMeta.rap_seed === 'object'
+                ? {
+                    rap_seed: {
+                      ...downgradeRapSeedToAnc0(caseMeta.rap_seed),
+                      mfo_flow_id: resolvedMfoFlow.mfo_flow_id,
+                    },
+                  }
+                : {}),
+              ...(isDowngradedToAnc0 && caseMeta?.registration_profile && typeof caseMeta.registration_profile === 'object'
+                ? { registration_profile: downgradeSpafAnchorsToAnc0(caseMeta.registration_profile) }
+                : {}),
               mfo_flow_id: resolvedMfoFlow.mfo_flow_id,
               nop_handoff: {
                 ...(caseMeta?.nop_handoff || {}),
@@ -3681,10 +3728,10 @@ const authService = {
               });
             }
           } catch (handoffErr) {
-            if (handoffErr && handoffErr.code === 'INVALID_NOP_ANCHOR_LEVEL') {
-              throw handoffErr;
-            }
-            console.warn('[W0.2_HANDOFF_WARN]', handoffErr?.message || handoffErr);
+            // [CODE-GAP-02] Fail-Closed: mọi lỗi handoff (kể cả lỗi ghi DB) phải rollback transaction duyệt,
+            // không được nuốt lỗi để hồ sơ bị duyệt mà thiếu mfo_flow_id.
+            console.error('[W0.2_HANDOFF_ERROR]', handoffErr?.message || handoffErr);
+            throw handoffErr;
           }
         }
 
