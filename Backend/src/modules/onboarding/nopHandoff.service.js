@@ -46,7 +46,7 @@ const { resolveMfoFlowFromNop } = require('../mfo/mfo.payload.js');
  */
 function resolveHandoffRoutingPolicy(spaf) {
   const ctx = String(spaf?.context_code || 'CTX-04').toUpperCase();
-  const anchor = String(spaf?.anchor_type || 'ANC-0').toUpperCase();
+  const anchor = String(spaf?.anchor_type || '').toUpperCase();
 
   if (ctx === 'CTX-05') {
     return {
@@ -154,7 +154,7 @@ function buildMfoBootstrapSeed({ caseRecord, spaf, routing, memberId, nowIso, fl
     seed_version: SPAF_SCHEMA_VERSION,
     source_onboarding_case_id: caseRecord.id,
     context_code: spaf.context_code || 'CTX-04',
-    anchor_type: spaf.anchor_type || 'ANC-0',
+    anchor_type: spaf.anchor_type || null,
     anchor_level: resolvedFlow.anchor_level,
     mfo_flow_id: resolvedFlow.mfo_flow_id,
     lot_mode: resolvedFlow.lotMode,

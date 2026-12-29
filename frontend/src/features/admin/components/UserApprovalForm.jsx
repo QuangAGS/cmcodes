@@ -630,8 +630,8 @@ const UserApprovalForm = ({
     const ANCHOR_SUMMARY_LABELS = {
       'ANC-0': 'Chưa xác định được điểm nối trên Cây Chính (Cần xét cấp nhánh tạm)',
       'ANC-1': 'Nối trực tiếp vào bản ghi có sẵn trên cây (Nhận lại hồ sơ)',
-      'ANC-2': 'Đã biết điểm nối qua Cha / Mẹ trên cây gia phả',
-      'ANC-3': 'Đã biết điểm nối qua Vợ / Chồng trên cây gia phả',
+      'ANC-2': 'Đã biết điểm nối qua Vợ / Chồng trên cây gia phả',
+      'ANC-3': 'Đã biết điểm nối qua Cha / Mẹ trên cây gia phả',
       'ANC-4': 'Đã biết điểm nối qua Ông / Bà trên cây gia phả',
       'ANC-ROOT': 'Gốc khởi tạo dòng họ mới',
     };
@@ -1130,7 +1130,7 @@ const UserApprovalForm = ({
     } else {
       const visibleRelativeEntries = relativeInspectEntries.filter((entry) => {
         if (!['ANC-2', 'ANC-3', 'ANC-4'].includes(anchorCode)) return true;
-        const dRole = lin.anchor_spec?.declared_anchor_role || (anchorCode === 'ANC-3' ? 'VO_CHONG' : '');
+        const dRole = lin.anchor_spec?.declared_anchor_role || (anchorCode === 'ANC-2' ? 'VO_CHONG' : '');
         const tEntry =
           relativeInspectEntries.find((e) => e.role === dRole && e.inspect?.hasData) ||
           relativeInspectEntries.find((e) => e.inspect?.hasData) ||
@@ -1184,7 +1184,7 @@ const UserApprovalForm = ({
             {['ANC-2', 'ANC-3', 'ANC-4'].includes(anchorCode) && (() => {
               const declaredRole =
                 lin.anchor_spec?.declared_anchor_role ||
-                (anchorCode === 'ANC-3' ? 'VO_CHONG' : '');
+                (anchorCode === 'ANC-2' ? 'VO_CHONG' : '');
               const targetRelEntry =
                 relativeInspectEntries.find((e) => e.role === declaredRole && e.inspect?.hasData) ||
                 relativeInspectEntries.find((e) => e.inspect?.hasData) ||

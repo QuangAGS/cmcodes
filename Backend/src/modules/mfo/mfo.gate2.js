@@ -537,7 +537,13 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
         memberCache.set(anchorMember.id, anchorMember);
       }
 
-      const grantedGen = Number(rootPayload.granted_generation || 1);
+      const rawGrantedGen = rootPayload.granted_generation;
+      if (rawGrantedGen == null || !Number.isInteger(Number(rawGrantedGen)) || Number(rawGrantedGen) < 1) {
+        if (!anchorMember) {
+          fail('Thiếu đời tuyệt đối (granted_generation >= 1) cho lô chưa neo.', 422, 'GRANTED_GENERATION_REQUIRED');
+        }
+      }
+      const grantedGen = rawGrantedGen != null && Number(rawGrantedGen) >= 1 ? Number(rawGrantedGen) : null;
       let line0Gen = grantedGen;
       let line0FatherId = null;
       let line0MotherId = null;
@@ -772,7 +778,7 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
     if (!parentId) fail('Thiếu người đời trên để tính đời.', 422, 'MFO_GENERATION_REQUIRED');
     const parent = memberCache.get(parentId);
     const generation = isUnanchored5LFlow && (!parent || parent.generation == null)
-      ? Number(rootPayload.granted_generation ?? reviewBody.granted_generation ?? reviewBody.generation ?? 1) + Number(child.depth || 1)
+      ? (() => { const base = Number(rootPayload.granted_generation ?? reviewBody.granted_generation ?? reviewBody.generation); if (!Number.isInteger(base) || base < 1) fail('Thiếu đời tuyệt đối (granted_generation >= 1) để tính đời con.', 422, 'GRANTED_GENERATION_REQUIRED'); return base + Number(child.depth || 1); })()
       : generationAfter(parent);
 
     const link = String(child.link || '');

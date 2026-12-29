@@ -232,7 +232,7 @@ function toCanonicalSpaf(rawInput = {}, existingSpaf = null) {
   return {
     schema_version: SPAF_SCHEMA_VERSION,
     context_code: rawInput.context_code ?? prev.context_code ?? null,
-    anchor_type: rawInput.anchor_type ?? prev.anchor_type ?? 'ANC-0',
+    anchor_type: rawInput.anchor_type ?? prev.anchor_type ?? null,
     target_tenant_id: rawInput.target_tenant_id ?? rawInput.tenant_id ?? prev.target_tenant_id ?? null,
     target_branch_id: rawInput.target_branch_id ?? prev.target_branch_id ?? null,
     target_anchor_member_id:

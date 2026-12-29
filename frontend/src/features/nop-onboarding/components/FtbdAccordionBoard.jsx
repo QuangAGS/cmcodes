@@ -386,9 +386,9 @@ export default function FtbdAccordionBoard({
 
   const effectiveDeclaredAnchorRole = useMemo(() => {
     if (!requiresDeclaredAnchor) return '';
-    if (anchorLvl === 'ANC-3') return 'VO_CHONG';
+    if (anchorLvl === 'ANC-2') return 'VO_CHONG';
     const cur = state.lineageAnchor.declaredAnchorRole || '';
-    if (anchorLvl === 'ANC-2' && ['CHA', 'ME'].includes(cur)) return cur;
+    if (anchorLvl === 'ANC-3' && ['CHA', 'ME'].includes(cur)) return cur;
     if (anchorLvl === 'ANC-4' && ['ONG', 'BA'].includes(cur)) return cur;
     return '';
   }, [requiresDeclaredAnchor, anchorLvl, state.lineageAnchor.declaredAnchorRole]);
@@ -397,7 +397,7 @@ export default function FtbdAccordionBoard({
     if (!requiresDeclaredAnchor) return [];
     if (!effectiveDeclaredAnchorRole) {
       return [
-        anchorLvl === 'ANC-2'
+        anchorLvl === 'ANC-3'
           ? 'Chọn người nối cụ thể là Cha hoặc Mẹ'
           : 'Chọn người nối cụ thể là Ông hoặc Bà',
       ];
@@ -1457,9 +1457,9 @@ export default function FtbdAccordionBoard({
                                 type="button"
                                 onClick={() => {
                                   const nextRole =
-                                    opt.code === 'ANC-3'
+                                    opt.code === 'ANC-2'
                                       ? 'VO_CHONG'
-                                      : opt.code === 'ANC-2'
+                                      : opt.code === 'ANC-3'
                                         ? 'CHA'
                                         : opt.code === 'ANC-4'
                                           ? 'ONG'
@@ -1516,18 +1516,18 @@ export default function FtbdAccordionBoard({
                       )}
 
                       {/* Rẽ nhánh chỉ định vai trò điểm neo (Zero Guest DB Search — INV-NOP-07) */}
-                      {['ANC-2', 'ANC-4'].includes(
+                      {['ANC-3', 'ANC-4'].includes(
                         state.lineageAnchor.anchorLevel
                       ) && (
                         <div className="rounded-2xl border-2 border-indigo-300 bg-white p-4 space-y-3">
                           <div className="text-[18px] font-extrabold text-slate-900">
-                            {state.lineageAnchor.anchorLevel === 'ANC-2'
+                            {state.lineageAnchor.anchorLevel === 'ANC-3'
                               ? 'Bác muốn chỉ định nối dưới Cha hay Mẹ trên cây gia phả?'
                               : 'Bác muốn chỉ định nối qua Ông hay Bà đời trên?'}{' '}
                             <span className="text-rose-600">*</span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                            {(state.lineageAnchor.anchorLevel === 'ANC-2'
+                            {(state.lineageAnchor.anchorLevel === 'ANC-3'
                               ? [
                                   { role: 'CHA', label: 'Nối dưới Cha (Mục III.1)' },
                                   { role: 'ME', label: 'Nối dưới Mẹ (Mục III.2)' },

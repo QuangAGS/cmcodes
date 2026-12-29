@@ -15,7 +15,7 @@ function actorIdOf(user) {
 
 function tenantIdOf(user) {
   // eslint-disable-next-line no-restricted-syntax -- LEGACY-V1: cô lập dữ liệu cũ, sẽ gỡ khi hoàn tất Phase 2
-  return user && (user.tenant_id || user.tenantId || null);
+  return user && (user.activeTenantId || user.tenantId || user.tenant_id || null);
 }
 
 function resolveBranchNeo({ targetMemberId, resolvedRootId, ticketId }) {
@@ -42,8 +42,8 @@ async function mfoWriteBpl(txClient, { processType, user, ticket, payload, attem
 
   const branchNeo = resolveBranchNeo({ targetMemberId, resolvedRootId, ticketId });
 
+  const caseCorrelationId = (ticket && ticket.correlation_id) || null;
   const correlationId =
-    (ticket && ticket.correlation_id) ||
     (payload && payload.correlation_id) ||
     crypto.randomUUID();
 
@@ -83,6 +83,7 @@ async function mfoWriteBpl(txClient, { processType, user, ticket, payload, attem
       origin_member_id: originMemberId,
       target_member_id: targetMemberId,
       branch_neo: branchNeo,
+      case_correlation_id: caseCorrelationId,
       from_status: (payload && payload.from_status) || null,
       to_status: (payload && payload.to_status) || (ticket ? ticket.status : 'DRAFT'),
       requester_user_id: actor,

@@ -1222,6 +1222,58 @@ const membershipService = {
             grantedUnanchoredAccess = true;
           }
 
+          // [PHASE-0 W0.2] G-02 (DOWNGRADED_TO_ANC0) + luu ben vung mfo_flow_id vao onboarding_cases.metadata
+          try {
+            const { resolveMfoFlowFromNop } = require('../mfo/mfo.payload.js');
+            const normAnchorRes = String(anchorResolutionStatus || '').toUpperCase();
+            const isDowngradedToAnc0 =
+              normAnchorRes === 'DOWNGRADE_TO_ANC0' || normAnchorRes === 'DOWNGRADED_TO_ANC0';
+            const rawSpaf = (caseMeta && (caseMeta.spaf || caseMeta.registration_profile)) || {};
+            const nextSpaf = isDowngradedToAnc0
+              ? {
+                  ...rawSpaf,
+                  anchor_level: 'ANC-0',
+                  anchor_type: 'ANC-0',
+                  anchor_spec: {
+                    ...(rawSpaf.anchor_spec || {}),
+                    anchor_level: 'ANC-0',
+                    anchor_type: 'ANC-0',
+                    anchor_resolution_status: 'DOWNGRADED_TO_ANC0',
+                  },
+                }
+              : rawSpaf;
+            const resolvedMfoFlow = resolveMfoFlowFromNop(caseMeta?.rap_seed || null, nextSpaf);
+            const nextMeta = {
+              ...(caseMeta || {}),
+              ...(isDowngradedToAnc0 ? { spaf: nextSpaf } : {}),
+              mfo_flow_id: resolvedMfoFlow.mfo_flow_id,
+              nop_handoff: {
+                ...(caseMeta?.nop_handoff || {}),
+                anchor_level: resolvedMfoFlow.anchor_level,
+                mfo_flow_id: resolvedMfoFlow.mfo_flow_id,
+                lot_mode: resolvedMfoFlow.lotMode,
+                anchor_resolution_status: isDowngradedToAnc0
+                  ? 'DOWNGRADED_TO_ANC0'
+                  : (normAnchorRes || caseMeta?.nop_handoff?.anchor_resolution_status || null),
+                approved_anchor_member_id: isDowngradedToAnc0
+                  ? null
+                  : (approvedAnchorMemberId || caseMeta?.nop_handoff?.approved_anchor_member_id || null),
+                resolved_at: new Date().toISOString(),
+              },
+            };
+            if (openCase?.id) {
+              await tx.onboarding_cases.update({
+                where: { id: openCase.id },
+                data: { metadata: nextMeta },
+              });
+            }
+          } catch (handoffErr) {
+            if (handoffErr && handoffErr.code === 'INVALID_NOP_ANCHOR_LEVEL') {
+              throw handoffErr;
+            }
+            console.warn('[W0.2_HANDOFF_WARN]', handoffErr?.message || handoffErr);
+          }
+
           if (isClanSetup && openCase.tenants && openCase.tenants.status === 'CHO_DUYET') {
             const currentSc =
               openCase.tenants.social_configs &&

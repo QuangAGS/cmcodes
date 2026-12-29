@@ -40,7 +40,7 @@ function buildActorContext(req) {
     user_id: req.user?.id || req.user?.userId || null,
     actor_id: req.user?.id || req.user?.userId || null,
     role: req.user?.roleInTenant || req.user?.role || 'MWL',
-    tenant_id: req.user?.tenant_id || req.user?.tenantId || null,
+    tenant_id: req.user?.activeTenantId || req.user?.tenantId || req.user?.tenant_id || null,
     correlation_id: req.correlationId || req.headers['x-correlation-id'] || null,
   };
 }

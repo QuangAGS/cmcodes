@@ -1,3 +1,4 @@
+const { readPersistedMfoFlowId } = require('../mfo.payload.js');
 /**
  * PATH       : Backend/src/modules/mfo/definitions/mfoResultProcess.definition.js
  * DATETIME   : 2026-12-01T23:20:00+07:00
@@ -102,7 +103,8 @@ const mfoResultProcessDefinition = Object.freeze({
 
     if (action === SRPF_ACTIONS.APPROVE) {
       const lotMode = String(currentPayload.lot_mode || 'ANCHORED').toUpperCase();
-      if (lotMode === 'UNANCHORED') {
+      const isUnanchored5LFlow = lotMode === 'UNANCHORED' && readPersistedMfoFlowId(currentPayload) === 'UNANCHORED_5L';
+      if (lotMode === 'UNANCHORED' && !isUnanchored5LFlow) {
         const incoming = arguments[0]?.payload || {};
         const resolvedAnchorId = incoming.resolved_anchor_member_id || incoming.resolvedAnchorMemberId || null;
         const proposedAnchorId = currentPayload.proposed_anchor_member_id || null;

@@ -52,6 +52,22 @@ apiClient.interceptors.request.use(
 
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+        // [PHASE-1 W1.1 / CODE-GAP-07] Đính X-Active-Tenant-Id cho mọi mutation Multi-Home
+        const method = String(config.method || '').toUpperCase();
+        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+          try {
+            const payloadB64 = token.split('.')[1];
+            if (payloadB64) {
+              const decoded = JSON.parse(atob(payloadB64.replace(/-/g, '+').replace(/_/g, '/')));
+              const activeTid = decoded.activeTenantId || decoded.tenantId || decoded.tenant_id || null;
+              if (activeTid) {
+                config.headers['X-Active-Tenant-Id'] = String(activeTid);
+              }
+            }
+          } catch (_) {
+            // Bỏ qua nếu token không đúng định dạng JWT
+          }
+        }
       }
     }
 

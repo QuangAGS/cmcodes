@@ -36,6 +36,7 @@ const SRPF_EVENT_TO_NOTIFICATION_EVENT = Object.freeze({
   MFO_RESULT_SUBMIT: 'MFO_RESULT_SUBMITTED',
   MFO_RESULT_APPROVE: 'MFO_RESULT_APPROVED',
   MFO_RESULT_REJECT: 'MFO_RESULT_REJECTED',
+  MFO_RESULT_RETURN_FOR_REVISION: 'MFO_RESULT_REJECTED',
 });
 
 /** Default Vietnamese copy (orchestrator catalog may still apply by enum name) */
@@ -173,6 +174,8 @@ async function emit({ event, correlationId, instance, actorContext }) {
     content: text.content,
     metadata: {
       source: 'SRPF',
+      srpf_event: event,
+      target_name: instance?.target_name || instance?.payload?.lot_title || null,
       srpf_event: event,
       notification_event: notificationEvent,
       instance_id: instance && instance.id,

@@ -532,7 +532,14 @@ export function AdminMfoPlanPage() {
     if (!beginReviewAction('RESULT', 'RETURN_RESULT', true)) return;
     try {
       const reason = String(globalAdminNote).trim();
-      await returnResultForRevision(selectedTicketId, { reason, note: reason });
+      const reviewScs = Array.isArray(typeof reviewItems !== 'undefined' ? reviewItems : null)
+        ? reviewItems
+        : [];
+      await returnResultForRevision(selectedTicketId, {
+        reason,
+        note: reason,
+        ...(reviewScs.length > 0 ? { review_scs: reviewScs } : {}),
+      });
       setAlarm('Tờ khai cần sửa');
       setSelectedTicketId('');
       void loadQueue();

@@ -50,6 +50,12 @@ function recordSubmission(payload, gate, actor, now = new Date()) {
     reviewer_user_id: null,
     admin_note: null,
     review_scs: [],
+    // [PHASE-2 W2.2 / CODE-GAP-09] Lưu phản hồi theo từng mục bút phê của EU khi trình lại
+    requester_item_replies: copyJson(
+      layer.requester_item_replies ||
+      root.requester_item_replies ||
+      {}
+    ),
     snapshot: copyJson({
       graph_snapshot: layer.graph_snapshot || root.graph_snapshot || root.ui_render_snapshot_layer?.graph_snapshot || null,
       canvas_delta: layer.canvas_delta || root.canvas_delta || {},

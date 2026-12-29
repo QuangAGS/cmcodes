@@ -367,6 +367,8 @@ function buildHydratedRevisionSeed(navSeed = {}, user = null) {
       meta.revision_section_notes && typeof meta.revision_section_notes === 'object'
         ? meta.revision_section_notes
         : {},
+    // [PHASE-2 W2.1 / CODE-GAP-14] Nạp đầy đủ lịch sử các vòng trước cho EU
+    revisionHistory: Array.isArray(meta.revision_history) ? meta.revision_history : [],
     triage: {
       accountChoice: 'NEW',
       channelSource: triageAns.channelSource || 'd',

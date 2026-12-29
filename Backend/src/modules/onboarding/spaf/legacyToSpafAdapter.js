@@ -31,7 +31,7 @@ function inferLegacyContextAndAnchor(caseRecord, meta = {}) {
   if (meta.spaf?.context_code) {
     return {
       context_code: meta.spaf.context_code,
-      anchor_type: meta.spaf.anchor_type || 'ANC-0',
+      anchor_type: meta.spaf.anchor_type || null,
     };
   }
 
