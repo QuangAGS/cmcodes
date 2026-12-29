@@ -1,7 +1,7 @@
 /**
  * PATH       : src/app.js
- * DATETIME   : 2026-12-03T18:15:00+07:00
- * VERSION    : 21.12.0-QX-LEDGER-WORKER
+ * DATETIME   : 2026-12-29T23:15:00+07:00
+ * VERSION    : 21.13.0-QX-CORS-ACTIVE-TENANT
  * DESCRIPTION:
  * - [21.10.0-UAT-BUG5-CORS-FIX] Bổ sung X-Turnstile-Token và X-Correlation-Id
  *   vào allowedHeaders và exposedHeaders của cấu hình CORS để sửa lỗi UAT Bug 5
@@ -17,6 +17,7 @@
  * - 21.9.0-MULTIHOME-AMEND02-V15-LAT3 (2026-11-13): Mount /api/membership cho Multi-Home C1 & C1-S.
  * - 21.10.0-UAT-BUG5-CORS-FIX (2026-11-20): Fix CORS allowedHeaders cho Turnstile và CorrelationId.
  * - 21.12.0-QX-LEDGER-WORKER (2026-12-03): Kích hoạt notificationClaimWorker xử lý hàng đợi Communication Ledger.
+ * - 21.13.0-QX-CORS-ACTIVE-TENANT (2026-12-29): Bổ sung X-Active-Tenant-Id vào CORS allowedHeaders cho Multi-Home heavy-write guard (CODE-GAP-07, QX Q1-Q4).
  */
 
 const express = require('express');
@@ -118,6 +119,7 @@ app.use(
       'x-correlation-id',
       'X-Turnstile-Token',
       'X-Requested-With',
+      'X-Active-Tenant-Id',
     ],
     exposedHeaders: ['X-Correlation-Id', 'x-correlation-id'],
   })
