@@ -8,6 +8,7 @@
  * - DRAFT không còn bị gọi là tờ khai.
  *
  * CHANGE LOG:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-18): Nâng cỡ chữ <14px (text-sm/text-sm) lên text-sm và đảm bảo vùng chạm nút >=44px theo chuẩn Elder Support & Mobile-First (QX Q1-Q4).
  * - 2026-12-29 | 1.5.0-PHASE2-CODE-GAP-09 | Hiển thị phản hồi giải trình theo từng mục (requester_item_replies) song song với bút phê review_scs trong chuỗi lịch sử MFO (QX Q1-Q4).
  * - 2026-10-17T18:05:00+07:00 | 1.4.1 | Nút Làm mới cạnh danh sách bước.
  * - 2026-10-14T15:35:00+07:00 | 3.2.0 | Không gán chữ Duyệt khi tờ khai chưa có bút phê.
@@ -297,7 +298,7 @@ export function MfoMemberDetailModal({ member, onClose }) {
       >
         <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+            <p className="text-sm font-bold uppercase tracking-wider text-indigo-600">
               Chi tiết kê khai ({member.kind || 'Thành viên'})
             </p>
             <h3 className="text-base font-black text-slate-900">

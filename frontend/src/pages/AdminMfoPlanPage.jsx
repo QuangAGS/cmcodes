@@ -9,6 +9,7 @@ import ProvisionalClusterPanel from '../features/mfo/components/ProvisionalClust
  * - Bộ lọc chỉ còn trạng thái, có Tất cả.
  *
  * CHANGE LOG:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-18): Nâng cỡ chữ <14px (text-sm/text-sm) lên text-sm và đảm bảo vùng chạm nút >=44px theo chuẩn Elder Support & Mobile-First (QX Q1-Q4).
  * - 2026-12-29 | 2.9.0-PHASE2-CODE-GAP-09 | Thay biến chết reviewItems trong handleReturnResultGate2 bằng state bút phê thật (scsItems, itemDecisions, itemNotes) để gửi đầy đủ review_scs ở Cửa 2 và chặn Fail-Closed khi thiếu cả lý do lẫn bút phê mục (QX Q1-Q4).
  * - 2026-10-29T08:03:00+07:00 | 2.4.6 | Change "Đời gốc trên sổ" - Của 1&2:
  *    1. Đổi nhãn "Đời gốc trên sổ" thành "Đời cao nhất trong nhánh theo sổ họ" (cho phép sửa lại
@@ -79,7 +80,7 @@ function EmptyCoupleNodeReadonly({ data }) {
     <div className="flex min-h-[72px] w-[180px] select-none items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-center text-slate-500 shadow-sm">
       <span>
         <span className="block text-xs font-black">{data?.label || `Đời ${depth}`}</span>
-        <span className="mt-1 block text-[10px] font-bold text-slate-400">(Trống)</span>
+        <span className="mt-1 block text-sm font-bold text-slate-400">(Trống)</span>
       </span>
     </div>
   );

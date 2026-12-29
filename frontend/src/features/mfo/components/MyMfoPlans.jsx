@@ -9,6 +9,7 @@ import { confirmMfoAlarm } from '../lib/mfoAlarmStore.js';
  * - Nhánh đang soạn luôn có nút Sửa nhánh để vào lại cây.
  *
  * CHANGE LOG:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-18): Nâng cỡ chữ <14px (text-sm/text-sm) lên text-sm và đảm bảo vùng chạm nút >=44px theo chuẩn Elder Support & Mobile-First (QX Q1-Q4).
  * - 2026-10-14T15:35:00+07:00 | 5.7.3 | Phân lập bút phê cửa 2, không lấy nhầm bút phê cửa 1.
  * - 2026-10-16T07:08:00+07:00 | 5.7.4 | DRAFT và cần sửa hiện Sửa nhánh, không phụ thuộc cờ plan_ok.
  * - 2026-10-16T08:24:00+07:00 | 5.7.5 | Tiêu đề trang đổi thành Hồ sơ nhánh phả hệ. Card giữ Hồ sơ của tôi.
@@ -311,13 +312,13 @@ export function MyMfoPlans({ onSelectPlan, onPlanDeleted }) {
         <div className="flex items-start gap-3 rounded-3xl border-2 border-rose-300 bg-rose-50/90 p-4 text-xs text-rose-950 shadow-md">
           <XOctagon className="h-5 w-5 shrink-0 text-rose-600 mt-0.5" />
           <div className="flex-1 leading-relaxed">
-            <p className="font-black uppercase tracking-wider text-rose-900 text-[11px]">
+            <p className="font-black uppercase tracking-wider text-rose-900 text-sm">
               🛑 TỜ KHAI ĐÃ BỊ BAN QUẢN TRỊ BÁC BỎ VĨNH VIỄN
             </p>
             <p className="mt-1.5 font-bold text-slate-800 bg-white/80 p-2.5 rounded-2xl border border-rose-200">
               Lý do bác bỏ: <span className="text-rose-900 italic">"{currentPlan.admin_note || currentPlan.note || 'Hồ sơ không hợp lệ theo quy định gia tộc.'}"</span>
             </p>
-            <p className="mt-2 text-[11px] font-semibold text-slate-600">
+            <p className="mt-2 text-sm font-semibold text-slate-600">
               Hồ sơ này bị đóng băng vĩnh viễn để bảo lưu vết bút phê của Admin. Bạn không thể chỉnh sửa hoặc xóa hồ sơ nhánh phả hệ này.
             </p>
             <button
@@ -392,7 +393,7 @@ export function MyMfoPlans({ onSelectPlan, onPlanDeleted }) {
               <div className="mt-3 flex flex-col gap-3 text-xs">
                 <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
                   <div className="flex min-h-11 items-center justify-between gap-2 bg-slate-50 px-3.5">
-                    <button type="button" className="font-black uppercase text-[10px] text-slate-700" onClick={() => setOpenNow((v) => !v)}>Nội dung hiện tại</button>
+                    <button type="button" className="min-h-[44px] px-2 font-black uppercase text-sm text-slate-700" onClick={() => setOpenNow((v) => !v)}>Nội dung hiện tại</button>
                     <div className="flex items-center gap-2">
                       {/* Cập nhật Voice: Đọc kèm bút phê nếu hồ sơ đang cần sửa */}
                       <AudioHelpButton 

@@ -11,6 +11,7 @@
  *   khóa metadata hiện hữu.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-22): Chuẩn hóa enum child_type sang tập canonical ('BIOLOGICAL', 'ADOPTIVE', ...) với bộ chuyển đổi tương thích ngược từ 'CON_DE'/'CON_NUOI' (Tuân thủ QX Q1-Q4).
  * - 2026-12-29 (Phase 1 patch, CODE-GAP-04): Gỡ 2 fallback âm thầm sang 'ANC-0' tại inferLegacyContextAndAnchor; chỉ trả về anchor_type khi dữ liệu gốc khai báo tường minh, còn lại trả null theo Fail-Closed (Tuân thủ QX Q1-Q4).
  * - 2026-12-14T11:10:00+07:00: Khởi tạo legacyToSpafAdapter.js bảo toàn 100% dữ liệu gốc & In-Flight (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
@@ -28,6 +29,28 @@ const { toCanonicalSpaf, normalizePhoneE164 } = require('./spafMapper.service');
  * - Cách giải quyết: Ánh xạ chính xác CLAN_SETUP -> CTX-05 (ANC-1), Claim -> CTX-02 (ANC-1),
  *                   Khai hộ (is_proxy) -> CTX-03, Gia nhập có điểm neo -> CTX-01 (ANC-1), chưa có -> CTX-04 (ANC-0).
  */
+function normalizeLegacyChildType(raw) {
+  const key = String(raw || '').trim().toUpperCase();
+  const map = {
+    CON_DE: 'BIOLOGICAL',
+    BIOLOGICAL: 'BIOLOGICAL',
+    CON_NUOI: 'ADOPTIVE',
+    ADOPTIVE: 'ADOPTIVE',
+    ADOPTED: 'ADOPTIVE',
+    CON_DO_DAU: 'FOSTER',
+    FOSTER: 'FOSTER',
+    CON_RIENG: 'STEPCHILD',
+    STEPCHILD: 'STEPCHILD',
+    CON_DAU: 'DAUGHTER_IN_LAW',
+    DAUGHTER_IN_LAW: 'DAUGHTER_IN_LAW',
+    CON_RE: 'SON_IN_LAW',
+    SON_IN_LAW: 'SON_IN_LAW',
+    KHAC: 'OTHER',
+    OTHER: 'OTHER',
+  };
+  return map[key] || 'BIOLOGICAL';
+}
+
 function inferLegacyContextAndAnchor(caseRecord, meta = {}) {
   if (meta.spaf?.context_code) {
     return {
@@ -164,7 +187,7 @@ function adaptLegacyCaseToSpaf(caseRecord) {
     is_death_lunar: rp.is_death_lunar !== false,
     death_note: rp.death_note || '',
     is_clan: typeof rp.is_clan === 'boolean' ? rp.is_clan : null,
-    child_type: rp.child_type || userObj.temp_relationship || 'CON_DE',
+    child_type: normalizeLegacyChildType(rp.child_type || userObj.temp_relationship),
     alias: rp.alias || rp.alias_name || '',
     origin_address_obj: rp.origin_address_obj || rp.birth_place_obj || null,
     birth_place: rp.birth_place || '',
@@ -303,6 +326,7 @@ async function migrateInFlightCasesBatch(basePrisma, options = {}) {
 }
 
 module.exports = {
+  normalizeLegacyChildType,
   inferLegacyContextAndAnchor,
   extractLegacyRelatives,
   adaptLegacyCaseToSpaf,

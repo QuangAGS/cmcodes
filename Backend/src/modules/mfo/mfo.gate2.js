@@ -2,6 +2,8 @@
  * PATH       : src/modules/mfo/mfo.gate2.js
  * DATETIME   : 2026-11-25T13:47:00+07:00
  * VERSION    : 1.9.2-WP-U5L-ESLINT-FIX
+ * CHANGELOGS:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-21): Gỡ bỏ console.info('[GATE2_DEBUG]', ...) khỏi luồng nghiệm thu Cửa 2 production (Tuân thủ QX Q1-Q4).
  * DESCRIPTION:
  * - Giữ tối ưu load_cache_ms & dual_write_new_children_ms + bảo vệ OP/RP.
  * - Gán created_by_member_id đầy đủ cho members/spouses tạo mới khi có thông tin actorMemberId.
@@ -421,7 +423,6 @@ async function executeGate2DbMutation(tx, { tenantId, actorId, proposal, reviewB
   // [AMEND-MFO-2026-02 V1.2] Gate 2 đọc lại mfo_flow_id đã lưu bền vững lúc handoff, KHÔNG suy diễn lại.
   const persistedMfoFlowId = readPersistedMfoFlowId(rootPayload);
   const isUnanchored5LFlow = lotMode === 'UNANCHORED' && persistedMfoFlowId === 'UNANCHORED_5L';
-  console.info('[GATE2_DEBUG]', { ticketId, lotMode, persistedMfoFlowId, isUnanchored5LFlow, payloadGen: rootPayload.granted_generation, reviewGen: reviewBody.granted_generation });
 
   let samePersonAttributeDiff = null;
   if (isUnanchored5LFlow) {

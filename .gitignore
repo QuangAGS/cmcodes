@@ -4,3 +4,4 @@
 .env*
 Backend/prisma/.env
 **/.DS_Store
+*.bak*

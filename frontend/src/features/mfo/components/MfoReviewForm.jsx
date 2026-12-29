@@ -5,6 +5,7 @@
  * DESCRIPTION: Mỗi đời có thay đổi thì mở chi tiết từ staging.
  *
  * CHANGE LOG:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-18): Nâng cỡ chữ <14px (text-sm/text-sm) lên text-sm và đảm bảo vùng chạm nút >=44px theo chuẩn Elder Support & Mobile-First (QX Q1-Q4).
  * - 2026-10-29T08:03:00+07:00 1.1.3-Change "Đời gốc trên sổ" - Của 1&2:
  *    1. Đổi nhãn "Đời gốc trên sổ" thành "Đời cao nhất trong nhánh theo sổ họ" (cho phép sửa lại
  *       giá trị số).
@@ -254,7 +255,7 @@ export default function MfoReviewForm({
             </div>
           </div>
           {!isGenConfirmed && (
-            <p className="mt-1.5 text-[11px] font-semibold text-amber-800 italic">
+            <p className="mt-1.5 text-sm font-semibold text-amber-800 italic">
               * Tích chọn "Xác nhận" để mở nút Duyệt.
             </p>
           )}

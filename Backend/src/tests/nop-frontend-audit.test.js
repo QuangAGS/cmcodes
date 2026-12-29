@@ -12,6 +12,7 @@
  *      triage_metadata) và xử lý xung đột phiên bản 409 (force_overwrite).
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-20): Cập nhật đường dẫn thư mục frontend từ FrontEnd/gia-pha-frontend sang frontend (Tuân thủ QX Q1-Q4).
  * - 2026-12-14T17:25:00+07:00: Khởi tạo nop-frontend-audit.test.js (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
  * QX: Tuân thủ chặt chẽ Q1–Q4.
@@ -25,7 +26,7 @@ const path = require('path');
 
 const nopDir = path.resolve(
   __dirname,
-  '../../../FrontEnd/gia-pha-frontend/src/features/nop-onboarding'
+  '../../../frontend/src/features/nop-onboarding'
 );
 
 function walkFiles(dir) {

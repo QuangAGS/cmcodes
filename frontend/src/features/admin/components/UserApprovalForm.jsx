@@ -20,6 +20,7 @@
  *   EM 3 lớp, 21 trường, CLAN SETUP C1-S/C2-S, Multi-Home C1, từ chối lần cuối 2 bước).
  * =============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-22): Đồng bộ bảng nhãn child_type hỗ trợ cả enum canonical ('BIOLOGICAL', 'ADOPTIVE', ...) và enum cũ ('CON_DE', 'CON_NUOI', ...) (QX Q1-Q4).
  * - 2026-11-23 (15.5.0): UAT-Bug 12.
  * - 2026-12-01 (15.6.0): Bổ sung Deduplication >= 75 Gate & Pre-checked UNANCHORED_GRANT (V2.1).
  * =============================================================================
@@ -1258,7 +1259,7 @@ const UserApprovalForm = ({
                 const sv = entry.inspect?.samfValue || {};
                 const gLbl = sv.gender === 'NU' ? 'Nữ' : sv.gender === 'NAM' ? 'Nam' : '';
                 const cLbl = sv.is_clan === false ? 'Ngoại tộc' : sv.is_clan === true ? 'Nội tộc' : '';
-                const childMap = { CON_DE: 'Con đẻ', CON_NUOI: 'Con nuôi', CON_DAU: 'Con dâu', CON_RE: 'Con rể', KHAC: 'Khác' };
+                const childMap = { BIOLOGICAL: 'Con đẻ', CON_DE: 'Con đẻ', ADOPTIVE: 'Con nuôi', ADOPTED: 'Con nuôi', CON_NUOI: 'Con nuôi', FOSTER: 'Con đỡ đầu', STEPCHILD: 'Con riêng', DAUGHTER_IN_LAW: 'Con dâu', CON_DAU: 'Con dâu', SON_IN_LAW: 'Con rể', CON_RE: 'Con rể', OTHER: 'Khác', KHAC: 'Khác' };
                 const rLbl = childMap[sv.child_type] || '';
                 const oAddr = sv.origin_address_obj?.full_address || sv.birth_place_obj?.full_address || sv.birth_place || '';
                 const metaLine = [gLbl, cLbl, rLbl, oAddr].filter(Boolean).join(' • ');

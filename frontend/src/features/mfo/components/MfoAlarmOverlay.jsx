@@ -2,6 +2,7 @@
  * PATH       : frontend/src/features/mfo/components/MfoAlarmOverlay.jsx
  * DATETIME   : 2026-12-10T22:05:00+07:00
  * VERSION    : 3.7.0-ISO29148-QX-AUTO-SPEAK-IMMEDIATE
+ * CHANGELOGS: 2026-12-29 (Phase 3 patch, CODE-GAP-18): Nâng cỡ chữ <14px (text-sm/text-sm) lên text-sm theo chuẩn Elder Support & Mobile-First (QX Q1-Q4).
  * DESCRIPTION:
  * - 2026-12-10T22:05:00+07:00 | 3.8.1-ISO29148-QX-ALARM-NO-CLIP-FOOTER | Tăng max-h-[92dvh] và gắn shrink-0 cho cụm nút Nghe/Đóng để không bị cắt khuất nội dung hành động bổ sung (Tuân thủ QX Q1).
  * - 2026-12-10T18:05:00+07:00 | 3.8.0-ISO29148-QX-SHARED-ALARM-CHILDREN | Bổ sung prop tùy chọn children để tái sử dụng MfoAlarmOverlay làm chuẩn thông báo chung toàn hệ thống (hỗ trợ đính kèm Mã QR & Magic Link khi lưu tạm hồ sơ, giữ nguyên 100% interface cũ).
@@ -188,12 +189,12 @@ export default function MfoAlarmOverlay({
             <IconComponent className={`w-8 h-8 sm:w-9 sm:h-9 ${config.iconColor}`} />
           </div>
 
-          <span className={`px-4 py-1 rounded-full text-[11px] font-black uppercase tracking-wider border shadow-sm ${config.badgeBg}`}>
+          <span className={`px-4 py-1 rounded-full text-sm font-black uppercase tracking-wider border shadow-sm ${config.badgeBg}`}>
             {config.title}
           </span>
 
           {code && (
-            <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-widest -mt-1">
+            <span className="text-sm font-mono font-bold text-slate-400 uppercase tracking-widest -mt-1">
               MÃ: {code}
             </span>
           )}

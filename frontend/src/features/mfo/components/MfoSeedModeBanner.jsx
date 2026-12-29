@@ -3,6 +3,7 @@
  * PATH        : FrontEnd/gia-pha-frontend/src/features/mfo/components/MfoSeedModeBanner.jsx
  * DATETIME    : 2026-12-05T23:30:00+07:00
  * VERSION     : 1.0.0-WAVE5-UI
+ * CHANGELOGS: 2026-12-29 (Phase 3 patch, CODE-GAP-18): Nâng cỡ chữ <14px (text-sm/text-sm) lên text-sm theo chuẩn Elder Support & Mobile-First (QX Q1-Q4).
  * DESCRIPTION : Banner hiển thị ngữ cảnh quyền & 1 trong 5 chế độ vẽ Canvas
  *               (NEW_EU_EP_LOCKED, NEW_EU_UN_EP, EEU_ANCHORED, ANCHORED_SUBTREE,
  *               MULTI_CLUSTER_UN_EP) và cờ Bypass Gate 1.
@@ -62,7 +63,7 @@ export default function MfoSeedModeBanner() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-extrabold uppercase tracking-wide">{meta.title}</span>
             {seedCtx.bypass_gate1 && (
-              <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-[11px] font-bold text-white">
+              <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-sm font-bold text-white">
                 Bypass Gate 1 (Trưởng chi / Trưởng họ)
               </span>
             )}

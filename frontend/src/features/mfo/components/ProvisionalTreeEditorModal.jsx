@@ -3,6 +3,8 @@
  * PATH        : FrontEnd/gia-pha-frontend/src/features/mfo/components/ProvisionalTreeEditorModal.jsx
  * DATETIME    : 2026-12-05T23:30:00+07:00
  * VERSION     : 1.0.0-WAVE5-UI
+ * CHANGELOGS  :
+ * - 2026-12-29 (Phase 3 patch, CODE-GAP-18): Chuẩn hóa Elder Support & Mobile-First — nâng toàn bộ chữ <14px (text-sm/text-xs) lên text-sm, đảm bảo nút thao tác đạt min-h-[44px], và bổ sung AudioHelpButton ở tiêu đề modal (QX Q1-Q4).
  * DESCRIPTION : Modal biên tập chi tiết cụm phả hệ dự bị 5 đời:
  *               - Thêm / sửa / xóa nút thành viên (relative_generation 0-4)
  *               - Thêm vợ/chồng đa hôn 1-N (spouse_of_node_id, spouse_order)
@@ -15,6 +17,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import AudioHelpButton from '../../elder-doctrine/components/AudioHelpButton.jsx';
 import {
   getProvisionalTreeDetail,
   saveProvisionalTreeNodes,
@@ -172,13 +175,20 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
               Khai báo tối đa 5 đời (Đời 0 là cụ tổ của cụm này), hỗ trợ đa hôn 1-N và gợi ý điểm nối chéo cụm.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-stone-300 px-3 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100"
-          >
-            Đóng
-          </button>
+          <div className="flex items-center gap-2">
+            <AudioHelpButton
+              text="Biên tập cụm phả hệ dự bị. Bác khai báo tối đa 5 đời, nhấn thêm thành viên huyết thống hoặc thêm vợ chồng, sau đó lưu cụm và nộp lên Cửa 1."
+              label="Nghe hướng dẫn"
+              variant="soft"
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] min-w-[44px] rounded-lg border border-stone-300 px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-100"
+            >
+              Đóng
+            </button>
+          </div>
         </div>
 
         {msg && (
@@ -196,7 +206,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                 <button
                   type="button"
                   onClick={handleAddLineageNode}
-                  className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-800"
+                  className="min-h-[44px] rounded-lg bg-amber-700 px-4 py-2 text-sm font-bold text-white hover:bg-amber-800"
                 >
                   + Thêm thành viên huyết thống
                 </button>
@@ -221,7 +231,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                     >
                       <div className="grid grid-cols-1 gap-2 md:grid-cols-12 items-center">
                         <div className="md:col-span-4">
-                          <label className="text-[11px] font-semibold text-stone-600">
+                          <label className="text-sm font-semibold text-stone-600">
                             {isSpouse ? `Vợ / Chồng của ${partner?.full_name || 'thành viên'}` : `#${idx + 1} Họ và tên *`}
                           </label>
                           <input
@@ -235,7 +245,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                         </div>
 
                         <div className="md:col-span-2">
-                          <label className="text-[11px] font-semibold text-stone-600">Giới tính</label>
+                          <label className="text-sm font-semibold text-stone-600">Giới tính</label>
                           <select
                             disabled={isLocked}
                             value={node.gender}
@@ -250,7 +260,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                         {!isSpouse && (
                           <>
                             <div className="md:col-span-2">
-                              <label className="text-[11px] font-semibold text-stone-600">Đời tương đối (0-4)</label>
+                              <label className="text-sm font-semibold text-stone-600">Đời tương đối (0-4)</label>
                               <select
                                 disabled={isLocked}
                                 value={node.relative_generation}
@@ -266,7 +276,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                             </div>
 
                             <div className="md:col-span-4">
-                              <label className="text-[11px] font-semibold text-stone-600">Cha / Mẹ trong cụm</label>
+                              <label className="text-sm font-semibold text-stone-600">Cha / Mẹ trong cụm</label>
                               <select
                                 disabled={isLocked}
                                 value={node.parent_node_id || ''}
@@ -289,7 +299,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                         )}
 
                         {isSpouse && (
-                          <div className="md:col-span-6 flex items-end text-[11px] text-pink-800">
+                          <div className="md:col-span-6 flex items-end text-sm text-pink-800">
                             Hỗ trợ nhiều vợ/chồng (đa hôn 1-N tự động đánh số thứ tự cưới).
                           </div>
                         )}
@@ -297,7 +307,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
 
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <label className="inline-flex items-center gap-1 text-[11px] text-stone-700">
+                          <label className="inline-flex items-center gap-1 text-sm text-stone-700">
                             <input
                               type="checkbox"
                               disabled={isLocked}
@@ -311,7 +321,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                             <button
                               type="button"
                               onClick={() => handleAddSpouseNode(node)}
-                              className="rounded border border-pink-300 bg-white px-2 py-0.5 text-[11px] font-medium text-pink-800 hover:bg-pink-50"
+                              className="min-h-[44px] rounded-lg border border-pink-300 bg-white px-3 py-2 text-sm font-medium text-pink-800 hover:bg-pink-50"
                             >
                               + Thêm Vợ / Chồng
                             </button>
@@ -323,7 +333,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                               onClick={() =>
                                 setActiveHintNodeId(activeHintNodeId === node.id ? null : node.id)
                               }
-                              className="rounded border border-blue-300 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-800 hover:bg-blue-50"
+                              className="min-h-[44px] rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-medium text-blue-800 hover:bg-blue-50"
                             >
                               {node.hint_main_member_id || node.hint_provisional_node_id
                                 ? '✓ Đã gắn gợi ý đối chiếu'
@@ -336,7 +346,7 @@ export default function ProvisionalTreeEditorModal({ treeId, onClose, onSaved })
                           <button
                             type="button"
                             onClick={() => removeNode(node.id)}
-                            className="text-[11px] font-semibold text-rose-600 hover:underline"
+                            className="min-h-[44px] px-2 text-sm font-semibold text-rose-600 hover:underline"
                           >
                             Xóa nút
                           </button>
