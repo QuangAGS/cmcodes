@@ -2472,6 +2472,7 @@ enum member_office_code {
 enum provisional_tree_status {
   DRAFT
   SUBMITTED_GATE1
+  NEEDS_REVISION
   VERIFIED_CLUSTER
   READY_FOR_GATE2
   MERGED

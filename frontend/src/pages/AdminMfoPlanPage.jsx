@@ -9,6 +9,7 @@ import ProvisionalClusterPanel from '../features/mfo/components/ProvisionalClust
  * - Bộ lọc chỉ còn trạng thái, có Tất cả.
  *
  * CHANGE LOG:
+ * - 2026-12-29 | 2.9.0-PHASE2-CODE-GAP-09 | Thay biến chết reviewItems trong handleReturnResultGate2 bằng state bút phê thật (scsItems, itemDecisions, itemNotes) để gửi đầy đủ review_scs ở Cửa 2 và chặn Fail-Closed khi thiếu cả lý do lẫn bút phê mục (QX Q1-Q4).
  * - 2026-10-29T08:03:00+07:00 | 2.4.6 | Change "Đời gốc trên sổ" - Của 1&2:
  *    1. Đổi nhãn "Đời gốc trên sổ" thành "Đời cao nhất trong nhánh theo sổ họ" (cho phép sửa lại
  *       giá trị số).
@@ -531,10 +532,20 @@ export function AdminMfoPlanPage() {
   const handleReturnResultGate2 = async () => {
     if (!beginReviewAction('RESULT', 'RETURN_RESULT', true)) return;
     try {
-      const reason = String(globalAdminNote).trim();
-      const reviewScs = Array.isArray(typeof reviewItems !== 'undefined' ? reviewItems : null)
-        ? reviewItems
-        : [];
+      const reason = String(globalAdminNote || '').trim();
+      const reviewScs = (Array.isArray(scsItems) ? scsItems : []).map((it) => ({
+        item_id: it.item_id,
+        depth: it.depth,
+        decision: itemDecisions[it.item_id] || 'ACCEPT',
+        admin_note: String(itemNotes[it.item_id] || '').trim(),
+      }));
+      const hasAnnotation = reviewScs.some(
+        (it) => it.admin_note.length > 0 || String(it.decision).toUpperCase() !== 'ACCEPT'
+      );
+      if (!reason && !hasAnnotation) {
+        setAlarm('Vui lòng nhập lý do trả sửa hoặc bút phê theo từng mục trước khi trả lại Tờ khai Cửa 2.');
+        return;
+      }
       await returnResultForRevision(selectedTicketId, {
         reason,
         note: reason,

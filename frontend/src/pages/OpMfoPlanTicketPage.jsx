@@ -5,6 +5,7 @@
  * DESCRIPTION: Màn chờ duyệt cửa 1 dùng chữ nhánh phả hệ, không dùng khung.
  *
  * CHANGE LOG:
+ * - 2026-12-29 | 2.2.0-PHASE2-CODE-GAP-09 | Bổ sung khối hiển thị bút phê từng mục review_scs của Ban Quản trị và ô nhập giải trình requester_item_replies cho EU khi Tờ khai ở trạng thái NEEDS_REVISION, chặn Fail-Closed nếu thiếu giải trình (QX Q1-Q4).
  * - 2026-10-16T08:30:00+07:00 | 1.1.0 | Tiêu đề và câu chờ duyệt đúng doctrine mục 9.
  */
 /**
@@ -75,6 +76,7 @@ function OpMfoPlanTicketPage() {
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
   const [busy, setBusy] = useState('');
+  const [itemReplies, setItemReplies] = useState({});
   const [frameOpen, setFrameOpen] = useState(false);
   const [contentOpen, setContentOpen] = useState(false);
   const [picked, setPicked] = useState('');
@@ -173,11 +175,40 @@ async function save() {
   }
 
   /** <2026-10-13T11:32:00+07:00> Mục đích: Khối submit: bảo tồn hành vi hiện có; phần thay đổi giới hạn lát 3. */
+  const flaggedReviewItems = (() => {
+    const hist = Array.isArray(payload.submission_history) ? payload.submission_history : [];
+    const lastReview = [...hist]
+      .reverse()
+      .find((h) => Array.isArray(h?.review_scs) && h.review_scs.length > 0);
+    const list = lastReview?.review_scs || payload.review_scs || [];
+    return (Array.isArray(list) ? list : []).filter(
+      (it) =>
+        it &&
+        it.item_id &&
+        (String(it.decision || '').toUpperCase() !== 'ACCEPT' || String(it.admin_note || it.note || '').trim().length > 0)
+    );
+  })();
+
 async function submit() {
+    const isRevisionResubmit = String(ticket?.status || '').toUpperCase() === 'NEEDS_REVISION';
+    if (isRevisionResubmit && flaggedReviewItems.length > 0) {
+      const missingIds = flaggedReviewItems
+        .map((it) => String(it.item_id))
+        .filter((itemId) => !String(itemReplies[itemId] || '').trim());
+      if (missingIds.length > 0) {
+        setErr('Bác vui lòng nhập giải trình cho toàn bộ các mục đã được Ban quản trị bút phê trước khi trình lại tờ khai.');
+        return;
+      }
+    }
     setBusy('submit');
     setErr('');
     try {
-      await submitResult(id, {});
+      const cleanReplies = {};
+      for (const [k, v] of Object.entries(itemReplies || {})) {
+        const txt = String(v || '').trim();
+        if (txt) cleanReplies[k] = txt;
+      }
+      await submitResult(id, Object.keys(cleanReplies).length > 0 ? { requester_item_replies: cleanReplies } : {});
       setOk('Đã trình tờ khai.');
       await load();
     } catch (e) {
@@ -270,6 +301,43 @@ async function submit() {
             ) : null}
             <p className="mt-2 text-sm text-slate-500">Đời và cha mẹ do hệ thống gắn lúc duyệt.</p>
             <button type="button" disabled={busy === 'save'} className="mt-3 min-h-12 w-full rounded-2xl bg-indigo-600 font-black text-white" onClick={save}>Lưu hồ sơ</button>
+          </section>
+        ) : null}
+
+        {String(ticket?.status || '').toUpperCase() === 'NEEDS_REVISION' && flaggedReviewItems.length > 0 ? (
+          <section className="mt-4 rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-4 space-y-3">
+            <h2 className="text-base font-black text-amber-950">
+              Bút phê cần chỉnh sửa & Giải trình của bác ({flaggedReviewItems.length} mục)
+            </h2>
+            <p className="text-sm text-amber-900">
+              Vui lòng đọc kỹ ý kiến của Ban quản trị và ghi rõ nội dung bác đã sửa cho từng mục trước khi nộp lại.
+            </p>
+            {flaggedReviewItems.map((rev) => {
+              const itemKey = String(rev.item_id);
+              return (
+                <div key={itemKey} className="rounded-xl border border-amber-200 bg-white p-3 space-y-2">
+                  <div className="text-sm font-bold text-slate-900">
+                    {rev.depth != null ? `Đời ${rev.depth} — ` : ''}Mục {itemKey}
+                  </div>
+                  <p className="text-sm text-rose-800 bg-rose-50 rounded-lg px-3 py-2">
+                    <strong>Bút phê Ban quản trị:</strong> {rev.admin_note || rev.note || 'Cần rà soát và điều chỉnh lại mục này.'}
+                  </p>
+                  <label className="block text-sm font-semibold text-slate-800">
+                    Giải trình của bác:
+                    <textarea
+                      rows={2}
+                      disabled={locked}
+                      value={itemReplies[itemKey] || ''}
+                      onChange={(e) =>
+                        setItemReplies((prev) => ({ ...prev, [itemKey]: e.target.value }))
+                      }
+                      placeholder="Nhập ngắn gọn nội dung bác đã chỉnh sửa/bổ sung..."
+                      className="mt-1 min-h-[44px] w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
+                  </label>
+                </div>
+              );
+            })}
           </section>
         ) : null}
 

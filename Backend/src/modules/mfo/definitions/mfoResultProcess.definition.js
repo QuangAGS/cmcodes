@@ -1,3 +1,7 @@
+/**
+ * CHANGELOGS:
+ * - 2026-12-29 (Phase 2 patch, CODE-GAP-09): Bổ sung entryCondition Fail-Closed (HTTP 422) cho RETURN_FOR_REVISION Cửa 2 (bắt buộc lý do hoặc bút phê review_scs) và SUBMIT lại từ NEEDS_REVISION (bắt buộc requester_item_replies) (Tuân thủ QX Q1-Q4).
+ */
 const { readPersistedMfoFlowId } = require('../mfo.payload.js');
 /**
  * PATH       : Backend/src/modules/mfo/definitions/mfoResultProcess.definition.js
@@ -80,7 +84,7 @@ const mfoResultProcessDefinition = Object.freeze({
   },
 
   // 3. ĐIỀU KIỆN ĐẦU VÀO
-  async entryCondition({ action, instance }) {
+  async entryCondition({ action, payload = {}, instance }) {
     const currentPayload = instance.payload || {};
     
     if (!currentPayload.plan_ok) {
@@ -98,6 +102,53 @@ const mfoResultProcessDefinition = Object.freeze({
           `Còn ${completeness.missingKeys.length} nút khung chưa đủ thông tin định danh (INV-05).`,
           { statusCode: 422, details: { missingKeys: completeness.missingKeys } }
         );
+      }
+    }
+
+    if (action === SRPF_ACTIONS.RETURN_FOR_REVISION) {
+      const reasonText = String(payload.reason || payload.note || '').trim();
+      const reviewScs = Array.isArray(payload.review_scs) ? payload.review_scs : [];
+      const hasScsAnnotation = reviewScs.some(
+        (it) =>
+          it &&
+          (String(it.admin_note || it.note || '').trim().length > 0 ||
+            (it.decision && String(it.decision).toUpperCase() !== 'ACCEPT'))
+      );
+      if (!reasonText && !hasScsAnnotation) {
+        throw srpfError(
+          SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+          'Trả lại Tờ khai Cửa 2 để chỉnh sửa bắt buộc phải có lý do hoặc bút phê theo từng mục (review_scs)!',
+          { statusCode: 422, code: 'REVISION_REASON_REQUIRED' }
+        );
+      }
+    }
+
+    if (action === SRPF_ACTIONS.SUBMIT && String(instance?.status || '').toUpperCase() === 'NEEDS_REVISION') {
+      const hist = Array.isArray(currentPayload.submission_history) ? currentPayload.submission_history : [];
+      const lastReview = [...hist]
+        .reverse()
+        .find((h) => Array.isArray(h?.review_scs) && h.review_scs.length > 0);
+      const flaggedItems = (lastReview?.review_scs || []).filter(
+        (it) =>
+          it &&
+          it.item_id &&
+          (String(it.decision || '').toUpperCase() !== 'ACCEPT' || String(it.admin_note || '').trim().length > 0)
+      );
+      if (flaggedItems.length > 0) {
+        const replies =
+          payload.requester_item_replies && typeof payload.requester_item_replies === 'object'
+            ? payload.requester_item_replies
+            : {};
+        const missingItemIds = flaggedItems
+          .map((it) => String(it.item_id))
+          .filter((itemId) => !String(replies[itemId] || '').trim());
+        if (missingItemIds.length > 0) {
+          throw srpfError(
+            SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+            `Nộp lại Tờ khai Cửa 2 bắt buộc giải trình từng mục đã bị bút phê (thiếu: ${missingItemIds.join(', ')})`,
+            { statusCode: 422, code: 'REQUESTER_ITEM_REPLIES_REQUIRED', details: { missingItemIds } }
+          );
+        }
       }
     }
 

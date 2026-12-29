@@ -3,6 +3,8 @@
  * PATH        : gia-pha-backend/src/modules/mfo/provisional-tree.controller.js
  * DATETIME    : 2026-12-05T21:45:00+07:00
  * VERSION     : 1.0.0-WAVE5-L2
+ * CHANGELOGS  :
+ *   - 2026-12-29 (Phase 2 patch, CODE-GAP-16): Bổ sung handler postReturnForRevision cho vòng sửa NEEDS_REVISION của cụm phả hệ dự bị (Tuân thủ QX Q1-Q4).
  * DESCRIPTION : Controller REST API cho Kho Cụm Phả hệ Dự bị (/api/provisional-trees/*).
  * SSOT        : PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.3 (Mục 7)
  * CHANGELOGS  :
@@ -124,6 +126,24 @@ const postGate2Commit = asyncHandler(async (req, res) => {
   return res.json({ ok: true, data: result });
 });
 
+async function postReturnForRevision(req, res, next) {
+  try {
+    const tenantId = req.user?.activeTenantId || req.tenantId || req.user?.tenantId;
+    const userId = req.userId || req.user?.userId || req.user?.id;
+    const correlationId = req.correlationId || req.headers['x-correlation-id'];
+    const data = await service.returnProvisionalTreeForRevision(
+      tenantId,
+      userId,
+      req.params.id,
+      req.body || {},
+      correlationId
+    );
+    return res.status(200).json({ ok: true, status: 'success', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   postVerifyGate1,
   postAttachAnchor,
@@ -134,4 +154,5 @@ module.exports = {
   getTreeDetail,
   putTreeNodes,
   postSubmitGate1,
+  postReturnForRevision,
 };

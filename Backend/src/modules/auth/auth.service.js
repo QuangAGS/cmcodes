@@ -13,6 +13,7 @@
  * - [AMEND-RP-OP-2026-02 V1.5.0] Lát 0 + Lát 3 Multi-Home SSOT.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 2 patch, CODE-GAP-08): Chặn Fail-Closed HTTP 422 GUEST_SECTION_REPLIES_REQUIRED khi EU nộp lại hồ sơ NEEDS_REVISION thiếu giải trình theo từng mục đã bị bút phê trong revision_section_notes (Tuân thủ QX Q1-Q4).
  * - 2026-12-29 (Phase 1 patch, CODE-GAP-10): Chuyển thông báo duyệt/từ chối trong processUserApproval từ basePrisma.notifications.create sang notificationOrchestrator.emit sau commit (Tuân thủ QX Q1-Q4).
  * - 2026-12-29 (Phase 0 blocker patch, CODE-GAP-02 / G-02): processUserApproval đồng bộ rap_seed / registration_profile về ANC-0 (anchor_level + anchor_type) khi DOWNGRADED_TO_ANC0 để seed cũ không ghi đè spaf đã hạ cấp; lỗi handoff được ném lại để rollback transaction (Tuân thủ QX Q1-Q4).
  * - 2026-12-12 (20.16.4-UAT-IMP13-SAMF-EXTENDED-HYDRATION): Đồng bộ và bảo toàn 100% trường mở rộng SAMF (alias_name, birth_place_obj, origin_address_obj, current_residence_obj, residence_address_obj, sp_extended) trong normalizeIncomingRegistrationProfile và loginUser (ACCOUNT_CHO_DUYET / NEEDS_REVISION) (Tuân thủ nghiêm ngặt QX Q1-Q4).
@@ -5024,6 +5025,36 @@ const authService = {
           if (text) cleanGuestReplies[k] = text;
         }
         const cleanGuestOverall = String(payload.guest_overall_reply || '').trim() || null;
+
+        // [PHASE-2 / CODE-GAP-08] Fail-Closed: khi nộp lại hồ sơ NEEDS_REVISION có bút phê theo mục,
+        // bắt buộc EU phải có giải trình không rỗng cho từng mục bị bút phê.
+        const activeSectionNotes =
+          currentMeta.revision_section_notes && typeof currentMeta.revision_section_notes === 'object'
+            ? currentMeta.revision_section_notes
+            : {};
+        const flaggedSections = Object.entries(activeSectionNotes)
+          .filter(([, noteVal]) => String(noteVal || '').trim().length > 0)
+          .map(([secKey]) => secKey);
+        if (openCase.status === 'NEEDS_REVISION' && flaggedSections.length > 0) {
+          const missingSections = flaggedSections.filter((secKey) => {
+            if (cleanGuestReplies[secKey]) return false;
+            // Chấp nhận key mở rộng dạng "<SEC>__<LABEL>" khớp prefix mục
+            const hasPrefixedReply = Object.keys(cleanGuestReplies).some(
+              (rk) => rk === secKey || rk.startsWith(`${secKey}__`) || rk.endsWith(`__${secKey}`)
+            );
+            return !hasPrefixedReply;
+          });
+          if (missingSections.length > 0) {
+            const revErr = new Error(
+              `Thiếu giải trình phản hồi theo từng mục cho các bút phê của Ban Quản trị: ${missingSections.join(', ')}`
+            );
+            revErr.status = 422;
+            revErr.statusCode = 422;
+            revErr.code = 'GUEST_SECTION_REPLIES_REQUIRED';
+            revErr.missing_sections = missingSections;
+            throw revErr;
+          }
+        }
 
         const prevHist = Array.isArray(currentMeta.revision_history)
           ? [...currentMeta.revision_history]

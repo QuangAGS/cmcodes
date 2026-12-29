@@ -6,6 +6,7 @@
  * DESCRIPTION : Routes cho Kho Cụm Phả hệ Dự bị (/api/provisional-trees/*).
  * SSOT        : PLAN-MFO-2026-UNIFIED-E2E-SPEC-V2.3 (Mục 7)
  * CHANGELOGS  :
+ *   - [v1.0.5-PHASE2-CODE-GAP-16] (2026-12-29): Bổ sung route POST /:id/return-revision (có heavyWriteTenantGuard) cho vòng sửa NEEDS_REVISION (QX Q1-Q4).
  *   - [v1.0.4-PHASE1-CODE-GAP-07] (2026-12-29): Gắn heavyWriteTenantGuard bảo vệ các thao tác ghi trọng yếu trên Kho Cụm Phả hệ Dự bị (QX Q1-Q4).
  *   - [v1.0.3-PHASE0-S0.1-ALS] (2026-12-29): Phase 0 blocker patch (CODE-GAP-05): khôi phục mẫu đã kiểm chứng tại 4da66d8/0c55257 — gắn req.tenantId / req.userId từ JWT (ưu tiên activeTenantId) và bọc runWithTenantContext ngay sau verifyToken để ALS luôn được thiết lập trước controller/service. Không dùng allowUnscoped (Tuân thủ S0.1, QX Q1-Q4).
  *   - [v1.0.0-WAVE5-L2] (2026-12-05): Khởi tạo mới trong Wave 5.2 (Lát 2).
@@ -49,6 +50,7 @@ router.post('/', heavyWriteTenantGuard, controller.postCreateTree);
 router.get('/:id', controller.getTreeDetail);
 router.put('/:id/nodes', heavyWriteTenantGuard, controller.putTreeNodes);
 router.post('/:id/submit-gate1', heavyWriteTenantGuard, controller.postSubmitGate1);
+router.post('/:id/return-revision', heavyWriteTenantGuard, controller.postReturnForRevision);
 
 router.post('/:id/verify-gate1', heavyWriteTenantGuard, controller.postVerifyGate1);
 router.post('/:id/attach-anchor', heavyWriteTenantGuard, controller.postAttachAnchor);

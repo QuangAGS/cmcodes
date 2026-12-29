@@ -13,6 +13,7 @@
  * - Bảo toàn 100% ma trận chuyển dịch trạng thái, context guards, entry conditions và submission_history.
  *
  * CHANGE LOG:
+ * - 2026-12-29 (Phase 2 patch, CODE-GAP-09): Bổ sung entryCondition Fail-Closed (HTTP 422) cho RETURN_FOR_REVISION (bắt buộc lý do hoặc bút phê review_scs) và SUBMIT lại từ NEEDS_REVISION (bắt buộc requester_item_replies cho từng mục review_scs bị yêu cầu sửa) (Tuân thủ QX Q1-Q4).
  * - 2026-12-29 (Phase 1 patch, CODE-GAP-12 & CODE-GAP-15): Ghi BPL tường minh qua mfoWriteBpl trong nhánh CLAN_SETUP auto-pass Cửa 1 và mở quyền START_REVIEW cho ELDER/BRANCH_HEAD/TRUONG_* (Tuân thủ QX Q1-Q4).
  * - 2026-11-02 (3.3.1): WP-U5L review fix plan def.
  * - 2026-12-01 (3.4.0): Auto-Pass Gate 1 cho CLAN_SETUP kèm Early Cycle Check & depth <= 5 (Lát 2).
@@ -136,6 +137,55 @@ const mfoPlanProcessDefinition = Object.freeze({
         ...(instance?.payload || {}),
         ...(payload || {}),
       });
+    }
+
+    if (action === SRPF_ACTIONS.SUBMIT && String(instance?.status || '').toUpperCase() === 'NEEDS_REVISION') {
+      const hist = Array.isArray(instance?.payload?.submission_history)
+        ? instance.payload.submission_history
+        : [];
+      const lastReview = [...hist]
+        .reverse()
+        .find((h) => Array.isArray(h?.review_scs) && h.review_scs.length > 0);
+      const flaggedItems = (lastReview?.review_scs || []).filter(
+        (it) =>
+          it &&
+          it.item_id &&
+          (String(it.decision || '').toUpperCase() !== 'ACCEPT' || String(it.admin_note || '').trim().length > 0)
+      );
+      if (flaggedItems.length > 0) {
+        const replies =
+          payload.requester_item_replies && typeof payload.requester_item_replies === 'object'
+            ? payload.requester_item_replies
+            : {};
+        const missingItemIds = flaggedItems
+          .map((it) => String(it.item_id))
+          .filter((itemId) => !String(replies[itemId] || '').trim());
+        if (missingItemIds.length > 0) {
+          throw srpfError(
+            SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+            `Nộp lại Khung 5L bắt buộc giải trình từng mục đã bị bút phê (thiếu: ${missingItemIds.join(', ')})`,
+            { statusCode: 422, code: 'REQUESTER_ITEM_REPLIES_REQUIRED', details: { missingItemIds } }
+          );
+        }
+      }
+    }
+
+    if (action === SRPF_ACTIONS.RETURN_FOR_REVISION) {
+      const reasonText = String(payload.reason || payload.note || '').trim();
+      const reviewScs = Array.isArray(payload.review_scs) ? payload.review_scs : [];
+      const hasScsAnnotation = reviewScs.some(
+        (it) =>
+          it &&
+          (String(it.admin_note || it.note || '').trim().length > 0 ||
+            (it.decision && String(it.decision).toUpperCase() !== 'ACCEPT'))
+      );
+      if (!reasonText && !hasScsAnnotation) {
+        throw srpfError(
+          SRPF_ERROR_CODES.ENTRY_CONDITION_FAILED,
+          'Trả lại Khung 5L để chỉnh sửa bắt buộc phải có lý do hoặc bút phê theo từng mục (review_scs)!',
+          { statusCode: 422, code: 'REVISION_REASON_REQUIRED' }
+        );
+      }
     }
 
     if (action === SRPF_ACTIONS.APPROVE) {

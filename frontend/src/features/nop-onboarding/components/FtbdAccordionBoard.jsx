@@ -30,6 +30,7 @@
  *     Hiển thị khung Bút phê Ban Quản trị ở đầu trang + mở toàn bộ mục để sửa.
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 2 patch, CODE-GAP-08): Bổ sung chốt chặn Fail-Closed trên FE kiểm tra đủ guest_section_replies cho mọi mục bị bút phê trong revisionSectionNotes trước khi nộp lại hồ sơ NEEDS_REVISION (QX Q1-Q4).
  * - 2026-12-14T12:15:00+07:00: Khởi tạo FtbdAccordionBoard.jsx (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T15:50:00+07:00: Bổ sung Mục I (NopClanSearchPicker) & nâng cỡ chữ >= 17px (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T17:45:00+07:00: Rẽ nhánh đầy đủ 6 ngữ cảnh CTX-01..06 trên FTBD (Tuân thủ nghiêm ngặt QX Q1-Q4).
@@ -2001,6 +2002,31 @@ export default function FtbdAccordionBoard({
 
         const handleExecuteFinalSubmit = async () => {
           if (!canSubmitNow) return;
+          // [PHASE-2 / CODE-GAP-08] Fail-Closed guard trên FE: mọi khóa bị bút phê trong revisionSectionNotes bắt buộc có giải trình
+          if (state.isRevision && state.revisionSectionNotes && typeof state.revisionSectionNotes === 'object') {
+            const replies = state.guestSectionReplies || {};
+            const missingRawKeys = Object.entries(state.revisionSectionNotes)
+              .filter(([, noteVal]) => String(noteVal || '').trim().length > 0)
+              .map(([secKey]) => secKey)
+              .filter((secKey) => {
+                if (String(replies[secKey] || '').trim().length > 0) return false;
+                return !Object.keys(replies).some(
+                  (rk) =>
+                    (rk === secKey || rk.startsWith(`${secKey}__`) || rk.endsWith(`__${secKey}`)) &&
+                    String(replies[rk] || '').trim().length > 0
+                );
+              });
+            if (missingRawKeys.length > 0) {
+              setConfirmSubmitOpen(false);
+              enqueueMfoAlarm(
+                'Bác vui lòng nhập đầy đủ giải trình phản hồi theo từng mục cho các bút phê của Ban Quản trị: ' +
+                  missingRawKeys.join(', ') +
+                  '.',
+                { kind: 'warn', type: 'WARN', code: 'GUEST_SECTION_REPLIES_REQUIRED' }
+              );
+              return;
+            }
+          }
           setConfirmSubmitOpen(false);
           setSubmitting(true);
           try {

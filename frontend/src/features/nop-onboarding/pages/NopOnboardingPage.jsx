@@ -11,6 +11,7 @@
  *   -> NopReviewSubmitStep, tích hợp MfoAlarmOverlay (host={true}).
  * ============================================================================
  * CHANGELOGS:
+ * - 2026-12-29 (Phase 2 patch, CODE-GAP-14): Gắn NopRevisionHistoryPanel hiển thị đầy đủ revisionHistory[] cho EU trên trang bổ sung hồ sơ (Tuân thủ QX Q1-Q4).
  * - 2026-12-14T12:20:00+07:00: Khởi tạo NopOnboardingPage.jsx cho NOP v3.1.0 Slice 4 (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * - 2026-12-14T14:25:00+07:00: Loại bỏ lời gọi sai /public/tenants (404), chuyển quyền tìm kiếm dòng họ trực tiếp cho NopClanSearchPicker (Tuân thủ nghiêm ngặt QX Q1-Q4).
  * ============================================================================
@@ -31,6 +32,7 @@ import apiClient from '../../../lib/apiClient.js';
 import PreNopTriageWizard from '../components/PreNopTriageWizard.jsx';
 import FtbdAccordionBoard from '../components/FtbdAccordionBoard.jsx';
 import NopReviewSubmitStep from '../components/NopReviewSubmitStep.jsx';
+import NopRevisionHistoryPanel from '../components/NopRevisionHistoryPanel.jsx';
 
 function NopOnboardingFlowInner() {
   const location = useLocation();
@@ -121,6 +123,13 @@ function NopOnboardingFlowInner() {
           onExit={handleExitToAuth}
         />
       )}
+
+      {(state.stage === 'FTBD' || state.stage === 'SUBMITTED') &&
+        state.isRevision &&
+        Array.isArray(state.revisionHistory) &&
+        state.revisionHistory.length > 0 && (
+          <NopRevisionHistoryPanel revisionHistory={state.revisionHistory} />
+        )}
 
       {(state.stage === 'FTBD' || state.stage === 'SUBMITTED') && (
         <FtbdAccordionBoard

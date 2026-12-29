@@ -8,6 +8,7 @@
  * - DRAFT không còn bị gọi là tờ khai.
  *
  * CHANGE LOG:
+ * - 2026-12-29 | 1.5.0-PHASE2-CODE-GAP-09 | Hiển thị phản hồi giải trình theo từng mục (requester_item_replies) song song với bút phê review_scs trong chuỗi lịch sử MFO (QX Q1-Q4).
  * - 2026-10-17T18:05:00+07:00 | 1.4.1 | Nút Làm mới cạnh danh sách bước.
  * - 2026-10-14T15:35:00+07:00 | 3.2.0 | Không gán chữ Duyệt khi tờ khai chưa có bút phê.
  * - 2026-10-16T07:08:00+07:00 | 3.2.1 | stageName và historySteps chỉ mở tờ khai khi nhánh đã duyệt.
@@ -561,6 +562,19 @@ export default function MfoHistoryChain({ plan, open, onToggle, onReload }) {
                     </p>
                   ))}
                 </div>
+
+                {entry.requester_item_replies &&
+                typeof entry.requester_item_replies === 'object' &&
+                Object.keys(entry.requester_item_replies).length > 0 ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1">
+                    <p className="text-sm font-bold text-emerald-950">Giải trình từng mục của người nộp:</p>
+                    {Object.entries(entry.requester_item_replies).map(([itemKey, replyText]) => (
+                      <p key={itemKey} className="text-sm text-emerald-900">
+                        <span className="font-bold">{itemKey}:</span> {String(replyText)}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
 
                 {/* Nút Xem lại snapshot */}
                 <button
